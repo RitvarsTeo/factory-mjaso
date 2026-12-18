@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Fixture - the number layout's first line is set in a stronger ink than the lines under it; that is not a selected look (audit_deck.js "mark")</title>
+<link rel="stylesheet" href="../../../course-module-ui/templates/tokens.css">
+<link rel="stylesheet" href="../../../course-module-ui/templates/deck.css">
+<style>
+  html,body{margin:0;height:100%}
+  .slide{display:none;position:absolute;inset:0}
+  .slide.active{display:block}
+  .slide-body{position:absolute;inset:0;overflow:auto}
+</style></head>
+<body>
+<main id="stage">
+  <section class="slide L-number" id="s1"><div class="slide-body"><div class="copy"><div class="words">
+    <p class="big" data-script-ignore aria-hidden="true">12<small>C</small></p>
+    <p class="lead" data-i="1"><span class="said">12 C - </span>flash point of methanol</p>
+    <p class="lead" data-i="2">the lowest liquid temperature that gives off enough vapour to ignite</p>
+    <p class="lead" data-i="3">methanol is flammable at room temperature</p>
+    <div class="mediabar"><button data-act="next" style="width:60px;height:60px">Next</button></div>
+  </div></div></div></section>
+</main>
+<pre id="out"></pre>
+<script src="../scripts/audit_deck.js"></script>
+<script>
+  AuditDeck.all().then(function (res) {
+    var f = (res.failingSlides || [])[0] || {};
+    document.getElementById("out").textContent = JSON.stringify({mark: (res.totals || {}).mark || 0, verdict: res.verdict || "",
+      marks: f.mark || []});
+  });
+</script>
+</body></html>
