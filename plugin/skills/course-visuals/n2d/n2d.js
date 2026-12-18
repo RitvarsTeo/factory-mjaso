@@ -2490,7 +2490,7 @@
     build: function (cx, s) {
       var W = cx.W, H = cx.H, base = cx.base, svg = cx.svg, K = s.callouts, n = K.length, pad = base * 0.8, ratio = RATIO[s.img];
       if (!ratio) { var im = new Image(); im.onload = function () { RATIO[s.img] = im.naturalWidth / im.naturalHeight || 1.5; cx.relayout(); }; im.src = s.img; ratio = 1.5; }
-      var rowH = K.some(function (k) { return k.note; }) ? base * 2.6 : base * 1.7, credH = s.credit ? base * 1.0 : 0, tagH = s.steps.some(function (x) { return x.tag; }) ? base * 2.4 : 0;
+      var rowH = K.some(function (k) { return k.note; }) ? base * 2.6 : base * 1.7, credH = s.credit ? Math.max(base * 1.0, 34) : 0, tagH = s.steps.some(function (x) { return x.tag; }) ? base * 2.4 : 0;
       var sideW = Math.min(W * 0.34, Math.max.apply(null, K.map(function (k) { return Math.max(tw(k.name, base * 0.9, 800), k.note ? tw(k.note, base * 0.72, 700) : 0); })) + base * 2.6);
       // the list beside the picture or under it (two columns): whichever leaves the larger picture
       function lay(side) {
@@ -2505,8 +2505,11 @@
       fills(svg, pad, pad, W - 2 * pad, H - 2 * pad);
       E('image', { href: s.img, x: ix, y: iy, width: iw, height: ih, preserveAspectRatio: 'xMidYMid slice' }, svg);
       E('rect', { x: ix, y: iy, width: iw, height: ih, rx: 4, fill: 'none', stroke: C.ghost, 'stroke-width': 2 }, svg);
-      if (s.credit) { var fc = fit(s.credit, base * 0.55, base * 0.45, iw, 1, 600); text(svg, ix, iy + ih + base * 0.75, fc.lines, fc.size, { anchor: 'start', fill: C.sub, wt: 600 }); }
-      var pr = clamp(Math.min(iw, ih) * 0.045, base * 0.5, base * 0.78), gB = E('g', null, svg), gP = E('g', null, svg), gL = E('g', null, svg), gTag = E('g', null, svg);
+      // the credit stands clear under the picture's frame, never on it
+      if (s.credit) { var fc = fit(s.credit, base * 0.55, base * 0.45, iw, 1, 600); text(svg, ix, iy + ih + fc.size * 1.05 + 5, fc.lines, fc.size, { anchor: 'start', fill: C.sub, wt: 600 }); }
+      // a number in a badge is 18 px or more, and its disc is wide enough to hold it clear of the edge
+      var pr = clamp(Math.min(iw, ih) * 0.045, base * 0.5, base * 0.78), pn = Math.max(18, pr * 1.15), gB, gP, gL, gTag;
+      pr = Math.max(pr, pn * 0.78); gB = E('g', null, svg); gP = E('g', null, svg); gL = E('g', null, svg); gTag = E('g', null, svg);
       var listH = (side ? n : Math.ceil(n / 2)) * rowH, ly0 = side ? pad + (lh - listH - tagH) / 2 : H - pad - lh + (lh - listH - tagH) / 2, lx0 = side ? W - pad - lw : pad;
       var tagAt = [side ? lx0 + lw / 2 : W / 2, ly0 + listH + tagH / 2];
       var KV = K.map(function (k, i) {
@@ -2516,14 +2519,14 @@
         v.ring = E('circle', { r: pr + 6, fill: 'none', stroke: C.ring, 'stroke-width': 0, 'class': 'tc' }, pos);
         v.pin = E('g', { 'class': 'tz' }, pos);
         v.dot = E('circle', { r: pr, fill: C.navy, stroke: C.white, 'stroke-width': 3, 'class': 'tc' }, v.pin);
-        text(v.pin, 0, pr * 0.4, String(i + 1), pr * 1.15, { fill: C.white, wt: 900, halo: false });
+        text(v.pin, 0, pn * 0.36, String(i + 1), pn, { fill: C.white, wt: 900, halo: false });
         var col = side ? 0 : i % 2, row = side ? i : Math.floor(i / 2), rx2 = lx0 + col * lw, ry2 = ly0 + row * rowH;
         v.row = E('g', { 'class': 'tc' }, gL);
         v.bg = E('rect', { x: rx2, y: ry2 + 2, width: lw - base * 0.3, height: rowH - 4, rx: base * 0.4, fill: C.amberWash, 'class': 'tc' }, v.row);
         v.bg.style.opacity = 0;
-        var dr = base * 0.6, dcx = rx2 + base * 0.3 + dr, dcy = ry2 + rowH / 2;
+        var dn = Math.max(18, base * 0.6 * 1.15), dr = Math.max(base * 0.6, dn * 0.78), dcx = rx2 + base * 0.3 + dr, dcy = ry2 + rowH / 2;
         v.num = E('circle', { cx: dcx, cy: dcy, r: dr, fill: C.navy, 'class': 'tc' }, v.row);
-        text(v.row, dcx, dcy + dr * 0.42, String(i + 1), dr * 1.15, { fill: C.white, wt: 900, halo: false });
+        text(v.row, dcx, dcy + dn * 0.36, String(i + 1), dn, { fill: C.white, wt: 900, halo: false });
         var tx = dcx + dr + base * 0.4, tw2 = rx2 + lw - base * 0.5 - tx, fn = fit(k.name, base * 0.9, base * 0.7, tw2, 1, 800);
         if (k.note) {
           text(v.row, tx, dcy - base * 0.15, fn.lines, fn.size, { anchor: 'start', fill: C.navy, wt: 800, halo: false });
