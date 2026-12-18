@@ -349,6 +349,12 @@ def main():
     out, _, _ = dr.render(slide(layout="case", claim="Methanol cannot meet the Code.", claim_is=False, lines=lines("False - it can.")))
     check("a claim: its vote, the right one marked, the answer waiting for the last Next",
           'data-v="f" class="ok"' in out and '<div class="answer reveal" data-k="1">' in out and 'data-script-field="claim"' in out, out)
+    out, _, _ = dr.render(slide(layout="case", claim="Methanol cannot meet the Code.", claim_is=False, ask="Why?",
+                                reveal="False - the two codes work together.", reveal_lines=["False - the two codes work together."],
+                                lines=lines("The IGF Code allows it.")))
+    check("a claim with a reveal: the script's reveal is on the slide with the claim's answer, its own words and field",
+          'data-script-field="reveal"' in out and "False - the two codes work together." in re.sub(r"<[^>]+>", "", out)
+          and 'data-script-field="text" data-i="1"' in out and out.count('class="answer reveal"') == 1, out)
     out, _, _ = dr.render(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, spots={1: (100, 50), 2: (300, 60)}, px_w=1200,
                                 ask="Name each part.", lines=lines("Hose", "Valve")))
     check("pins: one pin per spot, in percent of the photo (its own pixels over the width they were given in), in a box of "

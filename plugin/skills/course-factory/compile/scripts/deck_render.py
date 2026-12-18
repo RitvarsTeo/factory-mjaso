@@ -687,7 +687,10 @@ def case_words(c, lines, field, stp=False):
                    '<button type="button" data-v="f"%s><span>%s</span></button></div>'
                    % (' class="ok"' if ok is True else "", e(c.get("true_word") or "True"),
                       ' class="ok"' if ok is False else "", e(c.get("false_word") or "False")))
-        ans = ['<div class="answer reveal" data-k="1">'] + answer_lines([x for _, x in lines], field, 1) + ["</div>"] if lines else []
+        # the answer: the slide's own lines, then the script's reveal when it has one - never the one in place of the other
+        rev = c.get("reveal_lines") or []
+        ans = ['<div class="answer reveal" data-k="1">'] + answer_lines([x for _, x in lines], field, 1) + \
+            answer_lines(rev, "reveal") + ["</div>"] if lines or rev else []
         return out, ans
     if c.get("options"):
         out += facts(lines, field, False)
