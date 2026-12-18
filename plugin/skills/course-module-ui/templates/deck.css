@@ -414,6 +414,24 @@ body.dark-active #counter b{color:var(--navy)}
 .slide.L-case.dark[data-last] .vote button:not(.ok),.slide.L-case.dark[data-last] .opt:not(.ok){border-color:var(--line-d);color:var(--on-navy)}
 .slide.L-case.dark[data-last] .vote button.ok,.slide.L-case.dark[data-last] .opt.ok{background:var(--good-d);border-color:var(--good-d);color:var(--navy)}
 .slide.L-case[data-last] .opt.ok::before{color:inherit}
+/* the 4:3 tablet: the body type is already at its 22 px floor there, so a case's and a worked example's words column gives
+   its spacing instead, and a case's words never scroll (IGF M02 s03, s04, M05 s09) */
+@media (max-aspect-ratio:7/5) and (min-aspect-ratio:1/1){
+  .L-case .words{gap:.3em;line-height:1.2}
+  .L-case .words:has(>.answer.why){gap:.25em}
+  .L-case h2{margin-bottom:.15em}
+  .L-case .claim{font-size:calc(var(--fs-h) * .85)}
+  .L-case .facts>li{padding:.12em 0}
+  .L-case .vote,.L-case .opts{gap:5px}
+  .L-case .vote button,.L-case .opt{min-height:44px;padding:.05em .8em}
+  .L-case .answer{padding-top:.15em}
+  .L-case:not(.solo) .words>.answer{padding-bottom:0}
+  .L-case .answer .rv{padding:.12em 0}
+  .L-steps .steps{gap:.3em;font-size:1.05em}
+  .L-steps .steps>li{padding-bottom:.25em}
+  .L-steps .words{gap:.4em}
+  .L-steps .answer{padding-top:.3em}
+}
 .vote,.opts{display:flex;gap:12px;flex-wrap:wrap}
 .opts{flex-direction:column;align-items:stretch;max-width:34em}
 .vote button,.opt{min-height:56px;min-width:150px;padding:.4em 1.1em;border:2px solid var(--navy);border-radius:var(--r-s);background:transparent;
