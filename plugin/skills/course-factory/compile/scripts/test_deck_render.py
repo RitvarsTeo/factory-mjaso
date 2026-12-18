@@ -293,6 +293,15 @@ def main():
     check("a proposal waiting for the owners is refused as such", probs and "waiting for the owners' approval" in probs[0], probs)
     probs = dr.check(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, lines=few))
     check("a layout without what it needs (pins with no spots) is a must-fix", probs and "needs" in probs[0], probs)
+    c = slide(layout="photo-full", fig=SVG, fig_ar=1.4, lines=few)
+    out, lay, notes = dr.render(c)
+    check("photo-full on an idea slide whose picture is a drawing is no must-fix: the drawing is kept and drawn as figure-stage, said",
+          dr.check(c) == [] and lay == "figure-stage" and SVG in out and any("photo-full needs a photograph" in x for x in notes), (dr.check(c), lay, notes))
+    check("... and with no picture at all, photo-full still needs a photograph",
+          dr.check(slide(layout="photo-full", lines=few)) and "photograph" in dr.check(slide(layout="photo-full", lines=few))[0])
+    c = slide(layout="pins", fig=SVG, fig_ar=1.4, lines=few)
+    out, lay, _ = dr.render(c)
+    check("pins on a 3D scene or a drawing: kept, drawn beside the words as a section slide", dr.check(c) == [] and lay == "section", (dr.check(c), lay))
     probs = dr.check(slide(layout="steps", side="up", share="all", tone="grey", fig=IMG, is_photo=True, lines=few))
     check("a setting the layout does not have is a must-fix, each named", len(probs) == 3, probs)
 

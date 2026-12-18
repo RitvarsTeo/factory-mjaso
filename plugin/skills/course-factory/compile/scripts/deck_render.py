@@ -238,6 +238,15 @@ def needs(layout, c):
     return "" if has else missing
 
 
+PHOTO_LAYOUTS_DRAWN = {"photo-full": "figure-stage", "pins": "section"}     # a photograph layout whose slide has a drawing instead: the nearest layout that takes one
+
+
+def drawn_instead(layout, c):
+    """the layout that stands in for a photograph layout the writer chose when the slide's picture is a drawing or a 3D
+    scene (an idea or a process with no photograph that passes), else "" - the drawing is kept, never refused"""
+    return PHOTO_LAYOUTS_DRAWN.get(layout, "") if c.get("fig") and not c.get("is_photo") else ""
+
+
 def check(c):
     """[problems] with the writer's layout and settings; each is a must-fix (the renderer never draws an unapproved
     layout, and a setting it does not have is not quietly dropped)"""
@@ -247,7 +256,7 @@ def check(c):
         out.append("\"layout\": %s %s - the approved layouts are %s" % (
             lay, "is a proposal still waiting for the owners' approval" if lay in CANDIDATES else "is not an approved layout",
             ", ".join(LAYOUTS)))
-    elif lay:
+    elif lay and not drawn_instead(lay, c):
         miss = needs(lay, c)
         if miss:
             out.append("\"layout\": %s needs %s" % (lay, miss))
@@ -509,6 +518,10 @@ def render(c):
     if alone:
         notes.append("its drawing says every line - the drawing is shown alone and the lines are in the instructor's notes")
         lay, c = "figure-stage", dict(c, lines=[], words=wc(c.get("ask") or ""))
+    near = drawn_instead(lay, c)
+    if near and needs(lay, c):
+        notes.append("%s needs a photograph and this slide has a drawing - drawn as %s" % (lay, near))
+        lay = near
     if not lay or lay not in LAYOUTS or needs(lay, c):
         chosen = pick(c)
         if not lay:
