@@ -450,7 +450,7 @@ body.dark-active #counter b{color:var(--navy)}
 .L-case.tight .answer .rv{padding:.12em 0}
 .L-case.tight .facts>li{padding:.12em 0}
 .L-case.tight .vote,.L-case.tight .opts{gap:5px}
-.L-case.tight .vote button,.L-case.tight .opt{min-height:42px;padding:.05em .8em;line-height:1.15}
+.L-case.tight .vote button,.L-case.tight .opt{min-height:44px;padding:.05em .8em;line-height:1.15}      /* 44 px is the tap target's floor */
 .L-case.tight .opt::before{font-size:1.15em}
 /* a table of more than 45 words (deck_render TABLE_TIGHT): the rows close together, so 4-5 rows of three cells hold at 1024x768 (IGF M12 s01d) */
 .L-table.tight .tbl{line-height:1.15}
