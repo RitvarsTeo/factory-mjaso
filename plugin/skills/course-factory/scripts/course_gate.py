@@ -191,6 +191,34 @@ def settled_levels(course, module):
     return out
 
 
+def signed_review(course):
+    """pedagogy_review.json when the expert signed it at Stage 2 (its "ready": by and on), else None"""
+    rev = _load(workspace.claude_path(course, "pedagogy_review.json"))
+    r = (rev or {}).get("ready") if isinstance(rev, dict) else None
+    return rev if isinstance(r, dict) and r.get("by") and r.get("on") else None
+
+
+def signed_tlas(course, module):
+    """{Sub-ILO id: {"tla", "name", "how", "level", "place", "task_type"}} - the teaching-learning activity the expert
+    signed at Stage 2 for each Sub-ILO of the module (the row's "proposed": tla, how, level), where the review is signed and
+    the TLA is one of the pool's. {} with no signed review: the factory then picks the activities as before."""
+    if not signed_review(course):
+        return {}
+    import activity_formats as af
+    import ilo_elevation
+    out = {}
+    for i, x in review_rows(course, module).items():
+        p = x.get("proposed") or {}
+        t = ilo_elevation.tla(p.get("tla"))
+        if not t or not af.placement(t["key"]):
+            continue
+        lvl = p.get("level")
+        out[i] = {"tla": t["key"], "name": t["name"], "how": str(p.get("how") or "").strip(),
+                  "level": lvl if isinstance(lvl, int) and not isinstance(lvl, bool) and 1 <= lvl <= 6 else t["level"],
+                  "place": af.placement(t["key"])["place"], "task_type": t["task_type"]}
+    return out
+
+
 def basis(course, module):
     """What a module's script is written against, stored on approval as "based_on": each Sub-ILO of the module (its
     words, status and the level the review settled on) and each of its rows of the outcome review (the proposal, the

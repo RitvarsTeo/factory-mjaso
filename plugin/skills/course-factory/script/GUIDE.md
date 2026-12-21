@@ -60,6 +60,20 @@ the safe move, any other is fine when the content asks for it), add a slide for 
 minutes from a slide of the same Sub-ILO), or split one. Never add an active slide that asks what the slide before it
 just said. Keep the ids, the `sub_ilo` tags, the order of blocks and the minutes' sum.
 
+**The signed TLA leads.** Where the expert signed the outcome review at Stage 2, each Sub-ILO's teaching-learning
+activity is theirs (`pedagogy_review.json` → `proposed.tla` and `how`), and the skeleton places it by where it is done
+(`knowledge/instructor-led.json` → `formats.placement`): a tablet TLA (confusable-sort, vocabulary, key-feature,
+critique ...) is its self-check question in a mechanic that practises it; a slide TLA (case-dilemma, worked-example,
+contrast-pair ...) is a case of that format at the end of its block, and the retrieval rounds one quick-fire drill before
+the recap; a classroom TLA (walkthrough, hazard-map, challenge-response ...) is an activity screen in the theory time
+(`"time": "theory"`); an equipment TLA (demonstration, desktop-sim, planted-defect ...) is an activity in the practical
+hours, or a demonstration at the front (`"delivery": "demonstration"`) where the module has none; an observer role or a
+trainee-led debrief rides on a team activity (`"features"`). The screen's `"to_write"` quotes the expert's brief: write
+it to that brief. A module whose minutes cannot hold every one folds them (one a TLA for the module, then fewer in
+class) and says for each one left out why in `"tla_why"` at the top of the script. Keep the signed format or mechanic;
+if you change one, say why in `"tla_why"` (`{"4.1.2": "..."}`) - without a reason it is a must-fix (`i_tla_unbuilt`,
+gate 4), with one a note the owner reads.
+
 ## The script
 
 `working_claude/script/MNN.json`, the lesson in teaching order. Instructor tablet: `slide`, `task-slide`, `activity`.
@@ -223,9 +237,9 @@ Every slide but the recap has a picture slot: `"picture": {"kind": "photo|figure
 
 ### Activities
 
-The activities' minutes add up to the programme's practical time for the module, no more and no fewer; more hands-on work goes in the theory time as a demonstration or a worked example (a slide marked active).
+The practical activities' minutes add up to the programme's practical time for the module, no more and no fewer; more hands-on work goes in the theory time as a demonstration or a worked example (a slide marked active), or a classroom activity marked `"time": "theory"` (a signed classroom TLA) - its minutes are theory minutes.
 
-An `activity` screen is a practical in class: `"format"` (from the plan - a case dilemma, scenario-run with `"events"`,
+An `activity` screen is a practical in class: `"format"` (the signed TLA, else from the plan - a case dilemma, scenario-run with `"events"`,
 demonstration, planted-defect, closed-loop, challenge-response, ...), `"roles"`, `"safety"`, `"observe"`, `"minutes"`, and
 `"debrief": {"questions": ["...", "..."], "minutes": 10}` - 2-4 questions inside the activity's minutes. Vary the formats
 across the module; a team outcome is trained in a team format, a hands-on one at the equipment. A simulator activity

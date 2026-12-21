@@ -2528,13 +2528,13 @@ def programme_minutes(course, module):
 def hours_findings(course, script):
     """the programme's split holds: the module's practical minutes (its activity screens) are the programme's practical
     time, its theory minutes (slides and task slides, active slides among them) the theory time. More hands-on work goes
-    in the theory time as an active slide, a demonstration or a worked example."""
+    in the theory time as an active slide, a demonstration, a worked example or a classroom activity ("time": "theory")."""
     mm = programme_minutes(course, script.get("module"))
     if not mm:
         return []
     want = mm[1]
     sc = [s for s in script.get("screens", []) if s.get("kind") in INSTRUCTOR]
-    acts = [s for s in sc if s.get("kind") == "activity"]
+    acts = [s for s in sc if is_practical(s)]
     got = sum(minutes(s) for s in acts)
     if abs(got - want) <= 0.5:
         return []
@@ -3339,7 +3339,8 @@ def finding_groups(script, course=None):
             ("The old course check", old_course_findings(course, script)),
             ("The facts check (the fact-checker's verdicts, numbers proved in a source)",
              fact_findings(course, script) + proof_findings(course, script)),
-            ("The activities check (formats, simulator tasks)", activity_findings(course, script)),
+            ("The activities check (formats, the TLAs signed at Stage 2, simulator tasks)",
+             activity_findings(course, script) + tla_findings(course, script)),
             ("The hours check (practical against the programme)", hours_findings(course, script)),
             ("The class-time check (active share)", active_findings(script))]
 
@@ -3386,6 +3387,8 @@ def activity_findings(course, script):
         reg = _course_json(course, "instructor_led.json").get("register") or {}
         exp = str((_course_json(course, "architecture.json").get("course") or {}).get("course_type") or "").upper() == "EXPERIENCED"
     plan = af.plan(rows, reg, bloom_map.lang_code(script.get("course_language") or "English"), exp) if rows else []
+    signed = course_gate.signed_tlas(course, script.get("module")) if plan else {}
+    plan = [af.seed_signed(p, signed.get(p["sid"]), reg.get(p["sid"])) for p in plan]
     found, mod = [], T(script, "s_the_module")
     add = lambda level, key, **kw: found.append({"where": mod, "screen": "", "field": "", "level": level, "rule": key.replace("_kept", ""),
                                                  "fix": "", "detail": T(script, key, **kw)})
@@ -3426,6 +3429,40 @@ def activity_findings(course, script):
         picks = "; ".join("[%s] %s" % (k, af.label(k)) for k in p["picks"] if af.FORMATS[k]["drafts"] != "feature")
         add(FAIL, "a_type_unserved", sid=p["sid"], tt=tt, src=p["source"], have=have, picks=picks)
     return found + sim_findings(course, script) + equipment_findings(script)
+
+
+@gated
+def tla_findings(course, script):
+    """MUST-FIX (gate 4): a Sub-ILO the module does not practise in the teaching-learning activity the expert signed for it
+    at Stage 2 (pedagogy_review.json proposed.tla) where its placement puts it (knowledge/instructor-led.json formats
+    "placement"): a tablet TLA a question in one of its mechanics, any other an activity or active slide in its format
+    (i_tla_unbuilt). The writer's reason in "tla_why": {Sub-ILO: why} at the top of the script keeps it a note, shown to
+    the owner. Nothing to check with no signed review."""
+    if not course or str(script.get("module")).lower() == "final":
+        return []
+    signed = course_gate.signed_tlas(course, script.get("module"))
+    m = ilo_map.read(course) if signed else None
+    lr = ilo_map.module_rows(m, script.get("module")) if m else []
+    leaves = set(ilo_map.leaves(lr)) if lr else set()
+    signed = {k: v for k, v in signed.items() if k in leaves}     # a parent row's children carry their own TLAs
+    why = script.get("tla_why") if isinstance(script.get("tla_why"), dict) else {}
+    found, mod = [], T(script, "s_the_module")
+    for sid in sorted(signed, key=lambda x: [int(n) if n.isdigit() else n for n in re.split(r"(\d+)", x)]):
+        st = signed[sid]
+        own = [s for s in script.get("screens", []) if sid in sub_ilos_of(s)]
+        if any(af.builds(st["tla"], s) for s in own):
+            continue
+        pl = af.placement(st["tla"])
+        have = sorted({af.label(af.format_of(s)) for s in own if af.format_of(s)}
+                      | {str(s.get("mechanic")) for s in own if s.get("kind") in ("self-check", "module-check")})
+        want = (T(script, "i_tla_tablet", m=", ".join(pl["mechanics"])) if pl["place"] == "tablet"
+                else T(script, "i_tla_screen", fmt=" / ".join(af.built_by(st["tla"]))))
+        kw = dict(sid=sid, tla=st["name"], how=st["how"] or st["name"], want=want, have=", ".join(have) or "-")
+        r = str(why.get(sid) or "").strip()
+        key, level = ("i_tla_unbuilt_kept", NOTE) if r else ("i_tla_unbuilt", FAIL)
+        found.append({"where": mod, "screen": "", "field": "tla_why", "level": level, "rule": "i_tla_unbuilt", "fix": "",
+                      "detail": T(script, key, why=r, **kw)})
+    return found
 
 
 INSTRUMENT_WORDS = re.compile(r"\b(multimeters?|insulation testers?|megger|megohmmeters?|oscilloscopes?|clamp meters?|ammeters?|"
@@ -3484,13 +3521,18 @@ def operator_facts(course, script):
     return facts
 
 
+def is_practical(s):
+    """an activity screen in the programme's practical time - not a classroom one in the theory time ("time": "theory")"""
+    return s.get("kind") == "activity" and s.get("time") != "theory"
+
+
 def summary(script):
     screens = script.get("screens", [])
     sl = [s for s in screens if s.get("kind") == "slide"]
-    th_min = sum(minutes(s) for s in sl)
+    th_min = sum(minutes(s) for s in sl + [s for s in screens if s.get("kind") == "activity" and not is_practical(s)])
     return {"slides": len([s for s in screens if s.get("kind") in INSTRUCTOR]), "theory_min": th_min,
             "task_min": sum(minutes(s) for s in screens if s.get("kind") == "task-slide"),
-            "practice_min": sum(minutes(s) for s in screens if s.get("kind") == "activity"),
+            "practice_min": sum(minutes(s) for s in screens if is_practical(s)),
             "slide_words": sum(wc(s.get("title", ""), s.get("text", "")) for s in sl),
             "note_words": sum(wc(s.get("notes", "")) for s in sl),
             "total_min": sum(minutes(s) for s in screens if s.get("kind") in INSTRUCTOR)}

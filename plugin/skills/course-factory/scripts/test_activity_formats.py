@@ -167,6 +167,28 @@ def main():
           not af.needs_practical("hazard-map", "room") and af.needs_practical("write-plan", "room")
           and af.needs_practical("closed-loop", "room") and af.needs_practical("hazard-map", "simulator"))
 
+    print("\n-- where a signed TLA is placed (formats \"placement\")")
+    import module_skeleton as ms
+    import task_plan
+    check("every TLA of the pool has its placement, and only those", set(af.PLACE) == set(af.FORMATS),
+          set(af.PLACE) ^ set(af.FORMATS))
+    check("every placement is one of the five, with at least one tablet mechanic the factory has",
+          all(p["place"] in ("tablet", "slide", "classroom", "equipment", "feature") and p["mechanics"]
+              and all(m in task_plan.LEVELS for m in p["mechanics"]) for p in af.PLACE.values()),
+          {k: p for k, p in af.PLACE.items() if not all(m in task_plan.LEVELS for m in p["mechanics"])})
+    check("a slide TLA is a case the skeleton writes, or a drill; a classroom or equipment one is an activity format",
+          all((k in ms.SLIDE_FORMATS or p.get("drill")) if p["place"] == "slide" else
+              af.FORMATS[k]["drafts"] in ("activity", "slide") if p["place"] in ("classroom", "equipment") else True
+              for k, p in af.PLACE.items()))
+    q = lambda m: {"kind": "self-check", "mechanic": m}
+    check("builds: a tablet TLA by a question in its mechanic, never by a slide; a classroom one by its activity, never by a "
+          "question; a feature by the activity that carries it",
+          af.builds("confusable-sort", q("categorise")) and not af.builds("confusable-sort", q("single_choice"))
+          and af.builds("hazard-map", {"kind": "activity", "format": "hazard-map"})
+          and not af.builds("hazard-map", q("spot_the_hazard"))
+          and af.builds("observer-role", {"kind": "activity", "format": "closed-loop", "features": ["observer-role"]})
+          and af.builds("retrieval-round", {"kind": "slide", "drill": "quick-fire"}))
+
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     return 1 if FAIL else 0
 

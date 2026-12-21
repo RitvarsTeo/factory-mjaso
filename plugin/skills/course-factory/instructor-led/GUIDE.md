@@ -35,6 +35,11 @@ inspection; a team outcome a closed-loop or challenge-and-response drill with an
 debrief. The register gets the task type (`"_task_type_from"` says where it came from) and the TLA names where it has none -
 a draft; the operator confirms the task type (R2).
 
+**The TLA the expert signed leads.** Where the Stage 2 outcome review is signed (`pedagogy_review.json` `"ready"`), each
+Sub-ILO's TLA is the one the expert signed (`proposed.tla`, its brief `proposed.how`; `course_gate.signed_tlas`): it is
+the first pick, its task type replaces one read from a verb (one the operator set stays), and the register gets its name.
+Without a signed review the factory picks as above.
+
 Then write the module in those formats - `module_skeleton.py make` puts them in the module's skeleton (`script/GUIDE.md`
 §1), and writes the same register draft. An activity screen names its format - `"format": "scenario-run"` (the keys are
 `"formats"` `"pool"`) - and may carry the words its practical's cards are drafted from, approved with the script:
@@ -52,8 +57,9 @@ python scripts/instructor_led.py draft <course>
 ```
 
 writes `working_claude\instructor_led.json`, or adds what it lacks, from the approved scripts and the ILO map, and keeps
-everything already filled: a row per Sub-ILO with its task type, its TLAs (the formats the script used, else the plan's)
-and its evidence (the activities, committing slides and tablet sets that name it; the final's questions that do); and a
+everything already filled: a row per Sub-ILO with its task type, its TLAs (the signed one where the review is signed - never
+the script's in its place: `"tla_signed"` and `"tla_built"` stand side by side and draft lists every Sub-ILO the script does
+not build as signed; with no signed review the formats the script used, else the plan's) and its evidence (the activities, committing slides and tablet sets that name it; the final's questions that do); and a
 practical for every simulator and real-equipment exercise and every room drill, team scenario and project block (2.128.0,
 the format's `"practical"` - a case, a map or a discussion needs none), with cycle rows that add up to the screen's minutes
 and the cards' fields from the screen's own words or the format's catalogue entry. What the material does not give - the

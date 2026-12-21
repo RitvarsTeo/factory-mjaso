@@ -41,6 +41,16 @@ def course(tmp, name, subs, theory, practical, hour=45, module=3):
     return c
 
 
+def put_review(c, module, rows, ready=True):
+    """a Stage 2 outcome review with a TLA for each row: rows [(sid, level, tla, how)]; ready = the expert signed it"""
+    rev = {"method": "elevation", "modules": {str(module): {"rows": {
+        sid: {"proposed": {"level": lv, "decision": "keep", "how": how, "tla": tla, "fit": "strong"}}
+        for sid, lv, tla, how in rows}}}}
+    if ready:
+        rev["ready"] = {"by": "Anna Liepa", "on": "2026-11-04"}
+    cs.save(os.path.join(c, "working_claude", "pedagogy_review.json"), rev)
+
+
 def words(n, seed):
     return " ".join("%s%d" % (seed, k) for k in range(n))
 
@@ -420,6 +430,94 @@ def main():
             check("%s: the module check is there (L27)" % name, any(s.get("opens") == "MC" for s in sc))
         sk = ms.build(c, 3)
         check("a module whose minutes hold it takes no dense step", "dense" not in sk["skeleton"])
+
+        print("\n-- the TLAs the expert signed at Stage 2 lead (Gas Basic: 287 signed, 29 Sub-ILOs on any activity)")
+        subs6 = [("3.1", "Distinguishes LPG from LNG cargoes"), ("3.2", "Explains the hazards of a cargo leak"),
+                 ("3.3", "Decides whether to stop cargo transfer on a high-level alarm"),
+                 ("3.4", "Describes the start of the booster pump in series with the heater"),
+                 ("3.5", "States the flammable range of methane"), ("3.6", "Describes the reports of a cargo watch")]
+        signed6 = [("3.1", 2, "confusable-sort", "Sort eight cargoes into LPG and LNG."),
+                   ("3.2", 4, "hazard-map", "Pairs build the property -> hazard -> control chain of a leak."),
+                   ("3.3", 5, "case-dilemma", "High-level alarm at 98 %: stop, slow down or carry on."),
+                   ("3.4", 3, "desktop-sim", "Simulator: line up and run the booster pump in series with the heater."),
+                   ("3.5", 1, "retrieval-round", "Quick-fire round on the flammable ranges."),
+                   ("3.6", 4, "observer-role", "One team observes the other's cargo watch with the card.")]
+        ts = course(tmp, "signed", subs6, 3, 0)
+        put_review(ts, 3, signed6, ready=False)
+        sk0 = ms.build(ts, 3)
+        check("a review not signed yet changes nothing: no classroom activity, no signed TLA counted, nothing to check",
+              not [s for s in sk0["screens"] if s.get("time") == "theory"] and "signed_tlas" not in sk0["skeleton"]
+              and not cs.tla_findings(ts, sk0), [s["id"] for s in sk0["screens"] if s["kind"] == "activity"])
+        put_review(ts, 3, signed6)
+        sk = ms.build(ts, 3)
+        sc = sk["screens"]
+        on = lambda sid: [s for s in sc if sid in cs.sub_ilos_of(s)]
+        sc_m = [s["mechanic"] for s in on("3.1") if s["kind"] == "self-check"]
+        check("a tablet TLA: the self-check practises it in its mechanic (confusable-sort -> categorise / match)",
+              any(m in ("categorise", "match") for m in sc_m), sc_m)
+        hm = [s for s in on("3.2") if s["kind"] == "activity"]
+        check("a classroom TLA: an activity screen in its format in the theory time, written to the expert's brief",
+              [s["format"] for s in hm] == ["hazard-map"] and hm[0].get("time") == "theory"
+              and "property -> hazard -> control" in hm[0]["to_write"], [(s.get("format"), s.get("time")) for s in hm])
+        cd = [s for s in on("3.3") if s["kind"] == "slide" and s.get("active")]
+        check("a slide TLA: a case of its format (case-dilemma -> a scenario slide)", [s["active"] for s in cd] == ["scenario"],
+              [s.get("active") for s in on("3.3")])
+        ds = [s for s in on("3.4") if s["kind"] == "activity"]
+        check("an equipment TLA with no practical hours: a demonstration at the front, in the theory time",
+              [(s["format"], s.get("delivery"), s.get("time")) for s in ds] == [("desktop-sim", "demonstration", "theory")]
+              and "instrument" not in ds[0], ds)
+        rec = next(i for i, s in enumerate(sc) if s.get("recap"))
+        check("the retrieval rounds: one quick-fire drill straight before the recap",
+              sc[rec - 1].get("drill") == "quick-fire" and "3.5" in cs.sub_ilos_of(sc[rec - 1]), sc[rec - 1])
+        ob = [s for s in on("3.6") if s["kind"] == "activity"]
+        check("a feature TLA rides on a team activity (observer-role on a closed-loop drill)",
+              ob and ob[0]["format"] == "closed-loop" and ob[0].get("features") == ["observer-role"], ob)
+        check("the minutes add up to the programme's and the hours check finds nothing: the classroom activities are theory "
+              "time", sum(cs.minutes(s) for s in sc if s["kind"] in cs.INSTRUCTOR) == sk["minutes_allocated"] == 135
+              and not cs.hours_findings(ts, sk) and cs.summary(sk)["practice_min"] == 0, cs.hours_findings(ts, sk))
+        check("the check finds every signed TLA built", not cs.tla_findings(ts, sk), cs.tla_findings(ts, sk))
+        drill = sc[rec - 1]["id"]
+        hard = [f for f in cs.all_findings(sk, ts) if f["level"] == cs.FAIL and f["rule"] not in cs.WAIT_FOR_WORDS
+                and not (f["rule"] == "t_empty" and f["screen"] == drill)]          # the drill's lines are still to write
+        check("... and no other structural must-fix", not hard, [(f["rule"], f["detail"][:90]) for f in hard])
+        bad = json.loads(json.dumps(sk))
+        next(s for s in bad["screens"] if s.get("format") == "hazard-map")["format"] = "walkthrough"
+        for s in bad["screens"]:
+            if "3.1" in cs.sub_ilos_of(s) and s["kind"] == "self-check":
+                s["mechanic"] = "single_choice"
+        got = cs.tla_findings(ts, bad)
+        check("the writer changed two: a must-fix each, naming the signed TLA and what it has",
+              [(f["rule"], f["level"]) for f in got] == [("i_tla_unbuilt", cs.FAIL)] * 2
+              and "Hazard-chain map" in got[1]["detail"] and "walk-through" in got[1]["detail"], [f["detail"] for f in got])
+        bad["tla_why"] = {"3.2": "The class is one pair; the walkthrough covers the same chain."}
+        got = cs.tla_findings(ts, bad)
+        check("... a reason in \"tla_why\" keeps one as a note with the reason for the owner",
+              [(f["rule"], f["level"]) for f in got] == [("i_tla_unbuilt", cs.FAIL), ("i_tla_unbuilt", cs.NOTE)]
+              and "one pair" in got[1]["detail"], [(f["level"], f["detail"]) for f in got])
+
+        tp = course(tmp, "signed-prac", subs6, 3, 2)
+        put_review(tp, 3, signed6)
+        sk = ms.build(tp, 3)
+        ds = [s for s in sk["screens"] if s.get("format") == "desktop-sim"]
+        check("with practical hours the equipment TLA takes them, exactly the programme's 90 min; the classroom ones stay in "
+              "the theory time", len(ds) == 1 and "time" not in ds[0] and "delivery" not in ds[0]
+              and sum(cs.minutes(s) for s in sk["screens"] if cs.is_practical(s)) == 90
+              and any(s.get("format") == "hazard-map" and s.get("time") == "theory" for s in sk["screens"])
+              and not cs.hours_findings(tp, sk), [(s.get("format"), s.get("time"), s.get("minutes")) for s in sk["screens"]
+                                                   if s["kind"] == "activity"])
+        check("... and the check finds every signed TLA built", not cs.tla_findings(tp, sk), cs.tla_findings(tp, sk))
+
+        tt_ = course(tmp, "signed-tight", subs6, 0.5, 0)
+        put_review(tt_, 3, signed6)
+        sk = ms.build(tt_, 3)
+        why = sk.get("tla_why") or {}
+        check("a quarter of an hour cannot hold them: folded step by step, each one left out says why in \"tla_why\", the "
+              "tablet TLA keeps its question, the minutes still add up, no must-fix",
+              sk["skeleton"].get("tla_cut") != ms.TLA_CUTS[0] and why and "3.1" not in why
+              and all("theory minutes" in w for w in why.values())
+              and sum(cs.minutes(s) for s in sk["screens"] if s["kind"] in cs.INSTRUCTOR) == sk["minutes_allocated"]
+              and not [f for f in cs.tla_findings(tt_, sk) if f["level"] == cs.FAIL],
+              (sk["skeleton"], why, [f["detail"] for f in cs.tla_findings(tt_, sk)]))
 
         print("\n-- the module's title: English in an English course, the programme's own only in a Latvian one")
         lv_t, en_t, plan_t = "Sašķidrinātās gāzes fizikālās īpašības", "Physical properties of liquefied gases", "Liquefied gas properties"

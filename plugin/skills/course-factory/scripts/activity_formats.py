@@ -44,6 +44,29 @@ for _k, _f in F["pool"].items():
 UNNAMED = dict(F["unnamed"], drafts="activity", level=3, min="", features=[])
 ORDER = list(FORMATS)
 D = F["defaults"]
+PLACE = {k: v for k, v in F["placement"].items() if not k.startswith("_")}
+
+
+def placement(key):
+    """{"place", "mechanics", ...} - where the skeleton puts a TLA the expert signed (formats "placement"), or None"""
+    return PLACE.get(key)
+
+
+def built_by(key):
+    """the formats that build a TLA: its own and its "built_as" """
+    return [key] + list((PLACE.get(key) or {}).get("built_as") or [])
+
+
+def builds(key, s):
+    """True when the screen builds the signed TLA where its placement puts it: a question in one of its mechanics (a tablet
+    TLA), else an activity or active slide in its format - a feature carried by an activity's "features" """
+    pl = PLACE.get(key) or {}
+    if s.get("kind") in ("self-check", "module-check"):
+        return pl.get("place") == "tablet" and str(s.get("mechanic") or "") in (pl.get("mechanics") or [])
+    if pl.get("place") == "tablet":
+        return False
+    feats = s.get("features") if isinstance(s.get("features"), list) else []
+    return format_of(s) in built_by(key) or key in feats
 
 
 def get(key):
@@ -145,6 +168,19 @@ def plan(rows, register=None, lang="en", experienced=False):
         out.append({"sid": sid, "text": text, "task_type": tt, "source": src, "level": lv,
                     "picks": pick(tt, lv, text, used, experienced)})
     return out
+
+
+def seed_signed(p, st, reg_row=None):
+    """a planned Sub-ILO (plan's row) led by the TLA the expert signed (course_gate.signed_tlas): that TLA first in its
+    picks, its "signed" kept beside them, and its task type the TLA's - unless the operator set one in the register (a row
+    the factory filled says where it came from in "_task_type_from")"""
+    if not st:
+        return p
+    p["signed"] = st
+    p["picks"] = [st["tla"]] + [k for k in p["picks"] if k != st["tla"]]
+    if p["source"] != "register" or (reg_row or {}).get("_task_type_from"):
+        p["task_type"], p["source"] = st["task_type"], "signed TLA %s" % st["tla"]
+    return p
 
 
 # ------------------------------------------------------------------ what format a written screen is

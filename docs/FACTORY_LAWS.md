@@ -19,7 +19,7 @@ the findings.
 | 1 | **Programme topics 1:1 and the accredited hours add up.** One module per programme topic, in its order; each module's minutes are exactly its allocation; the final assessment is the last module. Official hours are never changed to fit a schedule. | `hours/scripts/check_hours.py`, `make_architecture_page.py --check` |
 | 2 | **Main ILOs verbatim; a Sub-ILO changes only when the expert accepts it.** The factory may propose a clearer verb or another Bloom level for a Sub-ILO (`ilo_elevation.py`), one at a time; the expert accepts or rejects it in editor mode. | `pedagogy_review.py check`, `ilo_map.py` |
 | 3 | **Every claim is traced to a passage of the course's knowledge base. No knowledge base, no script.** A gap is said, never filled from memory. A fact the operator states is a source, recorded as theirs. | `course_gate.py`, `kb_coverage.py`, `fact_check.py` + the `fact-checker` agent |
-| 4 | **Every Sub-ILO is taught and assessed, and a tested answer is taught before its task** - on a slide, in the instructor's notes or in a worked example before it. | `content_script.py check` (`t_not_taught`, ILO coverage), the `task-readiness` agent |
+| 4 | **Every Sub-ILO is taught and assessed, and a tested answer is taught before its task** - on a slide, in the instructor's notes or in a worked example before it. **It is practised in the teaching-learning activity the expert signed at Stage 2** (`pedagogy_review.json` `proposed.tla`), where its placement puts it - the tablet, a case slide, a classroom activity, the practical hours - or the script says why not in `tla_why` for the owner. | `content_script.py check` (`t_not_taught`, ILO coverage, `i_tla_unbuilt`), the `task-readiness` agent |
 | 5 | **Nothing spills, scrolls or overlaps; text is at least 22 px on the tablet; contrast is at least 4.5:1.** | the deck audits (`course-module-ux/measure`), `t_overfull` |
 | 6 | **Every task is gradeable and has its answer key; nothing instructor-only reaches a trainee.** | `check_task_pages.py`, `check_course_package.py`, `check_slide_text.py` |
 | 7 | **Every AI picture is checked by a person before the module is signed.** AI is allowed for any picture; the picture order is a web photo (credited in the lightbox), a generated picture, a 2D / 3D figure, then a photo to take at Novikontas. | `walk_review.py` (`ai-check`, `sign-visual`, `verify`) |
@@ -38,6 +38,8 @@ the findings.
   notes as `Say:` / `Ask:` / `Show:`, as long as it needs. Long words on a slide are a note, never a stop.
 - **Trainees do, not watch.** Aim for two-thirds of class time where every trainee commits to an output; a doing
   outcome (Apply or higher) is practised, not only shown; every practical ends with a debrief.
+- **The signed TLA leads.** How a Sub-ILO is practised is the expert's Stage 2 choice; the factory's own picks (formats
+  by task type, mechanics by Bloom level and family) only fill what the review does not say.
 - **Variety.** Slides differ in layout and kind of visual; tasks differ in how the trainee answers. The writer chooses
   and the scorecard measures - until it shows on the screen: three slides of one layout in a row, or more words-only
   slides than gate 9 allows, is a stop at the visual review.

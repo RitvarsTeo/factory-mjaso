@@ -2507,7 +2507,7 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
         elif opens:
             d["data-task-href"] = task_href(code, short, mdir, script)
     d.update(base)
-    d["data-track"] = "practice" if kind == "activity" else "theory"
+    d["data-track"] = "practice" if cs.is_practical(s) else "theory"
     if kind == "activity" and s.get("practice_minutes"):
         d.update({"data-mins": "0", "data-active": "0", "data-practical-mins": "%g" % float(s["practice_minutes"])})
     if code == "MC" and re.search(r"\bPASSED\b|\bpass mark\b|\bnot passed\b", " ".join(lines), re.I):

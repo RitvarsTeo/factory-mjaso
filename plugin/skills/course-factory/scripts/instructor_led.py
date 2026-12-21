@@ -77,6 +77,7 @@ sys.path.insert(0, HERE)
 import activity_formats as af  # noqa: E402  - the formats chosen while a module is written (2.128.0)
 import bloom_map  # noqa: E402
 import content_script as cs  # noqa: E402
+import course_gate  # noqa: E402
 import ilo_map  # noqa: E402
 import workspace  # noqa: E402
 import task_plan  # noqa: E402  - each Sub-ILO's kinds of question, planned before the script is written
@@ -736,10 +737,14 @@ def _tla_names(keys):
     return [af.label(k) for k in keys if af.get(k) and k != af.UNNAMED["key"]]
 
 
+seed_signed = af.seed_signed
+
+
 def plan(course, only=None, write=True):
-    """[(mid, [{sid, text, task_type, source, level, picks}])] - BEFORE a module's script is written: each Sub-ILO's task
-    type and the TLAs its activities are to be written in, varied across the module. The register gets the task type and
-    the TLA names where it has none (a draft - the operator approves the file); what is set is never changed."""
+    """[(mid, [{sid, text, task_type, source, level, picks, signed}])] - BEFORE a module's script is written: each Sub-ILO's
+    task type and the TLAs its activities are to be written in - the one the expert signed at Stage 2 first, else varied
+    across the module. The register gets the task type and the TLA names where it has none (a draft - the operator approves
+    the file): the signed TLA where there is one, never a pick in its place; what is set is never changed."""
     data = load(course)
     arch, _, _ = course_files(course)
     reg = data.setdefault("register", {})
@@ -749,7 +754,9 @@ def plan(course, only=None, write=True):
     for mid in ilo_modules(m):
         if only is not None and ilo_map.mkey(mid) != ilo_map.mkey(only):
             continue
-        rows = af.plan(leaf_rows(m, mid), reg, lang, experienced(arch))
+        signed = course_gate.signed_tlas(course, mid)
+        rows = [seed_signed(p, signed.get(p["sid"]), reg.get(p["sid"]))
+                for p in af.plan(leaf_rows(m, mid), reg, lang, experienced(arch))]
         tp = task_plan.plan(rows)
         for p, q in zip(rows, tp["sub_ilos"]):
             p["questions"] = {"self_check": q["self_check"], "module_check": q["module_check"]}
@@ -760,7 +767,7 @@ def plan(course, only=None, write=True):
                 r["task_type"], r["_task_type_from"] = p["task_type"], p["source"]
                 changed += 1
             if not r.get("tla"):
-                r["tla"] = _tla_names(p["picks"])
+                r["tla"] = [p["signed"]["name"]] if p.get("signed") else _tla_names(p["picks"])
                 changed += 1
     if write and changed:
         if data.get("status") == "approved":
@@ -781,6 +788,23 @@ def plan_report(out):
                 lines_.append("        [%s] %s - %s: %s" % (k, f["label"], f["drafts"], f["write"]))
         lines_.append(task_plan.report({"sub_ilos": [dict(p["questions"], sid=p["sid"]) for p in rows], "module_check": mc}))
     return "\n".join(lines_)
+
+
+def built_tlas(script, sid):
+    """the TLA names a module's script builds for a Sub-ILO: its activities' and active slides' formats and features, and
+    its questions' mechanics ("a match question")"""
+    out = []
+    for s in script.get("screens", []):
+        if sid not in cs.sub_ilos_of(s):
+            continue
+        if s.get("kind") in ("self-check", "module-check"):
+            names = ["a %s question" % s["mechanic"]] if s.get("mechanic") else []
+        else:
+            f = af.format_of(s)
+            names = [af.label(k) for k in ([f] if f else []) + [x for x in s.get("features") or [] if isinstance(x, str)]
+                     if af.get(k)]
+        out += [x for x in names if x not in out]
+    return out
 
 
 def _evidence(mid, script, final, sid):
@@ -826,7 +850,8 @@ def draft(course):
             continue
         rows = leaf_rows(m, mid)
         text_of = {str(r.get("sub_ilo_id")): r.get("sub_ilo_en") or r.get("sub_ilo") or "" for r in rows}
-        picked = {p["sid"]: p for p in af.plan(rows, reg, lang, exp)}
+        signed = course_gate.signed_tlas(course, mid)
+        picked = {p["sid"]: seed_signed(p, signed.get(p["sid"]), reg.get(p["sid"])) for p in af.plan(rows, reg, lang, exp)}
         used = af.moments(script)
         for sid in text_of:
             if sid not in reg:
@@ -836,7 +861,17 @@ def draft(course):
             if not r.get("task_type"):
                 r["task_type"], r["_task_type_from"] = picked[sid]["task_type"], picked[sid]["source"]
                 filled += 1
-            if not r.get("tla"):
+            st = signed.get(sid)
+            if st:                                        # the signed TLA leads; what the script built is reported beside it
+                r["tla_signed"], r["tla_built"] = st["name"], built_tlas(script, sid)
+                if not r.get("tla"):
+                    r["tla"] = [st["name"]]
+                    filled += 1
+                if not any(af.builds(st["tla"], s) for s in script.get("screens", []) if sid in cs.sub_ilos_of(s)):
+                    why = str((script.get("tla_why") or {}).get(sid) or "").strip()
+                    warns.append("%s %s: signed %s, built %s%s" % (mid, sid, st["name"], ", ".join(r["tla_built"]) or "nothing",
+                                                                    (" - kept: " + why) if why else " - not built"))
+            elif not r.get("tla"):
                 mine = [f for s, f in used if sid in cs.sub_ilos_of(s)]
                 feats = [x for f in mine for x in (af.get(f) or {}).get("features") or []]
                 r["tla"] = _tla_names(list(dict.fromkeys(mine + feats))) or _tla_names(picked[sid]["picks"])

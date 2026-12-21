@@ -3,7 +3,7 @@
   "1": "Programme topics 1:1 and the accredited hours add up.",
   "2": "Main ILOs verbatim; a Sub-ILO changes only when the expert accepts it.",
   "3": "Every claim is traced to a passage of the course's knowledge base; no knowledge base, no script.",
-  "4": "Every Sub-ILO is taught and assessed; a tested answer is taught before its task (a slide, its notes or a worked example).",
+  "4": "Every Sub-ILO is taught and assessed, in the activity the expert signed at Stage 2; a tested answer is taught before its task (a slide, its notes or a worked example).",
   "5": "Nothing spills, scrolls or overlaps; text at least 22 px on the tablet; contrast 4.5:1.",
   "6": "Every task is gradeable and has its answer key; nothing instructor-only reaches a trainee.",
   "7": "Every AI picture is checked by a person before the module is signed (walk_review.py ai-check).",
@@ -90,6 +90,9 @@
     },
     "i_not_checked": {
      "says": "Every Sub-ILO of the module is checked by a question."
+    },
+    "i_tla_unbuilt": {
+     "says": "Every Sub-ILO is practised in the teaching-learning activity the expert signed for it at Stage 2, where its placement puts it, or the script says why in \"tla_why\"."
     },
     "i_q_no_sub": {
      "says": "Every question names the Sub-ILO it checks."
