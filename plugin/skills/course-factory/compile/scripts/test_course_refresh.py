@@ -141,6 +141,28 @@ with tempfile.TemporaryDirectory() as tmp:
     check("findings(): the problems and the notes apart", len(p) == 4 and len(n) == 1, (p, n))
     check("a Ready answer has none", r.findings("Ready: the classroom takes this folder as it is.") == ([], []))
 
+# the final assessment: script\FINAL.json, in the folder after the last planned module - built with --module final
+with tempfile.TemporaryDirectory() as tmp:
+    fc = os.path.join(tmp, "course")
+    for d in ("module01", "module02", "module03"):
+        os.makedirs(os.path.join(fc, "modules", d))
+    sd = os.path.join(fc, "working_claude", "script")
+    os.makedirs(sd)
+    for name in ("M01.json", "M02.json", "FINAL.json"):
+        io.open(os.path.join(sd, name), "w").write("{}")
+    io.open(os.path.join(fc, "working_claude", "architecture.json"), "w").write('{"modules": [{"n": 1}, {"n": 2}]}')
+    fsteps = dict(r.plan(fc))
+    args = {n: [a for l, a in s if l == "task pages"][0][4:6] for n, s in fsteps.items() if n is not None}
+    check("the final's folder (module03, after the 2 planned modules) is built with --module final",
+          args[3] == ["--module", "final"], args)
+    check("a module with its own script keeps its number", args[1] == ["--module", "1"] and args[2] == ["--module", "2"], args)
+    check("the design install still takes the folder module03",
+          [a for l, a in fsteps[3] if l == "design install"][0][4].endswith("module03"), fsteps[3])
+    os.remove(os.path.join(sd, "FINAL.json"))
+    nosteps = dict(r.plan(fc))
+    check("no FINAL.json: the folder keeps its number",
+          [a for l, a in nosteps[3] if l == "task pages"][0][4:6] == ["--module", "3"], nosteps[3])
+
 src = io.open(os.path.join(HERE, "course_refresh.py"), encoding="utf-8").read()
 check("course_refresh.py rebuilds the task pages only", '"--only", "tasks"' in src and '"--only", "deck"' not in src)
 
