@@ -448,6 +448,11 @@ body.dark-active #counter b{color:var(--navy)}
 .L-case.tight .vote,.L-case.tight .opts{gap:5px}
 .L-case.tight .vote button,.L-case.tight .opt{min-height:42px;padding:.05em .8em;line-height:1.15}
 .L-case.tight .opt::before{font-size:1.15em}
+/* a table of more than 45 words (deck_render TABLE_TIGHT): the rows close together, so 4-5 rows of three cells hold at 1024x768 (IGF M12 s01d) */
+.L-table.tight .tbl{line-height:1.15}
+.L-table.tight .tbl th,.L-table.tight .tbl td{padding:.14em .9em .14em 0}
+.L-table.tight .words{gap:.25em}
+.L-table.tight .answer{padding-top:.2em}
 .vote,.opts{display:flex;gap:12px;flex-wrap:wrap}
 .opts{flex-direction:column;align-items:stretch;max-width:34em}
 .vote button,.opt{min-height:56px;min-width:150px;padding:.4em 1.1em;border:2px solid var(--navy);border-radius:var(--r-s);background:transparent;

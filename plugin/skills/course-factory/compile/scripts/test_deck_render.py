@@ -608,6 +608,10 @@ def main():
                  reveal_lines=["Do - after a grounding, activate all ESDs", "Check - that no leaks have taken place"])
     check("a case with four choices is tight by its whole words column, though the slide's own words are few",
           dr.case_load(opts) > dr.CASE_LOAD and "tight" in re.search(r'class="([^"]*)"', tag(dr.render(opts)[0])).group(1).split())
+    wide = lines(*(["Vapour release | Duty officer sounds the alarm | Stop the transfer and isolate the line"] * 4))
+    cls_of = lambda x: re.search(r'class="([^"]*)"', tag(dr.render(x)[0])).group(1).split()
+    check("a table of more than 45 words sets its rows close together (tight); a short one keeps its larger type",
+          "tight" in cls_of(slide(layout="table", fig=SVG, lines=wide)) and "tight" not in cls_of(slide(layout="table", fig=SVG, lines=cells)))
     check("deck.css sets a tight case's claim, question and answer lines a step smaller",
           re.search(r"\.L-case\.tight \.claim\{[^}]*font-size", css) and re.search(r"\.L-case\.tight \.ask\{[^}]*font-size", css)
           and re.search(r"\.L-case\.tight \.answer:not\(\.why\) \.rt\{[^}]*font-size:1em", css) is not None)

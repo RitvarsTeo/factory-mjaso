@@ -86,6 +86,12 @@ CASES = {
         ask="True or false: a ship built to the IGF Code needs no safety management system.",
         reveal_lines=["False - the two codes work together.", "The ISM Code is required under SOLAS IX.",
                       "The IGF Code adds a fuel handling manual."]),
+    "table of four rows, 61 words, beside a drawing (M12 s01d)": slide(
+        layout="table", side="right", share="half", tone="light", title="Four routes of a spill response", fig_ar=1.333,
+        lines=["Route | Who acts | First move", "Vapour release | Duty officer sounds the alarm | Stop the transfer and isolate the line",
+               "Liquid spill on deck | Deck crew with the fire team | Contain the spill and keep ignition sources away",
+               "Leak at a hose connection | Bunker supervisor | Close the valves, then cool the connection with water spray",
+               "Gas in an enclosed space | Nobody enters | Ventilate from outside and test the air before anyone goes in"]),
     "section with its photograph as the ground, picture side left (M11 s01)": slide(
         layout="section", side="left", share="most", tone="dark", title="Authorised first, then the work",
         fig='<img src="x.jpg" alt="x">', is_photo=True, aspect=1.3333,

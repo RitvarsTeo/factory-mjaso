@@ -26,7 +26,8 @@ SIDES, SHARES, TONES = ("left", "right"), ("third", "half", "most"), ("light", "
 MAX_SHARE = 1 / 3.0                                      # no layout on more than about a third of a module (a note)
 SLIDE_WORDS = 35                                         # words on screen a slide carries; past it a note
 CASE_TIGHT = SLIDE_WORDS                                 # a case with more words than this is set a step smaller (deck.css .L-case.tight) ...
-CASE_LOAD = 70                                          # ... and so is one whose words column holds more than this at its last stop, claim, question, choices and answer together
+CASE_LOAD = 70                                           # ... and so is one whose words column holds more than this at its last stop (claim, question, choices, answer)
+TABLE_TIGHT = 45                                         # a table with more words than this sets its rows close together
 MAX_STOPS = 5                                            # Nexts a slide needs at most
 FIG_STOPS = 6                                           # lines a drawing's steps may walk one stop each, beside the ask and its answer
 PIN_EDGE = 3.0                                          # a pin stays at least this many % inside the photograph's edge
@@ -560,7 +561,8 @@ def render(c):
     elif words > SLIDE_WORDS and lay not in ("task", "recap"):
         notes.append("%d words on screen - a slide carries about %d; the rest goes to the instructor's notes" % (words, SLIDE_WORDS))
     has_pic = bool(c.get("fig")) or (lay == "task" and (c.get("task") or {}).get("pic"))
-    tight = lay == "case" and (words > CASE_TIGHT or case_load(c) > CASE_LOAD)      # a case with a full words column: set a step smaller
+    tight = (lay == "case" and (words > CASE_TIGHT or case_load(c) > CASE_LOAD)       # a case with a full words column, or a full table:
+             or lay == "table" and words > TABLE_TIGHT)                               # their rows close together (deck.css .tight)
     cls = ["side" if has_pic and lay in SIDE_LAYOUTS else "", "dark" if tone == "dark" else "", "dense" if dense else "",
            "tight" if tight else ""]
     data = {"side": side if has_pic and lay not in ("figure-stage", "compare", "band") else None,
