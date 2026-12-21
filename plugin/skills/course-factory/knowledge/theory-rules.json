@@ -131,6 +131,8 @@
   "activity_max_minutes": 45,
   "activity_min_minutes": 10,
   "activity_minutes_from_theory": 12,
+  "signed_activity_share_max": 0.34,
+  "_signed_activity_share_max": "The most of a module's theory minutes its classroom activities from the TLAs the expert signed may take; beyond it they are folded (module_skeleton.py TLA_CUTS). 12 min is the least an activity's brief, run and debrief need, so the share is capped, not the minutes.",
   "recap_minutes": 2,
   "task_slide_extra_minutes": 1,
   "team_minutes": 6,

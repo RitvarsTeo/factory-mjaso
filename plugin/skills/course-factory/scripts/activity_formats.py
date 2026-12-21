@@ -205,6 +205,8 @@ def format_of(s):
             return f
         return _signed(" ".join(str(s.get(x) or "") for x in ("title", "text"))) or UNNAMED["key"]
     if k == "slide" and not s.get("recap"):
+        if s.get("format") in FORMATS:              # a case the skeleton made names its format (a contrast pair's look is
+            return s["format"]                      # an explain-then-reveal slide)
         for field, key in F["slide_fields"].items():
             if not field.startswith("_") and s.get(field):
                 return key

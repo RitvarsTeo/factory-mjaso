@@ -69,8 +69,10 @@ the recap; a classroom TLA (walkthrough, hazard-map, challenge-response ...) is 
 (`"time": "theory"`); an equipment TLA (demonstration, desktop-sim, planted-defect ...) is an activity in the practical
 hours, or a demonstration at the front (`"delivery": "demonstration"`) where the module has none; an observer role or a
 trainee-led debrief rides on a team activity (`"features"`). The screen's `"to_write"` quotes the expert's brief: write
-it to that brief. A module whose minutes cannot hold every one folds them (one a TLA for the module, then fewer in
-class) and says for each one left out why in `"tla_why"` at the top of the script. Keep the signed format or mechanic;
+it to that brief. The signed classroom activities take at most a third of the module's theory time
+(`theory-rules.json` `skeleton.signed_activity_share_max`); a module whose minutes cannot hold every one folds them (one
+a TLA for the module, then fewer in class) - a drill that is left over joins the practical hours where the module has
+them - and says for each one left out why in `"tla_why"` at the top of the script. Keep the signed format or mechanic;
 if you change one, say why in `"tla_why"` (`{"4.1.2": "..."}`) - without a reason it is a must-fix (`i_tla_unbuilt`,
 gate 4), with one a note the owner reads.
 

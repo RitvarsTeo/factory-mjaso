@@ -188,6 +188,9 @@ def main():
           and not af.builds("hazard-map", q("spot_the_hazard"))
           and af.builds("observer-role", {"kind": "activity", "format": "closed-loop", "features": ["observer-role"]})
           and af.builds("retrieval-round", {"kind": "slide", "drill": "quick-fire"}))
+    check("a contrast-pair case the skeleton wrote (an explain-then-reveal slide) names its format and builds the TLA",
+          af.builds("contrast-pair", {"kind": "slide", "active": "explain-then-reveal", "format": "contrast-pair"})
+          and not af.builds("contrast-pair", {"kind": "slide", "active": "explain-then-reveal"}))
 
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     return 1 if FAIL else 0

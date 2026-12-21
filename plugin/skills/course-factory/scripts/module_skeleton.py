@@ -700,11 +700,24 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
         drill = [{"ps": drill_ps, "drill": True}] if drill_ps else []
         moments = sorted(theo + signed_cases + drill, key=lambda g: (-len(g["ps"]), "drill" not in g, g in theo))
         for g in moments[most:]:
-            cut(g["ps"], "a case or a drill on a slide" if g in signed_cases or "drill" in g else "an activity in class")
+            if practical and g in theo and af.FORMATS[g["fmt"]].get("practical"):     # a drill the theory time cannot
+                prac.append(dict(g, time="practical"))                                  # hold joins the practical hours
+            else:
+                cut(g["ps"], "a case or a drill on a slide" if g in signed_cases or "drill" in g else "an activity in class")
         keep = moments[:most]
         theo = [g for g in theo if g in keep]
         signed_cases = [g for g in signed_cases if g in keep]
         drill_ps = drill_ps if any("drill" in g for g in keep) else []
+    if tla_cut:                                              # folded: the classroom activities within their share of the
+        keep, room_ = [], SK["signed_activity_share_max"] * theory          # theory time, those serving the most first
+        for g in sorted(theo, key=lambda g: -len(g["ps"])):
+            if (len(keep) + 1) * SK["activity_minutes_from_theory"] <= room_:
+                keep.append(g)
+            elif practical and af.FORMATS[g["fmt"]].get("practical"):
+                prac.append(dict(g, time="practical"))
+            else:
+                cut(g["ps"], "an activity in class")
+        theo = [g for g in theo if g in keep]
     if practical and not prac:                               # practical hours and nothing that needs one: the highest
         top = max(rows, key=lambda p: p["level"])
         prac = [{"bi": block_of[top["sid"]], "ps": [top], "fmt": None, "time": "practical", "features": [], "demo": False}]
@@ -727,6 +740,9 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
     acts.sort(key=lambda a: a["bi"])
     act_min = [a["mins"] for a in acts]
     theory_left = alloc - sum(act_min)
+    if (tla_cut < len(TLA_CUTS) - 1 and sum(a["mins"] for a in acts if a["time"] == "theory")
+            > SK["signed_activity_share_max"] * theory):     # the signed classroom activities take too much of the theory
+        return build(course, module, minutes, write_register, with_groups, dense=step, tla_cut=tla_cut + 1, _got=pristine)
     case_q = {}
     for g in signed_cases:
         case_q.setdefault(g["bi"], []).append((g["fmt"], g["ps"]))
@@ -864,6 +880,8 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
         src = min(own, key=lambda x: (f == "spot-it" and x["visual_kind"] != "photo", src_used[x["id"]], -made.index(x)))
         src_used[src["id"]] += 1
         s = {"id": nid("s"), "kind": "slide", "sub_ilo": sids if len(sids) > 1 else sids[0], "title": ""}
+        if f in af.FORMATS:
+            s["format"] = f
         if spec.get("active"):
             s["active"] = spec["active"]
         for fld in spec["fields"]:

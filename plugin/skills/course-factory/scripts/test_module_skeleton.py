@@ -519,6 +519,27 @@ def main():
               and not [f for f in cs.tla_findings(tt_, sk) if f["level"] == cs.FAIL],
               (sk["skeleton"], why, [f["detail"] for f in cs.tla_findings(tt_, sk)]))
 
+        many = [("3.1", 3, "walkthrough", "Walk the line-up with the checklist."), ("3.2", 4, "hazard-map", "Chain a leak."),
+                ("3.3", 5, "challenge-response", "Challenge an unsafe order."), ("3.4", 6, "write-plan", "Plan the purge."),
+                ("3.5", 6, "rewrite-procedure", "Rewrite the gassing-up steps."), ("3.6", 3, "closed-loop", "Read back orders.")]
+        tc = course(tmp, "signed-cap", subs6, 2, 0)
+        put_review(tc, 3, many)
+        sk = ms.build(tc, 3)
+        th_act = sum(s["minutes"] for s in sk["screens"] if s.get("time") == "theory")
+        check("six classroom TLAs in 90 min of theory: folded until they take at most a third of it, the rest with its reason",
+              0 < th_act <= ms.SK["signed_activity_share_max"] * 90 and len(sk.get("tla_why") or {}) >= 3
+              and not [f for f in cs.tla_findings(tc, sk) if f["level"] == cs.FAIL], (th_act, sk["skeleton"], sk.get("tla_why")))
+        tq = course(tmp, "signed-tight-prac", subs6, 0.5, 2)
+        put_review(tq, 3, signed6)
+        sk = ms.build(tq, 3)
+        ob = [s for s in sk["screens"] if s["kind"] == "activity" and "3.6" in cs.sub_ilos_of(s)]
+        check("a drill the theory time cannot hold joins the practical hours (observer-role on its closed-loop drill); a map, "
+              "which is no drill, goes to the tablet with its reason; the practical stays exactly 90 min",
+              ob and ob[0]["format"] == "closed-loop" and "time" not in ob[0] and "3.6" not in (sk.get("tla_why") or {})
+              and "3.2" in (sk.get("tla_why") or {})
+              and sum(cs.minutes(s) for s in sk["screens"] if cs.is_practical(s)) == 90 and not cs.hours_findings(tq, sk),
+              (ob, sk.get("tla_why")))
+
         print("\n-- the module's title: English in an English course, the programme's own only in a Latvian one")
         lv_t, en_t, plan_t = "Sašķidrinātās gāzes fizikālās īpašības", "Physical properties of liquefied gases", "Liquefied gas properties"
         ct = course(tmp, "titles", [("2.1", "State the purpose of the muster list")], 1, 0, hour=45, module=2)
