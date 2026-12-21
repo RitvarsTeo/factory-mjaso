@@ -14,3 +14,8 @@ Copy this page into every run sheet and every queue brief. It holds for the orch
   `figures`. It ends itself before its own timeout.
 - **Builds start only through the gate** (`build_gate.py`, the course's slot), and never alongside factory tests in the
   shared factory tree: run the tests in a worktree. A scratch file in the factory tree makes it dirty and stops every build.
+- **Queue sessions are started from a session the owner is talking to**, before the run is left alone. The app refuses a
+  session started by another session (or by an automated turn) when it tries to start sessions of its own: an
+  orchestrator that finds itself unable to start queues runs module agents as subagents instead and says so.
+- **Web photos go through `photo_search.py` only** (one shared pace for every process; a web fetch or curl to Commons
+  gets them all throttled). `COMMONS BUSY` means ask again at the end of the pass, not "no photo".

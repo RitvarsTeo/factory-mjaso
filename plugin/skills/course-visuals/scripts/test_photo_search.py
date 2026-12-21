@@ -104,6 +104,7 @@ def test_helpers():
     check("api_url: files namespace, bitmaps, size and licence asked",
           "gsrnamespace=6" in u and "filetype%3Abitmap" in u and "extmetadata" in u and "iiurlwidth=500" in u, u)
     check("User-Agent names no person", "@" not in P.USER_AGENT and "Novikontas" in P.USER_AGENT)
+    check("User-Agent carries a contact URL (Wikimedia's User-Agent policy)", "https://" in P.USER_AGENT, P.USER_AGENT)
     check("a web call gives up well within 60 s", P.REQUEST_TIMEOUT <= 30)
 
 
@@ -154,6 +155,48 @@ def test_fetch_retry():
     finally:
         P.urllib.request.urlopen, P.time.sleep, P._pace = real_open, real_sleep, real_pace
         P._hold_off = real_hold
+
+
+BUSY_JSON = json.dumps({"error": {"code": "cirrussearch-too-busy-error",
+                                  "info": "Search is currently too busy. Please try again later."}}).encode()
+
+
+def test_api_busy(tmp):
+    """the IGF Basic run (2026-12-18): Commons answered 'too busy' as HTTP 200 all night and every search came back empty"""
+    answers, held = [], []
+    real_fetch, real_sleep, real_hold = P.fetch, P.time.sleep, P._hold_off
+    P.fetch = lambda url, deadline=None: answers.pop(0)
+    P.time.sleep, P._hold_off = (lambda s: None), held.append
+    try:
+        answers[:] = [BUSY_JSON, b'{"query": {"pages": []}}']
+        got = P.api_get("https://example.invalid/api")
+        check("api_get: a 'too busy' answer (HTTP 200) is asked again", got == {"query": {"pages": []}} and not answers)
+        check("api_get: a 'too busy' answer holds back every process", len(held) == 1 and held[0] > 0, held)
+
+        answers[:] = [BUSY_JSON] * P.RETRIES
+        try:
+            P.api_get("https://example.invalid/api")
+            check("api_get: busy every time ends as CommonsBusy", False, "no error")
+        except P.CommonsBusy:
+            check("api_get: busy every time ends as CommonsBusy", not answers)
+
+        answers[:] = [json.dumps({"error": {"code": "badvalue", "info": "x"}}).encode(), b"{}"]
+        try:
+            P.api_get("https://example.invalid/api")
+            check("api_get: any other API error stops at once", False, "no error")
+        except P.CommonsBusy:
+            check("api_get: any other API error stops at once", False, "read as busy")
+        except RuntimeError:
+            check("api_get: any other API error stops at once", len(answers) == 1, answers)
+
+        answers[:] = [BUSY_JSON] * (P.RETRIES * 8)
+        try:
+            r = P.search("lng bunkering station", n=3, out=os.path.join(tmp, "busy"), budget=600)
+            check("search: a busy Commons is not 'nothing found'", False, r.get("candidates"))
+        except P.CommonsBusy:
+            check("search: a busy Commons is not 'nothing found'", True)
+    finally:
+        P.fetch, P.time.sleep, P._hold_off = real_fetch, real_sleep, real_hold
 
 
 class _Clock:
@@ -467,6 +510,7 @@ def main():
         test_parse()
         test_helpers()
         test_fetch_retry()
+        test_api_busy(tmp)
         test_pace(tmp)
         cands = test_search(tmp)
         test_take(tmp, cands)

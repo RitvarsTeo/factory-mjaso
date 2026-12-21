@@ -83,7 +83,10 @@ A library AI picture may be offered after the real photos; say it is AI, so a pe
 <course> --module N --slide sNN --subject <library id>` (it writes the file, `_photo_meta.json`, the credit line and the
 copy in the subject library, with its ship context, equipment tags, rights status and hash; add `--ship-context` and
 `--tags` when the words do not say it). A finished course is harvested with `harvest <course> --subject <library id>`.
-Never browse Commons page by page. **Never wait for a picture:** at most 2 minutes a picture on the web, drop any web
+Never browse Commons page by page, and never reach Commons with a web fetch or curl: only `photo_search.py` keeps every
+process on the computer to one shared pace, so one unpaced fetch gets them all throttled. `COMMONS BUSY` (exit 3) is not
+"no photo": go on with the other pictures and run that search once more at the end of the pass; only a search that
+answered and found nothing sends the slot down the picture order. **Never wait for a picture:** at most 2 minutes a picture on the web, drop any web
 call that hangs past 60 s, place the best stand-in the course or its libraries already have with `photo_to_take`, and
 move on - the build never waits on a search; real photos are swapped in later.
 Authority order: manufacturer → official organisation or regulator → original manual or standard →

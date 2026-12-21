@@ -23,7 +23,9 @@
 The way to use it: library first, then search -> one look at the contact sheet -> take; about 2 minutes a picture.
 Nothing waits on the web: every request gives up after REQUEST_TIMEOUT seconds and a search stops at --budget.
 Requests go one at a time, at most one a second across every process on this computer (each books its turn in one shared
-file), and back off on 429 / 503: a Retry-After holds every process back, not only the one that was told.
+file), and back off on 429 / 503: a Retry-After holds every process back, not only the one that was told. A search the
+API answers "too busy" (HTTP 200 with an error code) is asked again the same way, and if it stays busy the search says
+COMMONS BUSY (exit 3), never "nothing found": run it again later.
 """
 from __future__ import annotations
 
@@ -46,7 +48,10 @@ from datetime import date
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 API = "https://commons.wikimedia.org/w/api.php"
-USER_AGENT = "NovikontasCourseFactory/1.0 (course photo search)"
+# Wikimedia's User-Agent policy asks for a way to reach the client's makers; a client without one is throttled first
+USER_AGENT = (os.environ.get("CF_PHOTO_USER_AGENT")
+              or "NovikontasCourseFactory/1.0 (https://github.com/silkansraivis3-tech/factory-mjaso; course photo search)")
+BUSY = ("cirrussearch-too-busy-error", "ratelimited", "maxlag")   # API error codes that mean "ask again later"
 REQUEST_TIMEOUT = 30            # seconds one request may take; the agents' rule is to drop a web call past 60 s
 INTERVAL = 1.0                  # seconds between two requests, across processes
 RETRIES = 4
@@ -199,6 +204,30 @@ def fetch(url: str, deadline: float | None = None) -> bytes:
     raise RuntimeError("gave up on %s: %s" % (url, err))
 
 
+class CommonsBusy(RuntimeError):
+    """the API answered, but only 'too busy' / 'rate limited' until the search's budget ran out"""
+
+
+def api_get(url: str, deadline: float | None = None) -> dict:
+    """the API's JSON. A busy API answers HTTP 200 with an error code, not a 429: that is waited out and asked again like
+    a 429 (holding every process back), never read as no results"""
+    info = ""
+    for i in range(RETRIES):
+        data = json.loads(fetch(url, deadline).decode("utf-8"))
+        err = data.get("error") if isinstance(data, dict) else None
+        if not err:
+            return data
+        code, info = err.get("code", ""), err.get("info", "")
+        if code not in BUSY:
+            raise RuntimeError("Commons API: %s: %s" % (code, info))
+        wait = min(5.0 * 2 ** i, 60.0)
+        _hold_off(wait)
+        if deadline and time.time() + wait > deadline:
+            break
+        time.sleep(wait)
+    raise CommonsBusy("Commons search is busy: %s" % info)
+
+
 def api_url(words: str, limit: int, thumb_w: int = THUMB_W) -> str:
     q = {"action": "query", "format": "json", "formatversion": "2", "generator": "search",
          "gsrsearch": words + " filetype:bitmap", "gsrnamespace": "6", "gsrlimit": str(min(50, max(limit, 10))),
@@ -338,7 +367,12 @@ def search(words: str, n: int = 12, min_px: int = 1600, shape: str = "any", out:
     for q in widened(words)[:max_queries]:
         if len(cands) >= n or time.time() > deadline - 20:
             break
-        api = json.loads(fetch(api_url(q, n * 4), deadline).decode("utf-8"))
+        try:
+            api = api_get(api_url(q, n * 4), deadline)
+        except CommonsBusy:
+            if not cands:
+                raise
+            break                                      # busy now: the sheet shows what came before
         for c in parse(api, min_px, shape):
             if c["title"] not in seen:
                 seen.add(c["title"])
@@ -833,6 +867,10 @@ def main(argv=None) -> int:
     if a.cmd == "search":
         try:
             r = search(a.words, a.n, a.min_px, a.shape, a.out, a.budget)
+        except CommonsBusy as e:
+            print("COMMONS BUSY (%s): not 'nothing found' - run this search again later in the run and go on with the "
+                  "other pictures meanwhile" % e)
+            return 3
         except RuntimeError as e:
             print("NO ANSWER from Commons (%s): place the best stand-in with photo_to_take and move on" % e)
             return 1
