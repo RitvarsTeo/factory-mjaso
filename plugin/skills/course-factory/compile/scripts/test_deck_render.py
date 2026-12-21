@@ -211,8 +211,9 @@ def main():
     check("pins: the pin box keeps the photo's own shape over the generic .pic>div rule (higher specificity), covering the "
           "column no further than the pins' span allows",
           pinrule and "aspect-ratio:var(--ar" in pinrule.group(1) and "height:auto" in pinrule.group(1)
-          and "max(100cqw,calc(100cqh * var(--ar,1.3333)))" in pinrule.group(1) and "calc(100cqw / var(--sx,1))" in pinrule.group(1)
-          and "calc(100cqh * var(--ar,1.3333) / var(--sy,1))" in pinrule.group(1), pinrule and pinrule.group(1))
+          and "--ph:calc(100cqh - var(--rs))" in pinrule.group(1)       # the column above the page buttons (--rs, a right-hand picture)
+          and "max(100cqw,calc(var(--ph) * var(--ar,1.3333)))" in pinrule.group(1) and "calc(100cqw / var(--sx,1))" in pinrule.group(1)
+          and "calc(var(--ph) * var(--ar,1.3333) / var(--sy,1))" in pinrule.group(1), pinrule and pinrule.group(1))
     out, _, _ = dr.render(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, spots={1: (300, 400), 2: (1500, 600)}, px_w=1800,
                                 lines=lines("Hose", "Valve")))
     m = re.search(r'class="pinbox" style="--ar:1.5000;--sx:([\d.]+);--sy:([\d.]+);--fx:([\d.]+);--fy:([\d.]+)"', out)
