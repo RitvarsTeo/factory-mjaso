@@ -370,6 +370,14 @@ def main():
     check("a claim with a reveal: the script's reveal is on the slide with the claim's answer, its own words and field",
           'data-script-field="reveal"' in out and "False - the two codes work together." in re.sub(r"<[^>]+>", "", out)
           and 'data-script-field="text" data-i="1"' in out and out.count('class="answer reveal"') == 1, out)
+    out, _, _ = dr.render(slide(layout="case", claim="A burning gas leak is put out as soon as possible.", claim_is=False,
+                                ask="True or false: a burning gas leak is put out as soon as possible.", lines=lines("False - fuel first.")))
+    check("a claim whose question says the claim again: the question stays in the page but is marked as said, not shown twice",
+          '<p class="ask said" data-script-field="ask"' in out and "True or false: a burning gas leak" in out, out)
+    out, _, _ = dr.render(slide(layout="case", claim="A burning gas leak is put out as soon as possible.", claim_is=False,
+                                ask="True or false?", lines=lines("False - fuel first.")))
+    check("a claim with its own question (it does not say the claim): the question is shown",
+          '<p class="ask" data-script-field="ask"' in out and "ask said" not in out, out)
     out, _, _ = dr.render(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, spots={1: (100, 50), 2: (300, 60)}, px_w=1200,
                                 ask="Name each part.", lines=lines("Hose", "Valve")))
     check("pins: one pin per spot, in percent of the photo (its own pixels over the width they were given in), in a box of "

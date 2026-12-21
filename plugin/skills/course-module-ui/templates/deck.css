@@ -378,6 +378,11 @@ body.dark-active #counter b{color:var(--navy)}
 .L-case .words>.opts,.L-case .words>.vote{margin-top:.2em}    /* the room's answers stay right under the question */
 /* the answer takes the room under the question and the choices, its lines large and in the middle of it */
 .L-case:not(.solo) .words>.answer{flex:1 1 auto;align-content:center;padding-bottom:.3em}
+/* a claim: the answer's lines follow the vote, not the middle of the room under it; on a large screen each line takes
+   a little more room, its text in the middle of it, so the column is not left half empty */
+.L-case:not(.solo) .words>.vote+.answer{align-content:start;grid-auto-rows:minmax(min-content,2.6em)}
+.L-case .words>.vote+.answer .rv{align-content:center}
+.L-case .ask.said{display:none}      /* a question that only says the claim again is kept in the page, not shown twice */
 .L-case .answer:not(.why) .rt{font-size:1.2em}
 .L-case .answer:not(.why):not(:has(.rv + .rv)):not(:has(.rvs + .rvs)) .rt{font-size:1.5em;line-height:1.2}      /* one line: the answer itself, as large as the question */
 .L-case .words:has(>.answer.why){gap:.4em}
@@ -481,7 +486,7 @@ body.dark-active #counter b{color:var(--navy)}
 }
 .dark .answer .rv{border-top-color:var(--line-d)}
 .answer .rvs:first-child .rv:first-child{border-top:0}
-.answer .rv>.rt{grid-column:2}
+.answer .rv>.rt{grid-column:2;align-self:baseline}      /* the text on its label's (or its check mark's) baseline: alone in the row they sat at its top, the label above its line */
 .answer .rv:not(:has(.rl))::before{content:"\2713";grid-column:1;justify-self:end;align-self:baseline;font-weight:800}
 .answer .rl{grid-column:1;align-self:baseline;font-size:.72em;letter-spacing:.12em;text-transform:uppercase;font-weight:800}
 .answer .sep{display:none}

@@ -695,6 +695,13 @@ def render(c):
     return out, lay, notes
 
 
+def says_claim(claim, ask):
+    """the question holds the claim's own words (compared by its words alone: no case, no punctuation) - so it would
+    print the claim a second time"""
+    words = lambda x: " ".join(re.findall(r"\w+", (x or "").casefold()))
+    return bool(words(claim)) and words(claim) in words(ask)
+
+
 def facts(lines, field, step):
     """a case's facts: one a line, ruled apart"""
     return ['<ul class="facts">'] + items(lines, field, step=step) + ["</ul>"] if lines else []
@@ -707,7 +714,10 @@ def case_words(c, lines, field, stp=False):
     if c.get("claim"):
         out.append('<p class="claim" data-script-field="claim" data-k="0">%s</p>' % e(c["claim"]))
         if c.get("ask"):
-            out.append('<p class="ask" data-script-field="ask" data-k="0">%s</p>' % e(c["ask"]))
+            # an ask that only says the claim again stays in the page (it is an approved field) but is not shown: the
+            # claim is the headline already, and the vote under it says true or false
+            out.append('<p class="ask%s" data-script-field="ask" data-k="0">%s</p>' % (
+                " said" if says_claim(c["claim"], c["ask"]) else "", e(c["ask"])))
         ok = c.get("claim_is")
         out.append('<div class="vote" data-script-ignore><button type="button" data-v="t"%s><span>%s</span></button>'
                    '<button type="button" data-v="f"%s><span>%s</span></button></div>'

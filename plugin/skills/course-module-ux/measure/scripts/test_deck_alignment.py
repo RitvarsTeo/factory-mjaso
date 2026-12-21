@@ -159,7 +159,7 @@ function measure(s, kind) {
     if (a && rvs.length) {
       var ab = box(a), top = ab.top, bot = box(w2).bottom, first = box(rvs[0]).top, last = box(rvs[rvs.length - 1]).bottom;
       r.fill = s.classList.contains("solo") ? 0 : Math.round(((first + last) / 2 - (top + bot) / 2) * 10) / 10;
-      r.room = Math.round(bot - top);
+      r.room = Math.round(bot - top); r.lead = Math.round((first - top) * 10) / 10;
     }
     r.solo = s.classList.contains("solo"); r.why = !!s.querySelector(".answer.why");
   } else if (kind === "number") {
@@ -239,9 +239,12 @@ def judge(w, h, rows):
           [(tag(r), r["rtLeft"], r["rlLeft"]) for r in bad][:4])
     bad = every("case", lambda r: r["words"] <= 1)
     check("case: the words column does not scroll at %dx%d" % (w, h), not bad, [(tag(r), r["words"]) for r in bad][:4])
-    bad = every("case", lambda r: r["solo"] or abs(r["fill"]) <= 6)
+    bad = every("case", lambda r: r["solo"] or "claim" in r["id"] or abs(r["fill"]) <= 6)
     check("case: the answer sits in the middle of the room under the question at %dx%d" % (w, h), not bad,
           [(tag(r), r["fill"], r["room"]) for r in bad][:4])
+    bad = every("case", lambda r: r["solo"] or "claim" not in r["id"] or r["lead"] <= r["bodyFs"] * 1.5)
+    check("case: a claim's answer lines follow the vote, not the middle of the room, at %dx%d" % (w, h), not bad,
+          [(tag(r), r["lead"], r["room"]) for r in bad][:4])
     bad = every("case", lambda r: r["solo"] or r["why"] or r["rtFs"] >= r["bodyFs"] * 1.15)
     check("case: the answer is set larger than the body text at %dx%d" % (w, h), not bad, [(tag(r), r["rtFs"], r["bodyFs"]) for r in bad][:4])
     bad = every("number", lambda r: -1 <= r["top"] <= 48 and all(-1 <= g <= 30 for g in r["gaps"]) and r["words"] <= 1)
