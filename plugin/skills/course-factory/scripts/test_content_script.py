@@ -552,6 +552,12 @@ def main():
         s1["text"] = "Kept liquid."
         cp = new_course(tmp, "preflight", bad)
         seen = []
+        nolines, nored = preflight.run(cp, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (1, "  s01 - section: DOES NOT FIT - x"))
+        notxt = "\n".join(nolines)
+        check("preflight with no build sheet yet: the fit check waits, said plainly as a note, never red and never run",
+              not seen and "waits for the build sheet" in notxt and "M01.build.json" in notxt and "quick fit check at" not in notxt
+              and not [x for x in nolines if x.startswith("RED") and "fit" in x], notxt[-500:])
+        io.open(os.path.join(cs.paths(cp, 1)["dir"], "M01.build.json"), "w", encoding="utf-8").write("{}")      # the picture stage made it
         lines, red = preflight.run(cp, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (1, "  s01 - section: DOES NOT FIT - x"))
         txt = "\n".join(lines)
         check("preflight lists the shape rule check hides, the words on screen and the fit, red, in one list",

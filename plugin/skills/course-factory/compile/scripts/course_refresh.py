@@ -39,13 +39,26 @@ def module_numbers(course):
                   if m and os.path.isdir(os.path.join(root, m.group(0))))
 
 
+def module_arg(course, number):
+    """what compile_module.py takes after --module for this folder: "final" for the final assessment's folder (its script is
+    script\\FINAL.json, there is no script for that number), the number for every other"""
+    import workspace
+    sdir = workspace.claude_path(course, "script")
+    if os.path.isfile(os.path.join(sdir, "M%02d.json" % number)) or not os.path.isfile(os.path.join(sdir, "FINAL.json")):
+        return str(number)
+    import compile_module
+    folder, _ = compile_module.module_folder(course, "final")
+    here = os.path.join(course, workspace.MODULES, "module%02d" % number)
+    return "final" if folder and os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(here)) else str(number)
+
+
 def module_steps(course, number):
     """the two commands for one module, in order: (label, argv)"""
     import workspace
     folder = os.path.join(course, workspace.MODULES, "module%02d" % number)
     py = [sys.executable, "-I"]
     return [("design install", py + [DESIGN_SYSTEM, "install", folder, "--update"]),
-            ("task pages", py + [COMPILE_MODULE, course, "--module", str(number), "--only", "tasks", "--force"])]
+            ("task pages", py + [COMPILE_MODULE, course, "--module", module_arg(course, number), "--only", "tasks", "--force"])]
 
 
 def package_step(course):
