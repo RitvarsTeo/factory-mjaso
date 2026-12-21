@@ -25,6 +25,8 @@ BUDGET = {k: v["words"] for k, v in SPEC.items()}         # words of screen text
 SIDES, SHARES, TONES = ("left", "right"), ("third", "half", "most"), ("light", "dark")
 MAX_SHARE = 1 / 3.0                                      # no layout on more than about a third of a module (a note)
 SLIDE_WORDS = 35                                         # words on screen a slide carries; past it a note
+CASE_TIGHT = SLIDE_WORDS                                 # a case with more words than this is set a step smaller (deck.css .L-case.tight) ...
+CASE_LOAD = 70                                          # ... and so is one whose words column holds more than this at its last stop, claim, question, choices and answer together
 MAX_STOPS = 5                                            # Nexts a slide needs at most
 FIG_STOPS = 6                                           # lines a drawing's steps may walk one stop each, beside the ask and its answer
 PIN_EDGE = 3.0                                          # a pin stays at least this many % inside the photograph's edge
@@ -325,6 +327,13 @@ def photo_share(share, ar):
     return SHARES[-1]
 
 
+def case_load(c):
+    """the words a case's words column holds at its last stop: its lines, claim, question, choices, reasons and reveal - the
+    slide's word count leaves the question, the claim and the choices out"""
+    return sum(wc(x) for _, x in c.get("lines") or []) + sum(
+        wc(x) for k in ("reveal_lines", "why_lines", "options") for x in c.get(k) or []) + wc(c.get("ask") or "") + wc(c.get("claim") or "")
+
+
 def tone_of(c, layout):
     """the ground a slide is drawn on: the writer's, else the layout's own - a full photograph, an opener, a value and a
     question are dark, unless the slide carries a drawing (a white sheet never sits on the Navy ground); the rest light"""
@@ -541,7 +550,7 @@ def render(c):
     photo = (c.get("task") or {}).get("aspect") if lay == "task" and not (c.get("task") or {}).get("tablet") else \
         c.get("aspect") if c.get("is_photo") and c.get("fig") else None
     tablet_share = share        # the share a 4:3 tablet bounds the photo's column by (.fit)
-    if photo:
+    if photo and c.get("fit") != "contain":      # a picture shown whole is never cropped: its column keeps the share the writer asked for
         share = photo_share(share, photo)
     over = words > BUDGET.get(lay, 999)
     dense = over and lay != "task"        # a task slide's body stays one size: its words are cut, not shrunk (TASK_MAX_WORDS)
@@ -551,7 +560,9 @@ def render(c):
     elif words > SLIDE_WORDS and lay not in ("task", "recap"):
         notes.append("%d words on screen - a slide carries about %d; the rest goes to the instructor's notes" % (words, SLIDE_WORDS))
     has_pic = bool(c.get("fig")) or (lay == "task" and (c.get("task") or {}).get("pic"))
-    cls = ["side" if has_pic and lay in SIDE_LAYOUTS else "", "dark" if tone == "dark" else "", "dense" if dense else ""]
+    tight = lay == "case" and (words > CASE_TIGHT or case_load(c) > CASE_LOAD)      # a case with a full words column: set a step smaller
+    cls = ["side" if has_pic and lay in SIDE_LAYOUTS else "", "dark" if tone == "dark" else "", "dense" if dense else "",
+           "tight" if tight else ""]
     data = {"side": side if has_pic and lay not in ("figure-stage", "compare", "band") else None,
             "share": share if has_pic and lay in SHARE_LAYOUTS else None,
             "fit": tablet_share if photo and has_pic and lay in SHARE_LAYOUTS else None,

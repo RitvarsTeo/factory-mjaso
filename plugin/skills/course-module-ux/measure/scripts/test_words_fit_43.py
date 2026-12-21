@@ -7,8 +7,8 @@ Draws three slides of 48-54 words with deck_render.py - a case with its four cho
 and answer, a claim with its vote, its lines and its reveal - each beside a drawing, in the real tokens.css, deck.css and
 gb_deck.js, in headless Chrome or Edge at 1024x768, and measures whether the words column (and the slide) scrolls. The body
 type is already at the 22 px floor there, so the engine's fit loop cannot step it down: the layout's spacing has to give.
-Pinned: no scroll at 1024x768 (and none at 1280x800 and 1920x1080), and the type never under 22 px. Skips, and says so,
-when no Chrome or Edge is installed.
+Pinned: no scroll at 1024x768 (and none at 1280x720, 1280x800 and 1920x1080), and the type never under 22 px. A claim
+slide of 54 words (the claim, the question, the vote, three facts, a three-line reveal) holds at every size. Skips, and says so, when no Chrome or Edge is installed.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 PASS, FAIL = [], []
 UI = SKILLS / "course-module-ui" / "templates"
 ENGINE = SKILLS / "course-module-ux" / "assets" / "gb_deck.js"
-SIZES = ((1024, 768), (1280, 800), (1920, 1080))
+SIZES = ((1024, 768), (1280, 720), (1280, 800), (1920, 1080))
 
 
 def svg(ar):
@@ -74,6 +74,25 @@ CASES = {
                "IGF Code: a fuel handling manual on board."],
         ask="True or false: a ship built to the IGF Code needs no safety management system.",
         reveal_lines=["False - the two codes work together."]),
+    # a claim slide at its word limit: the claim, the question, the vote, three facts and a three-line reveal (IGF M05 s09,
+    # M10 s01f), also with labelled fact lines on the dark ground (M08 s01d)
+    "claim, facts and a three-line reveal, 54 words (M05 s09, M10 s01f)": slide(
+        layout="case", side="right", share="half", tone="light", title="Does the IGF Code replace the ISM Code?", fig_ar=1.333,
+        claim="A ship built to the IGF Code needs no safety management system.", claim_is=False,
+        lines=["ISM Code: the only internationally accepted standard for safe ship management.",
+               "Complying with the ISM Code is required under SOLAS chapter IX.",
+               "IGF Code: copy on board, fuel handling manual, emergency procedures."],
+        ask="True or false: a ship built to the IGF Code needs no safety management system.",
+        reveal_lines=["False - the two codes work together.", "The ISM Code is required under SOLAS IX.",
+                      "The IGF Code adds a fuel handling manual."]),
+    "claim on the dark ground, labelled facts, 54 words (M08 s01d)": slide(
+        layout="case", side="left", share="half", tone="dark", title="Do two LNG sheets agree?", fig_ar=1.5,
+        claim="Every LNG sheet gives the same property values.", claim_is=False,
+        lines=["Boiling point: Enagas -161 C, TotalEnergies -166 to -157 C", "Flash point: Enagas -188 C, TotalEnergies not applicable",
+               "Lower limit: Enagas 4.4 %, TotalEnergies 5 %"],
+        ask="True or false: every LNG sheet gives the same property values.",
+        reveal_lines=["False - each supplier states its own values.", "Rule - quote the sheet of your own fuel, with its date.",
+                      "Rule - not applicable is no number, never zero."]),
 }
 
 

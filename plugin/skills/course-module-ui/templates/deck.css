@@ -432,6 +432,21 @@ body.dark-active #counter b{color:var(--navy)}
   .L-steps .words{gap:.4em}
   .L-steps .answer{padding-top:.3em}
 }
+/* a case that carries more than a slide's 35 words (deck_render CASE_TIGHT: a claim, the question, the vote or the choices,
+   then the slide's facts and the approved reveal as up to six lines): the claim is a step smaller and runs the column's
+   width, the question and the answer lines are set at the body size, the answer lines close together - so the words column
+   holds 54 words at 1024x768, 1280x720, 1280x800 and 1920x1080 and never scrolls (IGF M05 s09, M08 s01d, M10 s01f, M14 s03c) */
+.L-case.tight .claim{font-size:calc(var(--fs-h) * .78);max-width:none;line-height:1.1}
+.L-case.tight .ask{font-size:var(--fs);line-height:1.22}
+.L-case.tight h2{margin-bottom:.15em}
+.L-case.tight .words{gap:.3em}
+.L-case.tight .words>.answer{padding-top:.1em;padding-bottom:0}
+.L-case.tight .answer:not(.why) .rt{font-size:1em;line-height:1.2}
+.L-case.tight .answer .rv{padding:.12em 0}
+.L-case.tight .facts>li{padding:.12em 0}
+.L-case.tight .vote,.L-case.tight .opts{gap:5px}
+.L-case.tight .vote button,.L-case.tight .opt{min-height:42px;padding:.05em .8em;line-height:1.15}
+.L-case.tight .opt::before{font-size:1.15em}
 .vote,.opts{display:flex;gap:12px;flex-wrap:wrap}
 .opts{flex-direction:column;align-items:stretch;max-width:34em}
 .vote button,.opt{min-height:56px;min-width:150px;padding:.4em 1.1em;border:2px solid var(--navy);border-radius:var(--r-s);background:transparent;

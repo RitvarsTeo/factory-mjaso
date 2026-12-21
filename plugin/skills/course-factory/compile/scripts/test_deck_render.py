@@ -578,6 +578,34 @@ def main():
           and dr.photo_share("most", 0.6) == "most"
           and all(min(r, ar) / max(r, ar) >= dr.FOCUS_SHOWN for ar in (0.6, 1.0, 1.4, 1.8) for r in [
               (dr.SHARE_VW[dr.photo_share("third", ar)] * 12.8 + dr.PAD_X) / 800.0]))
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=4.6, share="third", fit="contain", lines=cells))
+    check("a picture shown whole (fit contain) keeps the share the writer asked for: nothing is cropped, so no wider column",
+          'data-share="third"' in tag(out), tag(out))
+
+    # a case with a full words column is set a step smaller (class tight): a vote's claim, facts and reveal, or four choices
+    claim = dict(layout="case", fig=SVG, claim="Every LNG sheet gives the same property values.", claim_is=False,
+                 ask="True or false: every LNG sheet gives the same property values.",
+                 reveal_lines=["False - each supplier states its own values.", "Rule - quote the sheet of your own fuel.",
+                               "Rule - not applicable is no number."])
+    big = lines("Boiling point: Enagas -161 C, TotalEnergies -166 to -157 C", "Flash point: Enagas -188 C, TotalEnergies none",
+                "Lower limit: Enagas 4.4 %, TotalEnergies 5 %")
+    small = lines("Boiling point: -161 C")
+    out_big, _, _ = dr.render(slide(lines=big, words=51, **claim))
+    out_small, _, _ = dr.render(slide(lines=small, words=24, **dict(claim, reveal_lines=["False - each supplier states its own."])))
+    check("a claim case over a slide's 35 words is tight; a short one keeps its large type",
+          "tight" in re.search(r'class="([^"]*)"', tag(out_big)).group(1).split()
+          and "tight" not in re.search(r'class="([^"]*)"', tag(out_small)).group(1).split(), (tag(out_big)[:80], tag(out_small)[:80]))
+    opts = slide(layout="case", fig=SVG, lines=lines("Our ferry runs aground on a falling tide.", "No gas alarm has sounded and the tanks look sound."),
+                 words=29, ask="What do you do?",
+                 options=["All ESDs, fuel system safe, then check every fuel space", "Gas stays on; check the fuel spaces at end of watch",
+                          "Close the bunkering line only; then check the tanks", "Wait for a leak alarm before any ESD; then check"],
+                 correct=0, why_lines=["ESDs and a safe system first, then the checks"],
+                 reveal_lines=["Do - after a grounding, activate all ESDs", "Check - that no leaks have taken place"])
+    check("a case with four choices is tight by its whole words column, though the slide's own words are few",
+          dr.case_load(opts) > dr.CASE_LOAD and "tight" in re.search(r'class="([^"]*)"', tag(dr.render(opts)[0])).group(1).split())
+    check("deck.css sets a tight case's claim, question and answer lines a step smaller",
+          re.search(r"\.L-case\.tight \.claim\{[^}]*font-size", css) and re.search(r"\.L-case\.tight \.ask\{[^}]*font-size", css)
+          and re.search(r"\.L-case\.tight \.answer:not\(\.why\) \.rt\{[^}]*font-size:1em", css) is not None)
     check("tone follows the layout: a value, an opener, a question and a full photograph dark; a drawing never on Navy; "
           "the writer's tone wins",
           [dr.tone_of(slide(), x) for x in ("number", "section", "case", "photo-full", "steps", "table")] ==
