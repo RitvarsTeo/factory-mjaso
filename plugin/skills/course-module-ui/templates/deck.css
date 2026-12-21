@@ -266,9 +266,13 @@ body.dark-active #counter b{color:var(--navy)}
    crop is placed (--fx, --fy, as object-position) so that span shows. Pins are fractions of the photograph itself, so
    they stay on their parts at every screen shape and light with their line's step (.cur). The column clips the box. */
 .L-pins .pic{container-type:size}
-.L-pins .pic>.pinbox{--w:min(max(100cqw,calc(100cqh * var(--ar,1.3333))),calc(100cqw / var(--sx,1)),calc(100cqh * var(--ar,1.3333) / var(--sy,1)));
+.L-pins .pic>.pinbox{--rs:0px;--ph:calc(100cqh - var(--rs));
+  --w:min(max(100cqw,calc(var(--ph) * var(--ar,1.3333))),calc(100cqw / var(--sx,1)),calc(var(--ph) * var(--ar,1.3333) / var(--sy,1)));
   position:absolute;width:var(--w);height:auto;aspect-ratio:var(--ar,1.3333);
-  left:calc((100cqw - var(--w)) * var(--fx,.5));top:calc((100cqh - var(--w) / var(--ar,1.3333)) * var(--fy,.5))}
+  left:calc((100cqw - var(--w)) * var(--fx,.5));top:calc((var(--ph) - var(--w) / var(--ar,1.3333)) * var(--fy,.5))}
+/* a picture on the right has the page buttons over its foot: the pins' span is fitted into the column above them, the photo
+   goes on below it (a pin never sits under the buttons, IGF M09 s01c) */
+.L-pins:not([data-side="left"]) .pic>.pinbox{--rs:80px}
 .pinbox>img{display:block;width:100%;height:100%;object-fit:cover}
 .pin{--ps:clamp(44px,5vmin,60px);position:absolute;left:0;top:0;width:var(--ps);height:var(--ps);margin:calc(-.5 * var(--ps)) 0 0 calc(-.5 * var(--ps));
   display:grid;place-items:center;background:var(--navy);color:var(--white);border:3px solid var(--white);border-radius:50%;
