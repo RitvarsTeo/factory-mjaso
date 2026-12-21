@@ -53,7 +53,9 @@ VERSION = 1
 FOLDERS = {"programme": "programme", "project": "project-work", "plan": "course-plan", "day-sheets": "day-sheets",
            "practical-books": "practical-books"}
 TRAINEE_PATH = re.compile(r"(^|/)(tasks|handout|documents|assets|assessment)/", re.I)
-SOURCE_DOC = re.compile(r"source_files[/\\]([^/\\\[\]\n;,]+?\.(?:docx?|pdf|md))", re.I)
+# a file may sit in a sub-folder of source_files (source_files/regulations/<file>.pdf); a folder name has no space, so
+# "source_files/a.md and source_files/b.md" is still two files
+SOURCE_DOC = re.compile(r"source_files[/\\]((?:[\w.-]+[/\\])*[^/\\\[\]\n;,]+?\.(?:docx?|pdf|md))", re.I)
 HOURS = ("theory", "practical", "total")
 
 
@@ -96,7 +98,7 @@ def short(title, limit=90):
 
 
 def programme_documents(course, arch, prog):
-    """[path] of the programme files that exist: every source_files\\<name>.docx|doc|pdf|md that architecture.json
+    """[path] of the programme files that exist: every source_files\\[<sub-folder>\\]<name>.docx|doc|pdf|md that architecture.json
     course.programme_file or programme.json source names (free text - revision 2 and revision 3 may both be in it)"""
     text = " ".join(str(x) for x in ((arch.get("course") or {}).get("programme_file"), prog.get("source")) if x)
     folders = []
@@ -106,8 +108,11 @@ def programme_documents(course, arch, prog):
             folders.append(d)
     found = []
     for m in SOURCE_DOC.finditer(text):
+        parts = re.split(r"[/\\]", m.group(1).strip())
+        if ".." in parts:
+            continue
         for d in folders:
-            p = os.path.join(d, m.group(1).strip())
+            p = os.path.join(d, *parts)
             if os.path.isfile(p) and p not in found:
                 found.append(p)
                 break
