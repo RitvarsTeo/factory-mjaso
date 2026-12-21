@@ -85,7 +85,11 @@ def run(course, module, slides=None, fit=True, fit_fn=None):
     item(not must, "every check's must-fix (theory, questions, pictures, slides, text, ILO map, hours, duplication, figure steps)", must)
     item(not word_problems(script), "words on screen per slide (%d hard, a layout's own limit where set)" % HARD_WORDS,
          word_problems(script))
-    if fit:
+    sheet = os.path.join(cs.paths(course, module)["dir"], cs.mid(module) + ".build.json")
+    if fit and not os.path.isfile(sheet):
+        lines.append("NOTE   not red: the quick fit check waits for the build sheet (%s, made when the picture stage starts "
+                     "with build_module.py --init-build) - run preflight again then" % os.path.basename(sheet))
+    elif fit:
         sids = slides or [s["id"] for s in script.get("screens", []) if s.get("kind") in ("slide", "task-slide")]
         code, out = (fit_fn or fit_run)(course, module, sids)
         name = "quick fit check at %s" % ", ".join(SIZES)

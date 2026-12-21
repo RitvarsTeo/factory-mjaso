@@ -479,11 +479,18 @@ def browser_audit():
     return audit
 
 
+def presentation_dir(mdir):
+    """the module's presentation folder, made when it is not there yet (a slide check before the first build has none)"""
+    d = os.path.join(mdir, "presentation")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def audit_in_memory(deck_html, mdir, sizes, only, audit):
     """the deck as laid out in memory, written beside the real one (its relative paths) for the audit and removed
     again: -> [(size, result, error)], every size at once"""
     import concurrent.futures as cf
-    page = os.path.join(mdir, "presentation", "_layout_precheck_%d.html" % os.getpid())
+    page = os.path.join(presentation_dir(mdir), "_layout_precheck_%d.html" % os.getpid())
     io.open(page, "w", encoding="utf-8", newline="\n").write(deck_html)
     try:
         with cf.ThreadPoolExecutor(max_workers=len(sizes)) as ex:
@@ -552,7 +559,7 @@ def drawing_findings(deck_html, mdir, only):
     """what the build's drawing check (drawing_check.py, 1280x800: scrolls, parts out of a box, cut off, contrast...) says
     about these slides (indexes from 0) of the deck laid out in memory - the audits of run_audits.py do not run it"""
     import drawing_check as dc
-    page = os.path.abspath(os.path.join(mdir, "presentation", "_slides_drawing_%d.html" % os.getpid()))
+    page = os.path.abspath(os.path.join(presentation_dir(mdir), "_slides_drawing_%d.html" % os.getpid()))
     io.open(page, "w", encoding="utf-8", newline="\n").write(deck_html)
     dc.DECK_PAGES.add(page)
     try:
