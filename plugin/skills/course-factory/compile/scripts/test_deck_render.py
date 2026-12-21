@@ -302,6 +302,11 @@ def main():
     c = slide(layout="pins", fig=SVG, fig_ar=1.4, lines=few)
     out, lay, _ = dr.render(c)
     check("pins on a 3D scene or a drawing: kept, drawn beside the words as a section slide", dr.check(c) == [] and lay == "section", (dr.check(c), lay))
+    scene = '<div class="fill fig kit3d-fig" data-3d-box><div class="kit3d-stage" data-stage data-3d data-kit3d="#k3-s02"></div></div>'
+    c3 = [slide(layout=x, fig=scene, is_photo=False, is_3d=True, fig_ar=1.4, lines=few, spots={"1": [10, 10]}) for x in ("photo-full", "pins")]
+    got = [(dr.check(c), dr.render(c)[1]) for c in c3]
+    check("photo-full and pins on a live 3D scene (not photographable): no must-fix, drawn as figure-stage and section",
+          got == [([], "figure-stage"), ([], "section")], got)
     probs = dr.check(slide(layout="steps", side="up", share="all", tone="grey", fig=IMG, is_photo=True, lines=few))
     check("a setting the layout does not have is a must-fix, each named", len(probs) == 3, probs)
 
