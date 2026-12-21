@@ -8,7 +8,8 @@ and answer, a claim with its vote, its lines and its reveal - each beside a draw
 gb_deck.js, in headless Chrome or Edge at 1024x768, and measures whether the words column (and the slide) scrolls. The body
 type is already at the 22 px floor there, so the engine's fit loop cannot step it down: the layout's spacing has to give.
 Pinned: no scroll at 1024x768 (and none at 1280x720, 1280x800 and 1920x1080), and the type never under 22 px. A claim
-slide of 54 words (the claim, the question, the vote, three facts, a three-line reveal) holds at every size. Skips, and says so, when no Chrome or Edge is installed.
+slide of 54 words (the claim, the question, the vote, three facts, a three-line reveal) holds at every size, and so does a section whose photograph is the ground with its picture side on the left (the slide
+itself never scrolls). Skips, and says so, when no Chrome or Edge is installed.
 """
 from __future__ import annotations
 
@@ -85,6 +86,11 @@ CASES = {
         ask="True or false: a ship built to the IGF Code needs no safety management system.",
         reveal_lines=["False - the two codes work together.", "The ISM Code is required under SOLAS IX.",
                       "The IGF Code adds a fuel handling manual."]),
+    "section with its photograph as the ground, picture side left (M11 s01)": slide(
+        layout="section", side="left", share="most", tone="dark", title="Authorised first, then the work",
+        fig='<img src="x.jpg" alt="x">', is_photo=True, aspect=1.3333,
+        lines=["A permit to work states what work is to be done and when.", "The IGF Code sets the rule for enclosed spaces.",
+               "The IGF Code sets the rule for hot work."]),
     "claim on the dark ground, labelled facts, 54 words (M08 s01d)": slide(
         layout="case", side="left", share="half", tone="dark", title="Do two LNG sheets agree?", fig_ar=1.5,
         claim="Every LNG sheet gives the same property values.", claim_is=False,

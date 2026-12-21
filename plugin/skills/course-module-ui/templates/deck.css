@@ -251,6 +251,7 @@ body.dark-active #counter b{color:var(--navy)}
 .L-section .words{gap:.4em}
 .L-section[data-share="most"]{padding:0;grid-template:minmax(0,1fr)/minmax(0,1fr);grid-template-areas:"pic"}
 .L-section[data-share="most"]>.pic{grid-area:1/1;margin:0}
+.L-section[data-share="most"][data-side]>.pic.photo,.L-section[data-share="most"][data-side]>.pic.sheet,.L-section[data-share="most"][data-side]>.pic.panel{margin:0}   /* the ground picture, on the left too, has none of a side picture's bleed: with it, it was taller than the slide by the page's foot */
 .L-section[data-share="most"] .cap{grid-area:1/1;align-self:end;justify-self:start;z-index:2;width:min(58vw,1100px);margin:0 0 var(--pad-b);
   padding:clamp(24px,3.6vmin,52px) clamp(28px,3.6vw,68px);background:var(--navy);color:var(--white)}
 .L-section[data-share="most"][data-side="right"] .cap{justify-self:end}
