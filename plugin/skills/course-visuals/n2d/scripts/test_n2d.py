@@ -432,6 +432,43 @@ REGRESSION = """async () => { const out = [];
   return out; }"""
 
 # fractional data on both chart forms: the y ticks are distinct, the reading keeps its decimals, the limit's name is off the points
+# a screen form on a tall page (IGF M08 s01b, s01d): the numbers in the callout badges are 18 px or more and clear of their
+# circle's edge, and the credit line stands clear of every rect (the picture's frame)
+SCREEN_TALL = """async () => { const out = [];
+  const img = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="700" height="1000"><rect width="700" height="1000" fill="#eee"/></svg>');
+  const spec = { form: 'screen', say: 'A page.', img: img, credit: 'Source: the cargo safety data sheet, page 1 of 16',
+    callouts: [{ at: [0.2, 0.1], name: 'Product name' }, { at: [0.5, 0.3], name: 'Hazard statements', note: 'Section 2' }, { at: [0.3, 0.55], name: 'First aid' },
+      { at: [0.7, 0.8], name: 'Storage', note: 'Section 7' }],
+    steps: [{ line: 1, show: 1 }, { line: 2, show: 2 }, { line: 3, show: 3 }, { line: 4, show: 4 }] };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  for (const [w, h] of [[760, 620], [900, 540], [420, 700], [1000, 640]]) {
+    for (const credit of [true, false]) {
+      const host = document.createElement('div'); host.style.cssText = 'position:relative;width:' + w + 'px;height:' + h + 'px'; document.body.appendChild(host);
+      const f = N2D.mount(host, credit ? spec : Object.assign({}, spec, { credit: undefined }));
+      await sleep(500); f.go(f.count - 1, true); await sleep(500);
+      const tag = 'screen ' + w + 'x' + h + (credit ? '' : ' no credit');
+      [...host.querySelectorAll('text')].filter(t => /^[0-9]$/.test(t.textContent.trim())).forEach(t => {
+        const px = +t.getAttribute('font-size'), c = t.parentNode.querySelector('circle'), r = t.getBoundingClientRect(), k = c.getBoundingClientRect();
+        if (px < 18) out.push(tag + ': badge number ' + t.textContent + ' is ' + px + ' px');
+        const cx = (k.left + k.right) / 2, cy = (k.top + k.bottom) / 2, rad = (k.right - k.left) / 2;
+        const far = Math.max(...[[r.left, r.top + r.height * 0.2], [r.right, r.top + r.height * 0.2], [r.left, r.bottom - r.height * 0.2], [r.right, r.bottom - r.height * 0.2]].map(p => Math.hypot(p[0] - cx, p[1] - cy)));
+        if (far > rad - 1) out.push(tag + ': badge number ' + t.textContent + ' touches its circle\\'s edge (' + far.toFixed(1) + ' of ' + rad.toFixed(1) + ')');
+      });
+      const cr = [...host.querySelectorAll('text')].find(t => t.textContent.indexOf('Source') === 0);
+      if (credit && !cr) out.push(tag + ': no credit line');
+      if (cr) {
+        if (+cr.getAttribute('font-size') < 18) out.push(tag + ': the credit is ' + cr.getAttribute('font-size') + ' px');
+        const r = cr.getBoundingClientRect();
+        [...host.querySelectorAll('rect')].filter(x => !x.hasAttribute('data-kit-fills') && x.getAttribute('fill') !== '#FFFFFF' && getComputedStyle(x).opacity !== '0').forEach(x => {
+          const k = x.getBoundingClientRect(), w2 = Math.min(r.right, k.right) - Math.max(r.left, k.left), h2 = Math.min(r.bottom, k.bottom) - Math.max(r.top, k.top);
+          if (w2 > 0 && h2 > 0) out.push(tag + ': the credit line is printed over a rect (' + h2.toFixed(1) + ' px)');
+        });
+      }
+      host.remove();
+    }
+  }
+  return out; }"""
+
 TICKS = """async () => { const out = [];
   const mk = (spec, w, h) => { const host = document.createElement('div'); host.style.cssText = 'position:relative;width:' + w + 'px;height:' + h + 'px'; document.body.appendChild(host); return [N2D.mount(host, spec), host]; };
   const yTicks = host => [...host.querySelectorAll('text[text-anchor="end"]')].map(t => t.textContent.trim()).filter(t => /^-?[0-9.]+$/.test(t));
@@ -788,6 +825,9 @@ def test_browser():
         found = pg.evaluate(REGRESSION)
         check("years on an amounts axis step in whole years, every figure label is 18 px or more, the ring of a cycle stage "
               "is clear of its name", not found, found[:6])
+        found = pg.evaluate(SCREEN_TALL)
+        check("a screen form on a tall page: the numbers in its badges are 18 px or more and clear of the circle's edge, and the "
+              "credit line is clear of every rect (IGF M08 s01b)", not found, found[:6])
         found = pg.evaluate(TICKS)
         check("a chart's y ticks carry the decimals their step needs (never '1, 1, 1, 0, 0'), a reading that is not zero is never "
               "shown as 0, and the limit's name is clear of the last point's circle", not found, found[:6])

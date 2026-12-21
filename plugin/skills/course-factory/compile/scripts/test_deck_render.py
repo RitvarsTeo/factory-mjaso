@@ -211,8 +211,9 @@ def main():
     check("pins: the pin box keeps the photo's own shape over the generic .pic>div rule (higher specificity), covering the "
           "column no further than the pins' span allows",
           pinrule and "aspect-ratio:var(--ar" in pinrule.group(1) and "height:auto" in pinrule.group(1)
-          and "max(100cqw,calc(100cqh * var(--ar,1.3333)))" in pinrule.group(1) and "calc(100cqw / var(--sx,1))" in pinrule.group(1)
-          and "calc(100cqh * var(--ar,1.3333) / var(--sy,1))" in pinrule.group(1), pinrule and pinrule.group(1))
+          and "--ph:calc(100cqh - var(--rs))" in pinrule.group(1)       # the column above the page buttons (--rs, a right-hand picture)
+          and "max(100cqw,calc(var(--ph) * var(--ar,1.3333)))" in pinrule.group(1) and "calc(100cqw / var(--sx,1))" in pinrule.group(1)
+          and "calc(var(--ph) * var(--ar,1.3333) / var(--sy,1))" in pinrule.group(1), pinrule and pinrule.group(1))
     out, _, _ = dr.render(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, spots={1: (300, 400), 2: (1500, 600)}, px_w=1800,
                                 lines=lines("Hose", "Valve")))
     m = re.search(r'class="pinbox" style="--ar:1.5000;--sx:([\d.]+);--sy:([\d.]+);--fx:([\d.]+);--fy:([\d.]+)"', out)
@@ -293,6 +294,20 @@ def main():
     check("a proposal waiting for the owners is refused as such", probs and "waiting for the owners' approval" in probs[0], probs)
     probs = dr.check(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, lines=few))
     check("a layout without what it needs (pins with no spots) is a must-fix", probs and "needs" in probs[0], probs)
+    c = slide(layout="photo-full", fig=SVG, fig_ar=1.4, lines=few)
+    out, lay, notes = dr.render(c)
+    check("photo-full on an idea slide whose picture is a drawing is no must-fix: the drawing is kept and drawn as figure-stage, said",
+          dr.check(c) == [] and lay == "figure-stage" and SVG in out and any("photo-full needs a photograph" in x for x in notes), (dr.check(c), lay, notes))
+    check("... and with no picture at all, photo-full still needs a photograph",
+          dr.check(slide(layout="photo-full", lines=few)) and "photograph" in dr.check(slide(layout="photo-full", lines=few))[0])
+    c = slide(layout="pins", fig=SVG, fig_ar=1.4, lines=few)
+    out, lay, _ = dr.render(c)
+    check("pins on a 3D scene or a drawing: kept, drawn beside the words as a section slide", dr.check(c) == [] and lay == "section", (dr.check(c), lay))
+    scene = '<div class="fill fig kit3d-fig" data-3d-box><div class="kit3d-stage" data-stage data-3d data-kit3d="#k3-s02"></div></div>'
+    c3 = [slide(layout=x, fig=scene, is_photo=False, is_3d=True, fig_ar=1.4, lines=few, spots={"1": [10, 10]}) for x in ("photo-full", "pins")]
+    got = [(dr.check(c), dr.render(c)[1]) for c in c3]
+    check("photo-full and pins on a live 3D scene (not photographable): no must-fix, drawn as figure-stage and section",
+          got == [([], "figure-stage"), ([], "section")], got)
     probs = dr.check(slide(layout="steps", side="up", share="all", tone="grey", fig=IMG, is_photo=True, lines=few))
     check("a setting the layout does not have is a must-fix, each named", len(probs) == 3, probs)
 
@@ -349,6 +364,20 @@ def main():
     out, _, _ = dr.render(slide(layout="case", claim="Methanol cannot meet the Code.", claim_is=False, lines=lines("False - it can.")))
     check("a claim: its vote, the right one marked, the answer waiting for the last Next",
           'data-v="f" class="ok"' in out and '<div class="answer reveal" data-k="1">' in out and 'data-script-field="claim"' in out, out)
+    out, _, _ = dr.render(slide(layout="case", claim="Methanol cannot meet the Code.", claim_is=False, ask="Why?",
+                                reveal="False - the two codes work together.", reveal_lines=["False - the two codes work together."],
+                                lines=lines("The IGF Code allows it.")))
+    check("a claim with a reveal: the script's reveal is on the slide with the claim's answer, its own words and field",
+          'data-script-field="reveal"' in out and "False - the two codes work together." in re.sub(r"<[^>]+>", "", out)
+          and 'data-script-field="text" data-i="1"' in out and out.count('class="answer reveal"') == 1, out)
+    out, _, _ = dr.render(slide(layout="case", claim="A burning gas leak is put out as soon as possible.", claim_is=False,
+                                ask="True or false: a burning gas leak is put out as soon as possible.", lines=lines("False - fuel first.")))
+    check("a claim whose question says the claim again: the question stays in the page but is marked as said, not shown twice",
+          '<p class="ask said" data-script-field="ask"' in out and "True or false: a burning gas leak" in out, out)
+    out, _, _ = dr.render(slide(layout="case", claim="A burning gas leak is put out as soon as possible.", claim_is=False,
+                                ask="True or false?", lines=lines("False - fuel first.")))
+    check("a claim with its own question (it does not say the claim): the question is shown",
+          '<p class="ask" data-script-field="ask"' in out and "ask said" not in out, out)
     out, _, _ = dr.render(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, spots={1: (100, 50), 2: (300, 60)}, px_w=1200,
                                 ask="Name each part.", lines=lines("Hose", "Valve")))
     check("pins: one pin per spot, in percent of the photo (its own pixels over the width they were given in), in a box of "
@@ -563,6 +592,38 @@ def main():
           and dr.photo_share("most", 0.6) == "most"
           and all(min(r, ar) / max(r, ar) >= dr.FOCUS_SHOWN for ar in (0.6, 1.0, 1.4, 1.8) for r in [
               (dr.SHARE_VW[dr.photo_share("third", ar)] * 12.8 + dr.PAD_X) / 800.0]))
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=4.6, share="third", fit="contain", lines=cells))
+    check("a picture shown whole (fit contain) keeps the share the writer asked for: nothing is cropped, so no wider column",
+          'data-share="third"' in tag(out), tag(out))
+
+    # a case with a full words column is set a step smaller (class tight): a vote's claim, facts and reveal, or four choices
+    claim = dict(layout="case", fig=SVG, claim="Every LNG sheet gives the same property values.", claim_is=False,
+                 ask="True or false: every LNG sheet gives the same property values.",
+                 reveal_lines=["False - each supplier states its own values.", "Rule - quote the sheet of your own fuel.",
+                               "Rule - not applicable is no number."])
+    big = lines("Boiling point: Enagas -161 C, TotalEnergies -166 to -157 C", "Flash point: Enagas -188 C, TotalEnergies none",
+                "Lower limit: Enagas 4.4 %, TotalEnergies 5 %")
+    small = lines("Boiling point: -161 C")
+    out_big, _, _ = dr.render(slide(lines=big, words=51, **claim))
+    out_small, _, _ = dr.render(slide(lines=small, words=24, **dict(claim, reveal_lines=["False - each supplier states its own."])))
+    check("a claim case over a slide's 35 words is tight; a short one keeps its large type",
+          "tight" in re.search(r'class="([^"]*)"', tag(out_big)).group(1).split()
+          and "tight" not in re.search(r'class="([^"]*)"', tag(out_small)).group(1).split(), (tag(out_big)[:80], tag(out_small)[:80]))
+    opts = slide(layout="case", fig=SVG, lines=lines("Our ferry runs aground on a falling tide.", "No gas alarm has sounded and the tanks look sound."),
+                 words=29, ask="What do you do?",
+                 options=["All ESDs, fuel system safe, then check every fuel space", "Gas stays on; check the fuel spaces at end of watch",
+                          "Close the bunkering line only; then check the tanks", "Wait for a leak alarm before any ESD; then check"],
+                 correct=0, why_lines=["ESDs and a safe system first, then the checks"],
+                 reveal_lines=["Do - after a grounding, activate all ESDs", "Check - that no leaks have taken place"])
+    check("a case with four choices is tight by its whole words column, though the slide's own words are few",
+          dr.case_load(opts) > dr.CASE_LOAD and "tight" in re.search(r'class="([^"]*)"', tag(dr.render(opts)[0])).group(1).split())
+    wide = lines(*(["Vapour release | Duty officer sounds the alarm | Stop the transfer and isolate the line"] * 4))
+    cls_of = lambda x: re.search(r'class="([^"]*)"', tag(dr.render(x)[0])).group(1).split()
+    check("a table of more than 45 words sets its rows close together (tight); a short one keeps its larger type",
+          "tight" in cls_of(slide(layout="table", fig=SVG, lines=wide)) and "tight" not in cls_of(slide(layout="table", fig=SVG, lines=cells)))
+    check("deck.css sets a tight case's claim, question and answer lines a step smaller",
+          re.search(r"\.L-case\.tight \.claim\{[^}]*font-size", css) and re.search(r"\.L-case\.tight \.ask\{[^}]*font-size", css)
+          and re.search(r"\.L-case\.tight \.answer:not\(\.why\) \.rt\{[^}]*font-size:1em", css) is not None)
     check("tone follows the layout: a value, an opener, a question and a full photograph dark; a drawing never on Navy; "
           "the writer's tone wins",
           [dr.tone_of(slide(), x) for x in ("number", "section", "case", "photo-full", "steps", "table")] ==

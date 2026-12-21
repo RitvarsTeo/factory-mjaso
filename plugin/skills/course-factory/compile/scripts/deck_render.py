@@ -25,6 +25,9 @@ BUDGET = {k: v["words"] for k, v in SPEC.items()}         # words of screen text
 SIDES, SHARES, TONES = ("left", "right"), ("third", "half", "most"), ("light", "dark")
 MAX_SHARE = 1 / 3.0                                      # no layout on more than about a third of a module (a note)
 SLIDE_WORDS = 35                                         # words on screen a slide carries; past it a note
+CASE_TIGHT = SLIDE_WORDS                                 # a case with more words than this is set a step smaller (deck.css .L-case.tight) ...
+CASE_LOAD = 70                                           # ... and so is one whose words column holds more than this at its last stop (claim, question, choices, answer)
+TABLE_TIGHT = 45                                         # a table with more words than this sets its rows close together
 MAX_STOPS = 5                                            # Nexts a slide needs at most
 FIG_STOPS = 6                                           # lines a drawing's steps may walk one stop each, beside the ask and its answer
 PIN_EDGE = 3.0                                          # a pin stays at least this many % inside the photograph's edge
@@ -238,6 +241,15 @@ def needs(layout, c):
     return "" if has else missing
 
 
+PHOTO_LAYOUTS_DRAWN = {"photo-full": "figure-stage", "pins": "section"}     # a photograph layout whose slide has a drawing instead: the nearest layout that takes one
+
+
+def drawn_instead(layout, c):
+    """the layout that stands in for a photograph layout the writer chose when the slide's picture is a drawing or a 3D
+    scene (an idea or a process with no photograph that passes), else "" - the drawing is kept, never refused"""
+    return PHOTO_LAYOUTS_DRAWN.get(layout, "") if c.get("fig") and not c.get("is_photo") else ""
+
+
 def check(c):
     """[problems] with the writer's layout and settings; each is a must-fix (the renderer never draws an unapproved
     layout, and a setting it does not have is not quietly dropped)"""
@@ -247,7 +259,7 @@ def check(c):
         out.append("\"layout\": %s %s - the approved layouts are %s" % (
             lay, "is a proposal still waiting for the owners' approval" if lay in CANDIDATES else "is not an approved layout",
             ", ".join(LAYOUTS)))
-    elif lay:
+    elif lay and not drawn_instead(lay, c):
         miss = needs(lay, c)
         if miss:
             out.append("\"layout\": %s needs %s" % (lay, miss))
@@ -314,6 +326,13 @@ def photo_share(share, ar):
         if min(ratio, ar) / max(ratio, ar) >= FOCUS_SHOWN + 0.005:
             return s
     return SHARES[-1]
+
+
+def case_load(c):
+    """the words a case's words column holds at its last stop: its lines, claim, question, choices, reasons and reveal - the
+    slide's word count leaves the question, the claim and the choices out"""
+    return sum(wc(x) for _, x in c.get("lines") or []) + sum(
+        wc(x) for k in ("reveal_lines", "why_lines", "options") for x in c.get(k) or []) + wc(c.get("ask") or "") + wc(c.get("claim") or "")
 
 
 def tone_of(c, layout):
@@ -509,6 +528,10 @@ def render(c):
     if alone:
         notes.append("its drawing says every line - the drawing is shown alone and the lines are in the instructor's notes")
         lay, c = "figure-stage", dict(c, lines=[], words=wc(c.get("ask") or ""))
+    near = drawn_instead(lay, c)
+    if near and needs(lay, c):
+        notes.append("%s needs a photograph and this slide has a drawing - drawn as %s" % (lay, near))
+        lay = near
     if not lay or lay not in LAYOUTS or needs(lay, c):
         chosen = pick(c)
         if not lay:
@@ -528,7 +551,7 @@ def render(c):
     photo = (c.get("task") or {}).get("aspect") if lay == "task" and not (c.get("task") or {}).get("tablet") else \
         c.get("aspect") if c.get("is_photo") and c.get("fig") else None
     tablet_share = share        # the share a 4:3 tablet bounds the photo's column by (.fit)
-    if photo:
+    if photo and c.get("fit") != "contain":      # a picture shown whole is never cropped: its column keeps the share the writer asked for
         share = photo_share(share, photo)
     over = words > BUDGET.get(lay, 999)
     dense = over and lay != "task"        # a task slide's body stays one size: its words are cut, not shrunk (TASK_MAX_WORDS)
@@ -538,7 +561,10 @@ def render(c):
     elif words > SLIDE_WORDS and lay not in ("task", "recap"):
         notes.append("%d words on screen - a slide carries about %d; the rest goes to the instructor's notes" % (words, SLIDE_WORDS))
     has_pic = bool(c.get("fig")) or (lay == "task" and (c.get("task") or {}).get("pic"))
-    cls = ["side" if has_pic and lay in SIDE_LAYOUTS else "", "dark" if tone == "dark" else "", "dense" if dense else ""]
+    tight = (lay == "case" and (words > CASE_TIGHT or case_load(c) > CASE_LOAD)       # a case with a full words column, or a full table:
+             or lay == "table" and words > TABLE_TIGHT)                               # their rows close together (deck.css .tight)
+    cls = ["side" if has_pic and lay in SIDE_LAYOUTS else "", "dark" if tone == "dark" else "", "dense" if dense else "",
+           "tight" if tight else ""]
     data = {"side": side if has_pic and lay not in ("figure-stage", "compare", "band") else None,
             "share": share if has_pic and lay in SHARE_LAYOUTS else None,
             "fit": tablet_share if photo and has_pic and lay in SHARE_LAYOUTS else None,
@@ -669,6 +695,13 @@ def render(c):
     return out, lay, notes
 
 
+def says_claim(claim, ask):
+    """the question holds the claim's own words (compared by its words alone: no case, no punctuation) - so it would
+    print the claim a second time"""
+    words = lambda x: " ".join(re.findall(r"\w+", (x or "").casefold()))
+    return bool(words(claim)) and words(claim) in words(ask)
+
+
 def facts(lines, field, step):
     """a case's facts: one a line, ruled apart"""
     return ['<ul class="facts">'] + items(lines, field, step=step) + ["</ul>"] if lines else []
@@ -681,13 +714,19 @@ def case_words(c, lines, field, stp=False):
     if c.get("claim"):
         out.append('<p class="claim" data-script-field="claim" data-k="0">%s</p>' % e(c["claim"]))
         if c.get("ask"):
-            out.append('<p class="ask" data-script-field="ask" data-k="0">%s</p>' % e(c["ask"]))
+            # an ask that only says the claim again stays in the page (it is an approved field) but is not shown: the
+            # claim is the headline already, and the vote under it says true or false
+            out.append('<p class="ask%s" data-script-field="ask" data-k="0">%s</p>' % (
+                " said" if says_claim(c["claim"], c["ask"]) else "", e(c["ask"])))
         ok = c.get("claim_is")
         out.append('<div class="vote" data-script-ignore><button type="button" data-v="t"%s><span>%s</span></button>'
                    '<button type="button" data-v="f"%s><span>%s</span></button></div>'
                    % (' class="ok"' if ok is True else "", e(c.get("true_word") or "True"),
                       ' class="ok"' if ok is False else "", e(c.get("false_word") or "False")))
-        ans = ['<div class="answer reveal" data-k="1">'] + answer_lines([x for _, x in lines], field, 1) + ["</div>"] if lines else []
+        # the answer: the slide's own lines, then the script's reveal when it has one - never the one in place of the other
+        rev = c.get("reveal_lines") or []
+        ans = ['<div class="answer reveal" data-k="1">'] + answer_lines([x for _, x in lines], field, 1) + \
+            answer_lines(rev, "reveal") + ["</div>"] if lines or rev else []
         return out, ans
     if c.get("options"):
         out += facts(lines, field, False)

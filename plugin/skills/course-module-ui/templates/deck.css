@@ -251,6 +251,7 @@ body.dark-active #counter b{color:var(--navy)}
 .L-section .words{gap:.4em}
 .L-section[data-share="most"]{padding:0;grid-template:minmax(0,1fr)/minmax(0,1fr);grid-template-areas:"pic"}
 .L-section[data-share="most"]>.pic{grid-area:1/1;margin:0}
+.L-section[data-share="most"][data-side]>.pic.photo,.L-section[data-share="most"][data-side]>.pic.sheet,.L-section[data-share="most"][data-side]>.pic.panel{margin:0}   /* the ground picture, on the left too, has none of a side picture's bleed: with it, it was taller than the slide by the page's foot */
 .L-section[data-share="most"] .cap{grid-area:1/1;align-self:end;justify-self:start;z-index:2;width:min(58vw,1100px);margin:0 0 var(--pad-b);
   padding:clamp(24px,3.6vmin,52px) clamp(28px,3.6vw,68px);background:var(--navy);color:var(--white)}
 .L-section[data-share="most"][data-side="right"] .cap{justify-self:end}
@@ -265,9 +266,13 @@ body.dark-active #counter b{color:var(--navy)}
    crop is placed (--fx, --fy, as object-position) so that span shows. Pins are fractions of the photograph itself, so
    they stay on their parts at every screen shape and light with their line's step (.cur). The column clips the box. */
 .L-pins .pic{container-type:size}
-.L-pins .pic>.pinbox{--w:min(max(100cqw,calc(100cqh * var(--ar,1.3333))),calc(100cqw / var(--sx,1)),calc(100cqh * var(--ar,1.3333) / var(--sy,1)));
+.L-pins .pic>.pinbox{--rs:0px;--ph:calc(100cqh - var(--rs));
+  --w:min(max(100cqw,calc(var(--ph) * var(--ar,1.3333))),calc(100cqw / var(--sx,1)),calc(var(--ph) * var(--ar,1.3333) / var(--sy,1)));
   position:absolute;width:var(--w);height:auto;aspect-ratio:var(--ar,1.3333);
-  left:calc((100cqw - var(--w)) * var(--fx,.5));top:calc((100cqh - var(--w) / var(--ar,1.3333)) * var(--fy,.5))}
+  left:calc((100cqw - var(--w)) * var(--fx,.5));top:calc((var(--ph) - var(--w) / var(--ar,1.3333)) * var(--fy,.5))}
+/* a picture on the right has the page buttons over its foot: the pins' span is fitted into the column above them, the photo
+   goes on below it (a pin never sits under the buttons, IGF M09 s01c) */
+.L-pins:not([data-side="left"]) .pic>.pinbox{--rs:80px}
 .pinbox>img{display:block;width:100%;height:100%;object-fit:cover}
 .pin{--ps:clamp(44px,5vmin,60px);position:absolute;left:0;top:0;width:var(--ps);height:var(--ps);margin:calc(-.5 * var(--ps)) 0 0 calc(-.5 * var(--ps));
   display:grid;place-items:center;background:var(--navy);color:var(--white);border:3px solid var(--white);border-radius:50%;
@@ -373,6 +378,11 @@ body.dark-active #counter b{color:var(--navy)}
 .L-case .words>.opts,.L-case .words>.vote{margin-top:.2em}    /* the room's answers stay right under the question */
 /* the answer takes the room under the question and the choices, its lines large and in the middle of it */
 .L-case:not(.solo) .words>.answer{flex:1 1 auto;align-content:center;padding-bottom:.3em}
+/* a claim: the answer's lines follow the vote, not the middle of the room under it; on a large screen each line takes
+   a little more room, its text in the middle of it, so the column is not left half empty */
+.L-case:not(.solo) .words>.vote+.answer{align-content:start;grid-auto-rows:minmax(min-content,2.6em)}
+.L-case .words>.vote+.answer .rv{align-content:center}
+.L-case .ask.said{display:none}      /* a question that only says the claim again is kept in the page, not shown twice */
 .L-case .answer:not(.why) .rt{font-size:1.2em}
 .L-case .answer:not(.why):not(:has(.rv + .rv)):not(:has(.rvs + .rvs)) .rt{font-size:1.5em;line-height:1.2}      /* one line: the answer itself, as large as the question */
 .L-case .words:has(>.answer.why){gap:.4em}
@@ -414,6 +424,44 @@ body.dark-active #counter b{color:var(--navy)}
 .slide.L-case.dark[data-last] .vote button:not(.ok),.slide.L-case.dark[data-last] .opt:not(.ok){border-color:var(--line-d);color:var(--on-navy)}
 .slide.L-case.dark[data-last] .vote button.ok,.slide.L-case.dark[data-last] .opt.ok{background:var(--good-d);border-color:var(--good-d);color:var(--navy)}
 .slide.L-case[data-last] .opt.ok::before{color:inherit}
+/* the 4:3 tablet: the body type is already at its 22 px floor there, so a case's and a worked example's words column gives
+   its spacing instead, and a case's words never scroll (IGF M02 s03, s04, M05 s09) */
+@media (max-aspect-ratio:7/5) and (min-aspect-ratio:1/1){
+  .L-case .words{gap:.3em;line-height:1.2}
+  .L-case .words:has(>.answer.why){gap:.25em}
+  .L-case h2{margin-bottom:.15em}
+  .L-case .claim{font-size:calc(var(--fs-h) * .85)}
+  .L-case .facts>li{padding:.12em 0}
+  .L-case .vote,.L-case .opts{gap:5px}
+  .L-case .vote button,.L-case .opt{min-height:44px;padding:.05em .8em}
+  .L-case .answer{padding-top:.15em}
+  .L-case:not(.solo) .words>.answer{padding-bottom:0}
+  .L-case .answer .rv{padding:.12em 0}
+  .L-steps .steps{gap:.3em;font-size:1.05em}
+  .L-steps .steps>li{padding-bottom:.25em}
+  .L-steps .words{gap:.4em}
+  .L-steps .answer{padding-top:.3em}
+}
+/* a case that carries more than a slide's 35 words (deck_render CASE_TIGHT: a claim, the question, the vote or the choices,
+   then the slide's facts and the approved reveal as up to six lines): the claim is a step smaller and runs the column's
+   width, the question and the answer lines are set at the body size, the answer lines close together - so the words column
+   holds 54 words at 1024x768, 1280x720, 1280x800 and 1920x1080 and never scrolls (IGF M05 s09, M08 s01d, M10 s01f, M14 s03c) */
+.L-case.tight .claim{font-size:calc(var(--fs-h) * .78);max-width:none;line-height:1.1}
+.L-case.tight .ask{font-size:var(--fs);line-height:1.22}
+.L-case.tight h2{margin-bottom:.15em}
+.L-case.tight .words{gap:.3em}
+.L-case.tight .words>.answer{padding-top:.1em;padding-bottom:0}
+.L-case.tight .answer:not(.why) .rt{font-size:1em;line-height:1.2}
+.L-case.tight .answer .rv{padding:.12em 0}
+.L-case.tight .facts>li{padding:.12em 0}
+.L-case.tight .vote,.L-case.tight .opts{gap:5px}
+.L-case.tight .vote button,.L-case.tight .opt{min-height:44px;padding:.05em .8em;line-height:1.15}      /* 44 px is the tap target's floor */
+.L-case.tight .opt::before{font-size:1.15em}
+/* a table of more than 45 words (deck_render TABLE_TIGHT): the rows close together, so 4-5 rows of three cells hold at 1024x768 (IGF M12 s01d) */
+.L-table.tight .tbl{line-height:1.15}
+.L-table.tight .tbl th,.L-table.tight .tbl td{padding:.14em .9em .14em 0}
+.L-table.tight .words{gap:.25em}
+.L-table.tight .answer{padding-top:.2em}
 .vote,.opts{display:flex;gap:12px;flex-wrap:wrap}
 .opts{flex-direction:column;align-items:stretch;max-width:34em}
 .vote button,.opt{min-height:56px;min-width:150px;padding:.4em 1.1em;border:2px solid var(--navy);border-radius:var(--r-s);background:transparent;
@@ -438,7 +486,7 @@ body.dark-active #counter b{color:var(--navy)}
 }
 .dark .answer .rv{border-top-color:var(--line-d)}
 .answer .rvs:first-child .rv:first-child{border-top:0}
-.answer .rv>.rt{grid-column:2}
+.answer .rv>.rt{grid-column:2;align-self:baseline}      /* the text on its label's (or its check mark's) baseline: alone in the row they sat at its top, the label above its line */
 .answer .rv:not(:has(.rl))::before{content:"\2713";grid-column:1;justify-self:end;align-self:baseline;font-weight:800}
 .answer .rl{grid-column:1;align-self:baseline;font-size:.72em;letter-spacing:.12em;text-transform:uppercase;font-weight:800}
 .answer .sep{display:none}

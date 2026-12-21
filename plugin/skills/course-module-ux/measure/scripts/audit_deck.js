@@ -384,7 +384,11 @@
      rest AND from every other line's look at rest. Transitions are switched off while reading, so the computed
      value is the end state, not a frame of the fade. */
   function markLook(st) {
-    return [st.backgroundColor, st.borderLeftColor, st.boxShadow, st.outlineStyle + " " + st.outlineColor].join(" | ");
+    /* a border or outline that is not drawn has no look: its computed colour is the text colour, and a first line set
+       in a stronger ink than the lines under it (the number layout's) must not read as "selected" */
+    var border = parseFloat(st.borderLeftWidth) > 0 && st.borderLeftStyle !== "none" ? st.borderLeftColor : "none";
+    var outline = st.outlineStyle !== "none" && parseFloat(st.outlineWidth) > 0 ? st.outlineStyle + " " + st.outlineColor : "none";
+    return [st.backgroundColor, border, st.boxShadow, outline].join(" | ");
   }
   function markCheck(s) {
     var bad = [];

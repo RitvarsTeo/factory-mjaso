@@ -82,6 +82,14 @@ def main():
     check("--slides: a slide with a 3D scene is judged at all four build sizes (the framing check), the others at the two",
           b.sizes_for_slides(two, ['<section><div data-kit3d="#k"></div></section>']) == two + [(1280, 720), (1920, 1080)]
           and b.sizes_for_slides(two, ["<section>words</section>"]) == two)
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        seen_pages = []
+        got = b.audit_in_memory("<html></html>", tmp, [(1280, 800)], {0},
+                                lambda page, size, only: seen_pages.append(os.path.isfile(page)) or ({}, ""))
+        check("--slides: a module with no presentation folder yet is laid out all the same (the folder is made, nothing is left in it)",
+              seen_pages == [True] and len(got) == 1 and os.path.isdir(os.path.join(tmp, "presentation"))
+              and not os.listdir(os.path.join(tmp, "presentation")), (seen_pages, got))
     changed_part()
     stale_answer_part()
     blanks_part()
