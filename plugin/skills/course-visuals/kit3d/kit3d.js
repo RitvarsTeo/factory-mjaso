@@ -1539,13 +1539,21 @@
     S.labels.forEach(function (l) { if (l.pin) { String(l.text).split(/\s+/).forEach(function (x) { w = Math.max(w, cx.measureText(x).width); }); } });
     return Math.ceil(w) + 2;
   };
-  /* the height the rows take in a list of this width and this many columns (the list drawn once, unseen) */
+  /* the height the rows take in a list of this width and this many columns (the list drawn once, unseen). A deck builds the
+     next slide's scene while that slide is not displayed and has no sizes: a copy is measured on the page then. Every name is
+     measured bold, as a lit one stands */
   P.listMeasure = function (lw, cols, width) {
-    var S = this, L = S.list, st = L.style, old = st.cssText, h;
+    var S = this, L = S.list, st = L.style, old = st.cssText, h, host = null;
+    if (!S.wrap.getClientRects().length) {
+      host = el('div', 'k3', d.body);
+      host.style.cssText = 'position:absolute;left:0;top:0;width:' + ((lw || width) + 8) + 'px;height:0;visibility:hidden;font-family:' + getComputedStyle(S.wrap).fontFamily;
+      L = host.appendChild(L.cloneNode(true)); st = L.style;
+    }
+    L.classList.add('k3-measure');
     st.cssText = 'display:block;position:absolute;visibility:hidden;left:0;top:0;right:auto;bottom:auto;height:auto;overflow:visible;box-sizing:border-box;column-gap:24px;padding:' +
       (lw ? '0 14px 8px 12px' : '4px 14px 0') + ';width:' + (lw || width) + 'px;column-count:' + cols;
     h = L.offsetHeight;
-    st.cssText = old;
+    if (host) { d.body.removeChild(host); } else { L.classList.remove('k3-measure'); st.cssText = old; }
     return h;
   };
   /* in a deck, a picture that runs to the screen's corner has Back and Next over it: how much of the box they cover */
@@ -1724,7 +1732,8 @@
           dx = b.px - a.px; dy = b.py - a.py; dd = Math.sqrt(dx * dx + dy * dy);
           if (dd >= D) { continue; }
           if (dd < 0.5) { dx = Math.cos(i * 2.4 + j); dy = Math.sin(i * 2.4 + j); dd = 1; }
-          m = (D - dd) / 2 + 0.5;
+          if (k > 5) { m = dx; dx = dx - dy * 0.8; dy = dy + m * 0.8; dd = Math.sqrt(dx * dx + dy * dy); }   /* held by an edge: apart along it */
+          m = Math.max(1, (D - dd) / 2 + 0.5);
           a.px -= dx / dd * m; a.py -= dy / dd * m; b.px += dx / dd * m; b.py += dy / dd * m;
           moved = true;
         }

@@ -382,10 +382,14 @@ var AuditLabels = (function (w, d) {
       for (j = 0; j < rs.length; j++) { if (rs[j].width > 1 && rs[j].height > 1) { deck.push({ r: rectOf(rs[j]), t: n.nodeValue.trim().slice(0, 30) }); } }
     }
     if (S.cap && S.cap.style.display !== "none" && S.cap.textContent) { deck.push({ r: rectOf(S.cap.getBoundingClientRect()), t: S.cap.textContent.trim().slice(0, 30) }); }
+    function round(x) { return /(^| )k3-pin( |$)/.test(x.l.pill.className); }
     labels.forEach(function (a, i) {
       var j, b, cs = getComputedStyle(a.l.pill), bg = parse(cs.backgroundColor) || [0, 0, 0, 0], fg = parse(cs.color) || [0, 0, 0, 1], res;
       for (j = i + 1; j < labels.length; j++) {
         b = labels[j];
+        if (round(a) && round(b)) {                                             /* two discs touch by the distance of their centres */
+          if (Math.hypot(centre(a.pill).x - centre(b.pill).x, centre(a.pill).y - centre(b.pill).y) >= (a.pill.x2 - a.pill.x + b.pill.x2 - b.pill.x) / 2 - 1) { continue; }
+        }
         if (overlap(a.pill, b.pill) || (b.dot && overlap(a.pill, b.dot)) || (a.dot && overlap(b.pill, a.dot)) || (b.stem && overlap(a.pill, b.stem)) || (a.stem && overlap(b.pill, a.stem))) {
           out.push({ check: "pin over pin", where: where, part: a.l.key, text: a.text, other: b.l.key, otherText: b.text, detail: "the 3D label \"" + a.text + "\" is over \"" + b.text + "\"" });
         }
@@ -395,7 +399,7 @@ var AuditLabels = (function (w, d) {
       });
       /* the point of any pin (the part it names) lies on no pill */
       labels.forEach(function (b) {
-        if (a === b && /(^| )k3-pin( |$)/.test(a.l.pill.className)) { return; }   /* a numbered pin stands on its own part: its name is in the list */
+        if (a === b && round(a)) { return; }   /* a numbered pin stands on its own part: its name is in the list */
         if (inside(b.at, a.pill)) { out.push({ check: "pin covers its part", where: where, part: b.l.key, text: b.text, other: a.text, detail: "the 3D label \"" + a.text + "\" covers the point where \"" + b.text + "\" names its part" }); }
       });
       /* readable: against its plate, or against the pixels of the canvas when the plate lets them through */

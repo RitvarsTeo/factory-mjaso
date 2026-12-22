@@ -89,6 +89,7 @@ button.k3-row{cursor:pointer}
 .k3-rn{flex:0 0 auto;width:1.7em;height:1.7em;line-height:1.7em;text-align:center;border-radius:50%;font-weight:700;color:var(--k3-navy);
   font-variant-numeric:tabular-nums}
 .k3-rt{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.k3-measure .k3-rt{font-weight:700}
 .k3 .k3-row.k3-hl,.k3 .k3-row.gb3d-on{background:var(--k3-wash);outline:0;font-weight:700}
 .k3 .k3-row.k3-hl .k3-rt,.k3 .k3-row.gb3d-on .k3-rt{font-weight:700}
 .k3-row.k3-hl .k3-rn,.k3-row.gb3d-on .k3-rn{background:var(--k3-navy);color:var(--k3-white)}

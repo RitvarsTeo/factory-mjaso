@@ -226,7 +226,7 @@ plan("round2", [
     {"url": STUDIO % ("kit_screw_compressor", 800, 480), "wait": "window.k3ready", "settle": 1200,
      "probe": J % ("(function(){var p=document.querySelector('.k3-pin'),c=getComputedStyle(p);return {w:p.offsetWidth,h:p.offsetHeight,r:c.borderTopLeftRadius,small:!!document.querySelector('.k3-small')};})()")},
     {"url": BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_pins.html", "wait": "document.getElementById('startBtn')",
-     "do": ["document.getElementById('startBtn').click()"], "settle": 4000,
+     "do": ["document.getElementById('startBtn').click();setTimeout(function(){document.getElementById('btnNext').click();},2500)"], "settle": 6500,
      "probe": J % ("(function(){var ch=document.getElementById('chrome').getBoundingClientRect(),rs=[].slice.call(document.querySelectorAll('#s1 .k3-row')),hit=[];"
                    "rs.forEach(function(r){var q=r.getBoundingClientRect();if(q.left<ch.right&&q.right>ch.left&&q.top<ch.bottom&&q.bottom>ch.top)hit.push(r.textContent);});"
                    "var bs=[].slice.call(document.querySelectorAll('#s1 .k3-btn')).filter(function(b){var q=b.getBoundingClientRect();return q.left<ch.right&&q.right>ch.left&&q.top<ch.bottom&&q.bottom>ch.top;}).length;"
