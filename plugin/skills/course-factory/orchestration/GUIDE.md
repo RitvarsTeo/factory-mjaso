@@ -1,7 +1,6 @@
 # Build a whole course - the six stages, what each reads and writes
 
-One page. Each stage names the only files it reads; an agent reads nothing else (no rule files: the checks read the
-rules and print findings). `scripts/run_status.py` writes each agent's brief in `workflows/build_course.js`'s wording.
+One page. An agent reads only the files its stage names (no rule files: the checks print findings). `scripts/run_status.py` writes each agent's brief in `workflows/build_course.js`'s wording.
 Input formats: `INPUTS.md`.
 
 Paths: `<master>` is the operator's folder (it holds `source_files/`); `<course>` is `<master>\course`. Scripts are under
@@ -76,7 +75,7 @@ said the AI decides for an expert, it does and records it:
     make_architecture_page.py --course <course> --approve --by "AI (<session>) for <expert>"
     content_script.py approve <course> --module N --by "AI (<session>) for <expert>"
 
-`working_claude/AI_ACCEPTED_SUB_ILOS.md` lists what the AI accepted; the expert may reject any later.
+`working_claude/AI_ACCEPTED_SUB_ILOS.md` lists them; the expert may reject any later.
 
 ## Visual review rubric (stage 5)
 
