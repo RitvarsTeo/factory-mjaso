@@ -7156,8 +7156,8 @@
     for (x = -HE + 0.03; x <= HE; x += (2 * HE - 0.06) / 10) {
       var web = new T.Shape(); web.moveTo(-3.5, KEEL + 0.04); web.lineTo(4.88, KEEL + 0.04); web.lineTo(4.88, -2.6); web.lineTo(4, -2.6); web.lineTo(2.8, TT - 0.06); web.lineTo(-3.5, TT - 0.06); web.closePath();
       [-2.6, -1.2, 0.8, 1.7, 3.1].forEach(function (z) { var h = new T.Path(); h.absellipse(z, (TT + KEEL) / 2, 0.3, 0.24, 0, 2 * PI, true); web.holes.push(h); });
-      var wg = new T.ExtrudeGeometry(web, { depth: 0.05, bevelEnabled: false, curveSegments: 10 }); wg.rotateY(-PI / 2);
-      k.add(wg, mHold, x + 0.025, 0, 0);
+      var wg = new T.ExtrudeGeometry(web, { depth: 0.05, bevelEnabled: false, curveSegments: 10 }); wg.rotateY(PI / 2);
+      k.add(wg, mHold, x - 0.025, 0, 0);
       k.box(0.05, DECK + 2.5, 0.3, mHold, x, (DECK - 2.6) / 2, -3.84);
       k.box(0.052, TT - KEEL - 0.1, 0.012, mCut, x, (TT + KEEL) / 2, 3.502);
     }
@@ -7179,8 +7179,8 @@
       else { sh.moveTo(0, -r); sh.lineTo(0, TT); sh.lineTo(zt + 0.1, TT); sh.lineTo(zt, yt); sh.absarc(0, 0, r, -PI / 6, -PI / 2, true); }
       sh.closePath();
       [-0.3, 0.24].forEach(function (o) {
-        var g = new T.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false, curveSegments: 24 }); g.rotateY(-PI / 2);
-        k.add(g, mSad, sx + o + 0.06, 0, 0);
+        var g = new T.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false, curveSegments: 24 }); g.rotateY(PI / 2);
+        k.add(g, mSad, sx + o, 0, 0);
       });
       k.box(1.05, 0.05, whole ? 5.9 : 2.95, mSad, sx, TT + 0.025, whole ? 0 : -1.475);
     });
