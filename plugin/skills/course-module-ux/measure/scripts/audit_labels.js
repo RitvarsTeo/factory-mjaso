@@ -395,6 +395,7 @@ var AuditLabels = (function (w, d) {
       });
       /* the point of any pin (the part it names) lies on no pill */
       labels.forEach(function (b) {
+        if (a === b && /(^| )k3-pin( |$)/.test(a.l.pill.className)) { return; }   /* a numbered pin stands on its own part: its name is in the list */
         if (inside(b.at, a.pill)) { out.push({ check: "pin covers its part", where: where, part: b.l.key, text: b.text, other: a.text, detail: "the 3D label \"" + a.text + "\" covers the point where \"" + b.text + "\" names its part" }); }
       });
       /* readable: against its plate, or against the pixels of the canvas when the plate lets them through */

@@ -9,9 +9,9 @@
 <body>
 <!-- Test fixture for test_kit3d.py: a light slide whose picture side (on the right) holds a kit3d scene and runs to the
      screen's bottom-right corner, where the deck's own Back and Next (#chrome) sit. The scene's buttons must stay clear
-     of them. -->
+     of them, and the list of names must read on the Navy panel and keep a real width beside a full row of controls. -->
 <div id="landing"><button id="startBtn" type="button"><span class="btn-label">Start</span></button></div>
-<div id="chrome"><button id="btnPrev" class="cbtn" type="button">Back</button><button id="btnNext" class="cbtn" type="button">Next</button></div>
+<div id="chrome"><button class="cbtn" type="button">Grid</button><button class="cbtn" type="button">Text</button><button class="cbtn" type="button">1 / 2</button><button class="cbtn" type="button">Full</button><button class="cbtn" type="button">Exit</button><button id="btnPrev" class="cbtn" type="button">Back</button><button id="btnNext" class="cbtn" type="button">Next</button></div>
 <main id="stage">
   <section class="slide side" id="s1" data-visual="model_3d" data-side="right" data-share="half">
     <h2>The tank and its pipe</h2>

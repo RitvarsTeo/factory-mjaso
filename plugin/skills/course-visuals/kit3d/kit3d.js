@@ -1478,7 +1478,16 @@
       }
       S.labels.push(L);
     });
-    if (S.pinN) { S.listMake(); }
+    if (S.pinN) { S.pinNumbers(); S.listMake(); }
+  };
+  /* names that carry a number of their own ("2 Drip tray") keep it: the slide's words count the same way */
+  P.pinNumbers = function () {
+    var seen = {}, own = this.labels.filter(function (l) { return l.pin; }), all = own.every(function (l) {
+      var m = /^\s*(\d{1,2})[.)]?\s+(\S.*)$/.exec(l.text), ok = m && !seen[m[1]];
+      if (ok) { seen[m[1]] = 1; l.ownN = Number(m[1]); l.ownText = m[2]; }
+      return ok;
+    });
+    if (!all) { own.forEach(function (l) { l.ownN = 0; l.ownText = ''; }); }
   };
   /* the names of the pins, a plain list beside the model (under it in a narrow box): number, name, a hairline between rows */
   P.listMake = function () {
@@ -1502,16 +1511,33 @@
       need = S.listMeasure(lw, 1, 0);
       if (need + 60 + ov.h <= HH) { right = { lw: lw, lh: 0, mode: 'right', cols: 1, lb: ov.h, lr: 0 }; }
     }
-    for (c = clamp(Math.floor((WW - 16 - ov.w) / 200), 1, 4); c >= 1; c--) {
-      need = S.listMeasure(0, c, WW - ov.w);
-      if (need < best - 1) { best = need; under = { lw: 0, lh: Math.ceil(need) + 6, mode: 'under', cols: c, lb: 0, lr: ov.w }; }
+    /* in a deck the controls may stand over the picture's foot: the list keeps to their left where that leaves it a real width,
+       else it stands above them */
+    var word = S.listWord();
+    function below(w, lb, lr) {
+      for (c = clamp(Math.floor((w - 16) / 170), 1, 4); c >= 1; c--) {
+        if (c > 1 && (w - 28 - 24 * (c - 1)) / c - 54 < word) { continue; }        /* a word would break in a column this narrow */
+        need = S.listMeasure(0, c, w) + lb;
+        if (need < best - 1) { best = need; under = { lw: 0, lh: Math.ceil(need) + 6, mode: 'under', cols: c, lb: lb, lr: lr }; }
+      }
     }
+    if (ov.h && ov.h + 60 < HH) { below(WW, ov.h, 0); }
+    if (!ov.h || !under || WW - ov.w >= Math.max(240, word + 82)) { below(WW - ov.w, 0, ov.w); }
     if (S.box) { S.box.getSize(sz); asp = clamp((sz.x * 0.9 + sz.z * 0.5) / Math.max(0.01, sz.y + sz.z * 0.5), 0.4, 4); }
     /* the one that leaves the model the larger picture (a wide model keeps its width, a tall one its height) */
     function scale(l) { return Math.min((WW - l.lw) / asp, HH - l.lh); }
     S.listLayC = right && scale(right) >= scale(under) ? right : under;
     S.listLayKey = key;
     return S.listLayC;
+  };
+  /* the longest word of the list, in px: a column never gets narrower than it */
+  P.listWord = function () {
+    var S = this, cx, w = 0, t = S.list.querySelector('.k3-rt');
+    if (!t) { return 0; }
+    cx = d.createElement('canvas').getContext('2d');
+    cx.font = '700 ' + getComputedStyle(t).fontSize + ' ' + getComputedStyle(t).fontFamily;
+    S.labels.forEach(function (l) { if (l.pin) { String(l.text).split(/\s+/).forEach(function (x) { w = Math.max(w, cx.measureText(x).width); }); } });
+    return Math.ceil(w) + 2;
   };
   /* the height the rows take in a list of this width and this many columns (the list drawn once, unseen) */
   P.listMeasure = function (lw, cols, width) {
@@ -1560,8 +1586,8 @@
       var row = el(l.pick ? 'button' : 'div', 'k3-row', S.list);
       if (l.pick) { row.type = 'button'; row.setAttribute('data-3d-part', l.key); row.setAttribute('aria-pressed', 'false'); }
       else { row.setAttribute('role', 'listitem'); }
-      el('b', 'k3-rn', row).textContent = String(i + 1);
-      el('span', 'k3-rt', row).appendChild(d.createTextNode(l.text));
+      el('b', 'k3-rn', row).textContent = String(l.ownN || i + 1);
+      el('span', 'k3-rt', row).appendChild(d.createTextNode(l.ownText || l.text));
       l.row = row;
     });
     S.pillsLit();
@@ -1651,8 +1677,10 @@
       S.labels.forEach(function (l) {
         if (!l.pin || !S.labelShown(l)) { return; }
         inUse.push(l);
-        if (l.num0 !== inUse.length) { l.num0 = inUse.length; l.num.textContent = String(inUse.length); }
+        var n = l.ownN || inUse.length;
+        if (l.num0 !== n) { l.num0 = n; l.num.textContent = String(n); }
       });
+      if (inUse.length && inUse[0].ownN) { inUse.sort(function (a, b) { return a.ownN - b.ownN; }); }
       S.listSync(inUse);
     }
     S.labels.forEach(function (l, li) {

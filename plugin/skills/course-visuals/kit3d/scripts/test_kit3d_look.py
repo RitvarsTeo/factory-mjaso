@@ -213,6 +213,8 @@ FONTS = J % ("(function(){var r=document.querySelector('.k3-row'),b=document.que
              "ok=window.__inter==='loaded';"
              "return {row:r?getComputedStyle(r).fontFamily:'',btn:b?getComputedStyle(b).fontFamily:'',loaded:ok};})()")
 LOADF = "document.fonts.load('600 18px Inter').then(function(f){window.__inter=f.length&&f[0].status})"
+write("ownnum", {"label": "Four boxes", "units": "m", "parts": [{"id": "p%d" % i, "type": "box", "at": [i * 2, 0.5, 0], "size": [1, 1, 1]} for i in range(4)],
+                 "labels": [{"part": "p0", "text": "2 Tank"}, {"part": "p1", "text": "1 Bow"}, {"part": "p2", "text": "4 Mast"}, {"part": "p3", "text": "3 House"}]})
 plan("round2", [
     {"url": TSTUDIO % ("ground2", 900, 560), "wait": "window.k3ready", "settle": 800, "probe": GROUND2},
     {"url": STUDIO % ("kit_hydrant_station", 1280, 720), "wait": "window.k3ready", "settle": 1200, "probe": FILL},
@@ -228,7 +230,16 @@ plan("round2", [
      "probe": J % ("(function(){var ch=document.getElementById('chrome').getBoundingClientRect(),rs=[].slice.call(document.querySelectorAll('#s1 .k3-row')),hit=[];"
                    "rs.forEach(function(r){var q=r.getBoundingClientRect();if(q.left<ch.right&&q.right>ch.left&&q.top<ch.bottom&&q.bottom>ch.top)hit.push(r.textContent);});"
                    "var bs=[].slice.call(document.querySelectorAll('#s1 .k3-btn')).filter(function(b){var q=b.getBoundingClientRect();return q.left<ch.right&&q.right>ch.left&&q.top<ch.bottom&&q.bottom>ch.top;}).length;"
-                   "return {rows:rs.length,hit:hit,btnUnder:bs};})()")},
+                   "function lum(c){var m=c.match(/[\\d.]+/g).slice(0,3).map(function(v){v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);});return 0.2126*m[0]+0.7152*m[1]+0.0722*m[2];}"
+                   "function con(e){var a=lum(getComputedStyle(e).color),b=lum(getComputedStyle(document.querySelector('#s1 .pic')).backgroundColor);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);}"
+                   "var l=document.querySelector('#s1 .k3-list').getBoundingClientRect(),cut=[],broken=[],low=99;"
+                   "rs.forEach(function(r){var t=r.querySelector('.k3-rt'),q=t.getBoundingClientRect(),n=t.firstChild,i=0;low=Math.min(low,con(t),con(r.querySelector('.k3-rn')));"
+                   "if(q.bottom>l.bottom+1||q.right>l.right+1)cut.push(t.textContent);"
+                   "t.textContent.split(' ').forEach(function(w){var g=document.createRange();g.setStart(n,i);g.setEnd(n,i+w.length);if(g.getClientRects().length>1)broken.push(w);i+=w.length+1;});});"
+                   "return {rows:rs.length,hit:hit,btnUnder:bs,low:low,cut:cut,broken:broken,chrome:Math.round(ch.width)};})()")},
+    {"url": TSTUDIO % ("ownnum", 1100, 640), "wait": "window.k3ready", "settle": 1000,
+     "probe": J % ("(function(){return {pins:k3.scene.labels.map(function(l){return l.num.textContent+' '+l.text;}),"
+                   "rows:[].map.call(document.querySelectorAll('.k3-row'),function(r){return r.querySelector('.k3-rn').textContent+'|'+r.querySelector('.k3-rt').textContent;})};})()")},
 ], "--w=1280", "--h=800")
 
 # ---------------------------------------------------------------- every name of the list whole, inside its row, its box and the panel
@@ -322,10 +333,14 @@ check("step 5: the cable builds with its four layers as parts, thin dark edges o
       cb.get("ok") and not cb.get("warn") and all("cable_" + s in (cb.get("parts") or []) for s in ("core", "insulation", "screen", "sheath"))
       and (cb.get("edges") or 0) >= 40 and 5000 < (cb.get("tri") or 0) < 20000 and (cb.get("pl") or {}).get("faults", 9) == 0, cb)
 
-g2, f1, f2, f3, f4, fo1, fo2, sp, dp = [(x.get("probe") or {}) for x in R["round2"]]
+g2, f1, f2, f3, f4, fo1, fo2, sp, dp, nn = [(x.get("probe") or {}) for x in R["round2"]]
 check("round 2: a pin in a small box is still a 32 px round disc", sp.get("w") == 32 and sp.get("h") == 32 and sp.get("small") and sp.get("r") in ("50%", "16px"), sp)
 check("round 2: in a deck whose picture runs to the Back / Next corner, the list and the buttons are not under them",
       dp.get("rows", 0) >= 4 and dp.get("hit") == [] and dp.get("btnUnder") == 0, dp)
+check("in a deck's Navy panel beside a full row of controls every name is whole, no word is broken, and it reads at 4.5 : 1 or more",
+      dp.get("chrome", 0) > 400 and dp.get("low", 0) >= 4.5 and dp.get("cut") == [] and dp.get("broken") == [], dp)
+check("names with a number of their own keep it on the pin and once in the list, in order",
+      nn.get("rows") == ["1|Bow", "2|Tank", "3|House", "4|Mast"] and all(p.split()[0] == p.split()[1] for p in nn.get("pins") or ["x y"]), nn)
 check("round 2: the canvas fades into the panel at every edge (a mask on all four sides), so the ground has no hard line where it ends",
       g2.get("mask") == 2, g2)
 check("round 2: the cast shadow fades with distance and a thin rail casts none, a crate does", g2.get("fade") and g2.get("rail") is False and g2.get("crate") is True, g2)
