@@ -95,6 +95,10 @@ def main():
         from PIL import Image
         Image.new("RGB", (2400, 1200), "#5a7a9a").save(os.path.join(img, "office.png"))
         cs.save(os.path.join(ac.folder(c), "M01.json"), {"a02": CARDS})
+        os.makedirs(os.path.join(img, "_unused"))
+        shutil.move(os.path.join(img, "office.png"), os.path.join(img, "_unused", "office.png"))
+        check("a picture only a card uses is found where the build put it aside", ac.picture_file(c, "M01", "assets/img/office.png").endswith("office.png")
+              and not ac.picture_file(c, "M02", "assets/img/office.png"))
         code, out = run(tam.TOOL, c, "--no-pdf")
         kit = os.path.join(c, am.FOLDER, "practical-kit")
         made = [os.path.join(dp, f) for dp, _, fs in os.walk(kit) for f in fs if f.endswith("_CARDS.docx")]

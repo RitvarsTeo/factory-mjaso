@@ -2818,6 +2818,16 @@ def slide_words(s):
     return "\n".join(as_text(s.get(f)) for f in ("title", "text", "points", "ask", "reveal", "claim", "choices", "why") if s.get(f))
 
 
+def seen_words(s):
+    """slide_words as the cold trainee needs them: a claim is what the class judges, with the verdict the slide then shows"""
+    if not s.get("claim"):
+        return slide_words(s)
+    verdict = {True: "True", "true": "True", "yes": "True", "t": "True"}.get(s["claim_is"] if isinstance(s.get("claim_is"), bool)
+                                                                       else str(s.get("claim_is") or "").strip().lower(), "False")
+    return "%s\nThe class judges, true or false: \"%s\" - the slide's verdict: %s\n%s" % (
+        as_text(s.get("title")), as_text(s["claim"]), verdict, slide_words({k: v for k, v in s.items() if k not in ("title", "claim")}))
+
+
 def key_terms(text):
     """(numbers, abbreviations, subject words) of an old slide: every number, every abbreviation (LNG, IGC, CO2) and the
     words it says twice or more"""
@@ -3125,7 +3135,7 @@ def readiness_packets(script, course=None):
     for s in script.get("screens", []):
         if s.get("kind") == "slide":
             drawn = figure_words(course, script.get("module"), s["id"]) if course else []
-            seen.append("Slide %d: %s%s" % (slide_no[s["id"]], slide_words(s), "\nIn its drawing: " + "; ".join(drawn) if drawn else ""))
+            seen.append("Slide %d: %s%s" % (slide_no[s["id"]], seen_words(s), "\nIn its drawing: " + "; ".join(drawn) if drawn else ""))
         elif s.get("kind") == "task-slide":
             st = set_of.get(s.get("opens"))
             for q in st["questions"] if st and st["kind"] in ("self-check", "module-check") else []:

@@ -141,11 +141,15 @@ def gives_away(card, s):
 
 
 def picture_file(course, mid, rel):
-    """the picture's file in its module (the final's module has its own number)"""
+    """the picture's file in its module (the final's module has its own number), or in the module's assets/img/_unused/: the
+    build puts there a picture no tablet page shows, and a card is no tablet page"""
     rel = str(rel).replace("\\", "/").lstrip("/")
     name = "module%s" % mid[1:] if re.match(r"M\d+$", mid) else "module*"
-    hits = sorted(glob.glob(os.path.join(glob.escape(os.path.join(course, workspace.MODULES)), name, *glob.escape(rel).split("/"))))
-    return hits[0] if hits else ""
+    for x in (rel, "assets/img/_unused/" + rel.split("/")[-1]):
+        hits = sorted(glob.glob(os.path.join(glob.escape(os.path.join(course, workspace.MODULES)), name, *glob.escape(x).split("/"))))
+        if hits:
+            return hits[0]
+    return ""
 
 
 def picture(path):

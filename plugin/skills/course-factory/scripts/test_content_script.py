@@ -389,6 +389,10 @@ def readiness_part():
         screen(with_sit, "q01")["situation"] = "You stand at the manifold."
         got = {x["id"]: x["situation"] for x in cs.readiness_packets(with_sit)}
         check("... the situation above a question is given with it", got["q01"] == "You stand at the manifold." and got["q03"] == "", got)
+        got = cs.seen_words({"title": "A full budget", "claim": "A full budget means the project is late", "claim_is": "false", "text": "Money and time are counted apart"})
+        check("... a slide's claim is given as what the class judges, with its verdict", got == "A full budget\nThe class judges, true or false: "
+              "\"A full budget means the project is late\" - the slide's verdict: False\nMoney and time are counted apart"
+              and "verdict: True" in cs.seen_words({"title": "x", "claim": "y", "claim_is": True}), got)
         figs = os.path.join(cs.workspace.claude_path(c, "figures"), "M01")
         os.makedirs(figs, exist_ok=True)
         cs.save(os.path.join(figs, "s01.n2d.json"), {"form": "tree", "say": "Not on the screen", "why": "comparison", "root": {"id": "r", "is": "tank",
