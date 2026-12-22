@@ -65,7 +65,7 @@ def main():
               [p["shows"] for p in sh.kept(course, 1)[("1.1", 0)]] == ["Vent mast above the tank deck"], sh.kept(course, 1))
         shelf, busy = sh.make(course, 1, web=True, indexes=[index], search=web, about=["cargo pump"])
         check("the web is asked only for the points the libraries are thin on", len(asked) == 3 and not busy, asked)
-        check("--about adds the real things the module speaks of", [p["id"] for p in shelf["photos"] if ["about", 0] in p["points"]][:1] == ["pump"],
+        check("--about adds the real things the module speaks of", [p.get("id") for p in shelf["photos"] if ["about", 0] in p["points"]][:1] == ["pump"],
               shelf["photos"])
         check("made again, what was kept stays kept", len(sh.kept(course, 1).get(("1.1", 0)) or []) == 1, sh.kept(course, 1))
 

@@ -229,8 +229,8 @@ Every slide but the recap has a picture slot: `"picture": {"kind": "photo|figure
   the photographs already found and looked at, by point. A slide whose picture has `"shelf"` keeps that photo and its
   `"shows"`: write the words on what is in it. A point with none is a drawing, a table, a number or a case - ask for a
   photo beyond the shelf only for a thing you know is photographed.
-- **The right photo, said in one line.** Write `"shows"` as the exact thing on a ship ("butterfly valve with a pneumatic
-  actuator, engine room"), not its family ("valve"), and search with those words. Before a photo goes on a slide, say in
+- **The right photo, said in one line.** Write `"shows"` as the exact thing where the work happens ("butterfly valve
+  with a pneumatic actuator, engine room"; "site meeting at a hull in dry dock"), not its family ("valve"), and search with those words. Before a photo goes on a slide, say in
   one line what it really shows; if that line does not match the slide's title, it is the wrong photo - a ball valve for
   a butterfly valve, shore gear for ship gear, a museum panel for a working one. A blurry or upscaled screenshot is worse
   than a clean drawing of the same thing; a row of icons is never a stand-in for a machine or a meter.

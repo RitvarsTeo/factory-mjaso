@@ -5,7 +5,7 @@
     picture_check.py queue  <course> --module 1                     the pictures that need a look, with what each slot names
     picture_check.py record <course> --module 1 --file assets/img/x.jpg --checker "<name>" --sees "<what it shows>"
                             --subject-match yes|partly|no --subject-kind component|place|drawing|screen|other
-                            [--ship-context aboard|ashore|neutral: not for a drawing or a screen] [--wrong classroom,studio,...] [--part "<pin or tap area>"]
+                            [--ship-context aboard|ashore|neutral|no_ship: not for a drawing or a screen] [--wrong classroom,studio,...] [--part "<pin or tap area>"]
                             [--picker "<name>"] [--note "<words>"]
     picture_check.py accept <course> --module 1 --file assets/img/x.jpg --by "<a named person>" --reason "<why it stays>"
     picture_check.py status <course> --module 1                     one line a picture: pass, accepted, stand-in, or what is missing
@@ -21,7 +21,8 @@ THE VERDICT passes when
   * the subject match is "yes" - the picture is the thing the slide names (and the part a pin or tap area names)
   * no wrong-subject flag is raised (classroom, studio, trade_fair, warehouse, hobby_kit, shore_plant, other)
   * the ship context is "aboard"; "neutral" only for a component that looks the same at sea and ashore (a key switch, a
-    relay) - a room, a panel or a place must be aboard
+    relay) - a room, a panel or a place must be aboard. "no_ship" when the slide is not about a ship at all (a meeting, a
+    contract, a circuit board, a shipyard hall): where the picture was taken is then no fault, only what it shows
   * the checker is not the picker
 A verdict is current while the file's hash (or that of the original kept when the build enlarged it) is the one it was made for and every slot the picture is on was judged. A
 named person may `accept` a picture with a reason; that is the only escape. Phase A placeholders and "photo_to_take"
@@ -45,7 +46,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "course-
 
 WRONG = ("classroom", "studio", "trade_fair", "warehouse", "hobby_kit", "shore_plant", "other")
 MATCH = ("yes", "partly", "no")
-CONTEXT = ("aboard", "ashore", "neutral")
+CONTEXT = ("aboard", "ashore", "neutral", "no_ship")
+PLACES = "aboard|ashore|neutral, or no_ship when the slide is not about a ship"
 KIND = ("component", "place", "drawing", "screen", "other")
 NO_SHIP = ("drawing", "screen")        # kinds that need no ship-context call
 UNRECORDED = "unrecorded"              # the picker of a picture from a course built before the check existed
@@ -118,6 +120,8 @@ def failing(rec):
     ctx = rec.get("ship_context")
     if rec.get("subject_kind") in NO_SHIP:
         pass                                    # a drawing or a screenshot is no place: aboard or ashore does not apply
+    elif ctx == "no_ship":
+        pass                                    # the slide names nothing aboard: only the subject match counts
     elif ctx == "ashore":
         why.append("it is ashore, not aboard")
     elif ctx == "neutral" and rec.get("subject_kind") != "component":
@@ -273,7 +277,7 @@ def cmd_record(a):
         picker = UNRECORDED
         note = (note + " " if note else "") + "the picture's record names no picker (picked_by), so the checker cannot be shown to differ from it"
     if a.subject_kind not in NO_SHIP and not a.ship_context:
-        print("Stopped - give --ship-context aboard|ashore|neutral (a drawing or a screen needs none: --subject-kind drawing|screen)")
+        print("Stopped - give --ship-context %s (a drawing or a screen needs none: --subject-kind drawing|screen)" % PLACES)
         return 2
     if picker.strip().lower() == a.checker.strip().lower():
         print("Stopped - the checker %s is the picker: another agent looks" % a.checker)

@@ -78,7 +78,7 @@ right for this need; a library picture goes into the module with the library's `
 A library AI picture may be offered after the real photos; say it is AI, so a person checks it.
 
 **4 · Level 3, INTERNET** — only after 1 and 2 have actually been searched.
-**Photos: `course-visuals/scripts/photo_search.py`, about 2 minutes a picture.** `library "<words>"` first (it ranks aboard before neutral before ashore, cleared before credited); then
+**Photos: `course-visuals/scripts/photo_search.py`, about 2 minutes a picture.** `library "<words>"` first (it ranks aboard before ashore; `--place any` for a slide that is not about a ship); then
 `search "<words>" [--shape portrait|landscape]` -> ONE look at its contact sheet -> `take <candidates.json> <n> --course
 <course> --module N --slide sNN --subject <library id>` (it writes the file, `_photo_meta.json`, the credit line and the
 copy in the subject library, with its ship context, equipment tags, rights status and hash; add `--ship-context` and

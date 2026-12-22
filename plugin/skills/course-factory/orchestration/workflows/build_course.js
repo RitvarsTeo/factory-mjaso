@@ -114,7 +114,7 @@ const SCRIPT = {
 }
 const shelf = (n) => `Make the photo shelf of module ${n}, before its script is written: the real photographs its slides can be planned
 on. Read stage 2b and "Photographs before the words" in ${F}/orchestration/GUIDE.md - nothing else. Course: ${A.master}.
-    python "${F}/kb/scripts/kb_tool.py" search <the KB> "<words>" --course "${C}"     the module's real equipment, places, papers
+    python "${F}/kb/scripts/kb_tool.py" search <the KB> "<words>" --course "${C}"     the real things it speaks of: equipment, places, people at work, papers, screens
     python "${F}/../course-visuals/scripts/photo_shelf.py" make "${C}" --module ${n} --about "<a real thing>" [--about ...] --web
 Open each numbered sheet it names ONCE, then keep every good photograph with what it really shows:
     python "${F}/../course-visuals/scripts/photo_shelf.py" keep "${C}" --module ${n} --photo <number> --shows "<what is in it>" --for "<Sub-ILO>#<point>"
@@ -161,7 +161,7 @@ const pictures = (n) => `Picture pass for module ${n} of ${A.master}, before its
 ${AGENTS}/visual-sourcer.md and follow it. From the approved script (${C}/working_claude/script/M${two(n)}.json) list every
 slide and task that shows a thing (its "picture", "visual", a case or question about a thing, a task's rig), and find each
 picture in ONE pass: the subject libraries first - python course-visuals/scripts/photo_search.py library "<words>" searches every
-library on G:/My Drive/Course Libraries (aboard photos before neutral before ashore, cleared before credited; one a subject check
+library on G:/My Drive/Course Libraries (aboard before ashore; add --place any for a slide that is not about a ship; one a subject check
 failed is left out) - then the course's found_sources, then the web (Wikimedia Commons, the makers' own pages) only for what the
 libraries lack, Commons only through photo_search.py search (its "COMMONS BUSY" means ask again at the end of the pass, not
 "no photo"). A web photo of any licence is used with its credit; take it with photo_search.py take ... --subject <the course's
@@ -216,7 +216,7 @@ async function oneModule(n) {
   const pics = await agent(pictures(n), { label: `pictures:${n}`, phase: 'Build', schema: PICS, ...SONNET })
   const seen = await agent(pictureCheck(n), { label: `picture-check:${n}`, phase: 'Build', schema: CHECKED, ...SONNET })
   if (seen && seen.failed && seen.failed.length) {            /* one more pass of the picker for the failed ones, then a new look */
-    await agent(`${pictures(n)}\n\nOnly these failed the independent subject check - replace each with a picture of what its slide names, aboard a ship:\n${seen.failed.join('\n')}`,
+    await agent(`${pictures(n)}\n\nOnly these failed the independent subject check - replace each with a picture of what its slide names (aboard, when the slide is about a ship):\n${seen.failed.join('\n')}`,
       { label: `pictures2:${n}`, phase: 'Build', schema: PICS, ...SONNET })
     await agent(pictureCheck(n), { label: `picture-check2:${n}`, phase: 'Build', schema: CHECKED, ...SONNET })
   }

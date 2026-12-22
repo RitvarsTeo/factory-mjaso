@@ -3,7 +3,7 @@
 
   python photo_search.py library "<words>" [--course <course>]
       the shared libraries first (Marine Electrical, Gas and every other library's ASSETS.json): matches with paths,
-      aboard before neutral before ashore, then cleared before credited; a photo the subject check failed is left out
+      aboard before neutral before ashore (--place any, for a slide that is not about a ship: best match first), then cleared before credited; a photo the subject check failed is left out
   python photo_search.py harvest <course> --subject <library id or name> [--dry-run]
       a finished course's used real photos (every module's _photo_meta.json and the credits file) into the subject
       library, once per photograph (same page, same bytes or a near-identical picture); AI pictures are left out
@@ -64,6 +64,7 @@ HUGE_PX = 6000
 STANDARD_WIDTHS = (960, 1280, 1920, 3840)
 LIBRARIES = r"G:\My Drive\Course Libraries"
 SHARED_LIBRARY = os.path.join(LIBRARIES, "Marine Electrical Library", "assets")
+COMMON_LIBRARY = os.path.join(LIBRARIES, "Common", "assets")      # a course that names no subject library saves here
 CREDITS_HEAD = ("# Web photo credits\n\n| file | shows | maker / owner | source page URL | image URL | licence | px |\n"
                 "|---|---|---|---|---|---|---|\n")
 ABOARD_WORDS = set("ship vessel aboard onboard board bridge deck engine-room cargo-hold forecastle bunker tanker "
@@ -473,8 +474,9 @@ def store(raw: bytes, dest: str) -> tuple[int, int]:
 
 
 def default_library(course: str) -> str:
-    if os.path.isdir(os.path.dirname(os.path.dirname(SHARED_LIBRARY))):
-        return SHARED_LIBRARY
+    for lib in (COMMON_LIBRARY, SHARED_LIBRARY):
+        if os.path.isdir(os.path.dirname(lib)):
+            return lib
     return os.path.join(os.path.dirname(os.path.abspath(course)), "photo_library")
 
 
@@ -663,8 +665,9 @@ def library_indexes(extra: list[str] | None = None) -> list[str]:
     return out
 
 
-def library_find(words: str, indexes: list[str]) -> list[dict]:
-    """library photos matching the words: every word when one or two are given, else at least half and two"""
+def library_find(words: str, indexes: list[str], place: str = "ship") -> list[dict]:
+    """library photos matching the words: every word when one or two are given, else at least half and two.
+    place "any": the slide is not about a ship, so aboard or ashore does not order them - the best match comes first"""
     want = words_of(words)
     need = len(want) if len(want) <= 2 else max(2, -(-len(want) // 2))
     hits = []
@@ -693,6 +696,8 @@ def library_find(words: str, indexes: list[str]) -> list[dict]:
                              "subject_verdict": verdict.get("verdict") if verdict else None,
                              "courses": a.get("courses") or [],
                              "description": strip_html(a.get("description"))[:140]})
+    if place == "any":
+        return sorted(hits, key=lambda h: (-h["score"], RIGHTS_RANK.get(h["rights_status"], 1)))
     return sorted(hits, key=lambda h: (SHIP_RANK.get(h["ship_context"], 1), RIGHTS_RANK.get(h["rights_status"], 1),
                                        -h["score"]))
 
@@ -851,6 +856,7 @@ def main(argv=None) -> int:
     t.add_argument("--ship-context", choices=("aboard", "neutral", "ashore"), help="default: read from the words")
     t.add_argument("--tags", help="equipment tags, comma separated; default: the words of --shows")
     lb = sub.add_parser("library")
+    lb.add_argument("--place", choices=("ship", "any"), default="ship", help="any: the slide is not about a ship")
     lb.add_argument("words")
     lb.add_argument("--course", help="also the course's own photo_library beside it")
     lb.add_argument("--json", action="store_true")
@@ -893,7 +899,7 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "library":
         extra = [os.path.join(os.path.dirname(os.path.abspath(a.course)), "photo_library")] if a.course else []
-        hits = library_find(a.words, library_indexes(extra))
+        hits = library_find(a.words, library_indexes(extra), a.place)
         if a.json:
             print(json.dumps(hits, ensure_ascii=False, indent=1))
         for h in [] if a.json else hits[:20]:

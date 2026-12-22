@@ -85,18 +85,18 @@
      "description": "No prior knowledge. More explanation, more screens, more worked examples, step-by-step (NEW_ENTRANT)."
     },
     {
-     "label": "Experienced seafarers",
+     "label": "Experienced people",
      "description": "Upgrade, advanced or revalidation. Shorter theory anchored in real incidents; more scenario and digital tasks (EXPERIENCED)."
     }
    ],
-   "rule": "Put the one the programme points to first, marked (Recommended). NEW_ENTRANT explains more and assumes less; EXPERIENCED builds on practice at sea. Both use the professional terms, explained."
+   "rule": "Put the one the programme points to first, marked (Recommended). NEW_ENTRANT explains more and assumes less; EXPERIENCED builds on their practice. Both use the professional terms, explained."
   },
   {
    "n": 5,
    "id": "model_course",
    "header": "Model course",
    "ask_when": "the programme names none and none was found, or several were found",
-   "question": "Which IMO model course sits behind this programme?",
+   "question": "Which model course (IMO, IALA or another body's) sits behind this programme?",
    "options": "the candidates found (up to 3); 'None - this programme has no model course'"
   },
   {

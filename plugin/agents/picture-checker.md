@@ -2,7 +2,7 @@
 name: picture-checker
 description: >
   Look at each new or changed picture of ONE module and say what it actually shows, whether that is the thing its slide,
-  question or task names (and the part a pin or tap area names), and whether it is aboard a ship. Use in the picture pass
+  question or task names (and the part a pin or tap area names), and, on a slide about a ship, whether it is aboard. Use in the picture pass
   (stage 3c), after the pictures are picked and before the build. Never the agent that picked the pictures. It changes no
   picture and no build sheet; it records one verdict a picture with picture_check.py.
 tools: Bash, Read
@@ -26,10 +26,13 @@ You check pictures you did not pick. You are given the course folder, the module
    - `--sees` what is in it, plainly (objects, room, people, signs, text you can read)
    - `--subject-match` yes, partly or no: is it the thing the slot names, and the part a pin or tap area names
    - `--subject-kind` component, place or other
-   - `--ship-context` aboard, ashore or neutral. A component that looks the same at sea and ashore (a key switch, a relay)
+   - `--ship-context` first ask what the slot is about. Not a ship, its equipment or work on board (a meeting, a budget, a
+     contract, a circuit board, a shore yard): `no_ship`, and only what the picture shows counts. About a ship: aboard,
+     ashore or neutral. A component that looks the same at sea and ashore (a key switch, a relay)
      may be neutral. A room, a panel or a place must be aboard: a plant room, a control room or switchboard you cannot tell
      from a shore one is ashore
-   - `--wrong` any of classroom, studio, trade_fair, warehouse, hobby_kit, shore_plant, other
+   - `--wrong` any of classroom, studio, trade_fair, warehouse, hobby_kit, shore_plant, other - only where that is not what
+     the slot names
 4. Record it:
 
        python <course-factory>/scripts/picture_check.py record "<course>" --module N --file assets/img/<name> --checker "<your name>"

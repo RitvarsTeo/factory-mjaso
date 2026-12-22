@@ -47,6 +47,9 @@ def main():
         check("the flag %s fails it" % flag, flag in pc.failing(dict(GOOD, wrong_subject=[flag])))
     check("ashore fails", "ashore" in pc.failing(dict(GOOD, ship_context="ashore")))
     check("a place called neutral fails", "must be aboard" in pc.failing(dict(GOOD, ship_context="neutral")))
+    check("a slide that is not about a ship: a meeting room ashore passes, the wrong thing still fails",
+          pc.failing(dict(GOOD, ship_context="no_ship")) == ""
+          and pc.failing(dict(GOOD, ship_context="no_ship", subject_match="no")) != "")
     check("a component may be neutral", pc.failing(dict(GOOD, ship_context="neutral", subject_kind="component")) == "")
     check("no ship context fails", "no ship context" in pc.failing(dict(GOOD, ship_context="")))
     check("a drawing or a screenshot needs no ship context and passes without one",

@@ -10,7 +10,7 @@ the course-factory skill folder.
 |---|---|---|---|---|---|---|
 | 1 | Intake + KB | one agent, Sonnet low | `source_files/` | `scripts/course_memory.py start <master> --title "<name>"` (builds the KB unasked); `kb/scripts/kb_tool.py sources <kb> --course <course>` | `working_claude/COURSE_STATE.md`, `intake.json`, `source_files/KNOWLEDGE_BASE/` with `SKIPPED_FILES.md` | the KB decision is recorded; the skipped list told to the operator |
 | 2 | Outcomes | the session's model | `INPUTS.md`, the programme, the KB (`kb_tool.py search`), `bloom/GUIDE.md` | `make_architecture_page.py --course <course> --check`, then without; `pedagogy_review.py draft / next / propose` per outcome; `proposals` | `working_claude/architecture.json`, `ilo_map.json`, `pedagogy_review.json`, `to_review/ARCHITECTURE_REVIEW.html` | the expert approved the page (`make_architecture_page.py --approve --by`) and ruled on each Sub-ILO proposal |
-| 2b | Photo shelf, per module | one picture agent, Sonnet medium | the Sub-ILOs, the KB's names of real equipment and places | `photo_shelf.py make <course> --module N --about "<thing>" ... --web`; ONE look at each sheet; `keep` with what each shows | `working_claude/visuals/MNN_photo_shelf.json` | every point has a photograph or is known to have none |
+| 2b | Photo shelf, per module | one picture agent, Sonnet medium | the Sub-ILOs, the KB's names of real things, places, papers | `photo_shelf.py make <course> --module N --about "<thing>" ... --web`; ONE look at each sheet; `keep` with what each shows | `working_claude/visuals/MNN_photo_shelf.json` | every point has a photograph or is known to have none |
 | 3 | Script, per module | one writer a module, session's model | `script/GUIDE.md` (the writer card) and the KB - nothing else | `module_skeleton.py make <course> --module N`; `kb_tool.py search`; `content_script.py check` until clean; `render` | `working_claude/script/MNN.json`, `to_review/MNN_SCRIPT_REVIEW.html` | no gate fails |
 | 3b | Script review | `fact-checker` + `task-readiness` agents, side by side | the script and the KB; the slides before each question | their own commands (`plugin/agents/*.md`) | their change lists | both lists carried out once, `check` clean, the expert approved (`content_script.py approve --by`) |
 | 3c | Pictures, per module | one picture agent a module (`plugin/agents/visual-sourcer.md`), Sonnet medium | the approved script, the libraries' index, `found_sources` | the libraries first, then the web, in ONE pass; then `picture_check.py` by a second agent | the photos in `modules/moduleNN/assets/img` with `_photo_meta.json` credits; each slide's `figure` in `MNN.build.json` | every slide about a thing has a checked picture or a `photo_to_take` |
@@ -48,8 +48,8 @@ offers the approvals too.
   a figure where it does not; the writer writes on what the photo shows. Stage 3c looks only for what is still missing.
 - **Pictures before the build (stage 3c), about 2 minutes a picture.** One pass finds every picture; the builder only
   places them and never crops by hand (the deck fits one image to every screen). With `photo_search.py`: `needs <course>`
-  once, then per picture `library "<words>"` first (aboard before neutral before
-  ashore), else the web: `search "<words>" --shape ...` -> ONE look at the contact
+  once, then per picture `library "<words>"` first (`--place any` when the slide
+  is not about a ship), else the web: `search "<words>" --shape ...` -> ONE look at the contact
   sheet -> `take <candidates.json> <n> --course ... --module N --slide sNN --subject <library id>` (it joins that library).
   A finished course adds its photos once with `harvest`.
 - **A second agent checks the subject.** The picker never judges its own picks: `plugin/agents/picture-checker.md` runs

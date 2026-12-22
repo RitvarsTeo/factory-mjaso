@@ -328,7 +328,7 @@ def test_take(tmp, cands_path):
     m2 = json.load(open(os.path.join(os.path.dirname(dest), "_photo_meta.json"), encoding="utf-8"))["m02_s09_board.jpg"]
     check("take: the stored size is the file's own", m2["px"] == "1800x1200" and m2["width"] == 1800, m2)
     check("default_library: the course's photo_library when the Drive is missing",
-          P.default_library(course) in (P.SHARED_LIBRARY, os.path.join(os.path.dirname(course), "photo_library")))
+          P.default_library(course) in (P.COMMON_LIBRARY, P.SHARED_LIBRARY, os.path.join(os.path.dirname(course), "photo_library")))
 
 
 def test_library(tmp):
@@ -346,6 +346,9 @@ def test_library(tmp):
           [h["id"] for h in hits] == ["msb_front"], hits)
     check("library: the path is the file on disk",
           hits and hits[0]["path"] == os.path.normpath(os.path.join(root, "assets", "photos", "msb_front.jpg")))
+    both = sorted(P.library_find("main switchboards", idx, "any"), key=lambda h: -h["score"])
+    check("library --place any: aboard or ashore does not order them, the best match does",
+          [h["score"] for h in P.library_find("main switchboards", idx, "any")] == [h["score"] for h in both] and len(both) == len(hits))
     check("library: one shared word of two is no match", P.library_find("switchboard pump", idx) == [])
     check("library: a shows string is read too", [h["id"] for h in P.library_find("cooling pump", idx)] == ["pump"])
 
