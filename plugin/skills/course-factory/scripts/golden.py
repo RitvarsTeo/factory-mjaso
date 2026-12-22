@@ -195,7 +195,7 @@ def build_one(home, name, card, run_dir):
     dest, m = os.path.join(run_dir, name), card["module"]
     shutil.copytree(os.path.join(home, "inputs", name), dest)
     t0 = time.time()
-    r = subprocess.run([sys.executable, "-B", BUILD, dest, "--module", str(m), "--no-course-pages", "--no-pull",
+    r = subprocess.run([sys.executable, "-B", BUILD, dest, "--module", str(m), "--no-course-pages", "--no-pull", "--force",
                         "--factory-change", "golden module"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                        stdin=subprocess.DEVNULL)
     out = (r.stdout or "") + (r.stderr or "")

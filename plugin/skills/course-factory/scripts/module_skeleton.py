@@ -1149,7 +1149,7 @@ def main(argv=None):
     cs.save(p, script)
     if str(o.module).isdigit() and photo_shelf.load(course, o.module) is None:
         print("Note: no photo shelf for this module - its photo slots stand by position, not by what exists. Before the words are "
-              "written: photo_shelf.py make, look, keep; then the skeleton again (orchestration/GUIDE.md, stage 3a)")
+              "written: photo_shelf.py make, look, keep; then the skeleton again (orchestration/GUIDE.md, stage 2b)")
     print("Wrote %s\n%s\nWrite the words into its empty fields (\"to_write\" on each screen says what), then run "
           "content_script.py check." % (p, head))
     return 0

@@ -1,16 +1,23 @@
 # Current state
 
-- **Version:** `course-factory` 2.153.0 on `main`; the rework to 3.0.0 runs on branch `factory-rework`.
-- **Plan:** `docs/REWORK_PLAN.md` (what we found, the new shape, the eight hard gates, work streams A-F).
-- **History:** the old 107 KB state file, the MANIFEST changelogs and the release notes are in git history before
-  the rework (`git show f0a5e8d:_claude/CONTEXT.md`). Nothing in them is needed to build a course.
-- **Known:** 14 files (`compile_module.py`, `fix.py` ...) cannot be re-created in the main folder until Windows
-  restarts (a delete-pending handle). Work in worktrees, or restart and run `git restore -- plugin/`.
+- **Version:** the one in `plugin/.claude-plugin/plugin.json`; what changed, one line each: `CHANGELOG.md`. No document
+  repeats a version number.
+- **Laws:** `docs/FACTORY_LAWS.md` - nine hard gates and a few principles. How a course is made, stage by stage:
+  `plugin/skills/course-factory/orchestration/GUIDE.md`.
+- **Why it works this way:** `docs/REWORK_PLAN.md` is the finished rework from 2.153 to 3.0, kept as history. Measurements of
+  real courses are not kept here: this repository is public, and course records are not.
+- **Where to work:** a git worktree of your own, never the main folder: courses are pinned to it, and one uncommitted
+  file there stops their builds.
 
-- **Main is frozen** at 2.153.0 for real courses (Raivis's audit, 2026-12-02); no releases per complaint until 3.0.0.
+## Before a release
 
-## Next
+1. The tests of what changed, then all of them: `python plugin/run_tests.py`.
+2. The golden modules: `python plugin/skills/course-factory/scripts/golden.py run`. Look at every slide it says looks
+   different; `accept` only what was meant.
+3. The version and one line in `CHANGELOG.md`.
 
-Streams A-D run in parallel worktree sessions (started 2026-12-02, stopped at once by the org's monthly spend limit;
-restart after the limit resets on 2026-12-05 or is raised); E after A; F (golden modules, then IGF Basic NEW M01 and
-PM M01) last.
+## Before a new check or gate
+
+One complaint about one slide is fixed on that slide, or in the layout that made it. A rule is added only when the same
+fault came from two courses, and when it can stand at the earliest stage that has what it needs: words before approval,
+pictures before the build. A new rule replaces an old one where it can.

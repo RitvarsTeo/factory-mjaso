@@ -59,7 +59,7 @@ UNITS = (r"°\s?C|°\s?F|%|MΩ|kΩ|Ω|kV|mV|V|kA|mA|A|kHz|Hz|kVA|VA|kW|MW|W|MPa|
 # a range or a set of numbers is one value: "20-80 %", "4–20 mA", "18/16/13"
 NUMBER = re.compile(r"(?<![\w.,])([-−]?\d+(?:[.,]\d+)?(?:[-–/]\d+(?:[.,]\d+)?)*)\s?(" + UNITS + r")?(?![\w²³/–])")
 # a number and its unit never part at a line's end: "35 °C", "1 257 mm2", "4-20 mA"
-UNIT_TIE = re.compile(r"(?<![\w.,])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?) (" + UNITS + r")(?![\w²³])")
+UNIT_TIE = re.compile(r"(?<![\w.,])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?) (bar [ga]\b|" + UNITS + r")(?![\w²³])")
 SQUARED = re.compile(r"(?<![A-Za-z])(mm|cm|dm|km|m)([23])(?![\w])")
 
 
@@ -641,6 +641,10 @@ def render(c):
             cap = t.get("caption") or ""
             line = '<p class="line" data-script-ignore>%s</p>' % e(t["line"]) if t.get("line") and not said_already(t["line"], said) else ""
             cap = "" if ls and cap and re.match(r"\s*%s\s*(?:\||:|\s-\s)" % re.escape(cap.strip()), said, re.I) else cap
+            lead = TERM.match(said)                    # "Pressurised liquid - Type C tank" over "Pressurised liquid - ..., above ambient"
+            if lead and cap.lower().startswith(lead.group(1).strip().lower()):
+                cap = "" if said_already(cap, said) else re.sub(r"^\s*(?:-|:|\|)\s*", "", cap[len(lead.group(1).strip()):]).strip()
+                cap = cap[:1].upper() + cap[1:]
             # a tile far from the shared shape (a tall drawing among wide photographs) is fitted whole, never cropped to a strip
             far = bool(tile_shape and t.get("aspect") and not 0.85 <= t["aspect"] / tile_shape <= 1.18)
             cols.append('<div class="col"><div class="pic photo keep%s" data-script-ignore>%s</div><div class="lab">%s%s%s</div></div>'

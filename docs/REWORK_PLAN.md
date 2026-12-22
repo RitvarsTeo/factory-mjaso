@@ -1,4 +1,7 @@
-# Factory rework (branch `factory-rework`, target 3.0.0)
+# Factory rework to 3.0 - finished, kept as history
+
+The factory as it is: `docs/FACTORY_LAWS.md` and `plugin/skills/course-factory/orchestration/GUIDE.md`. The golden modules
+of stream F are `plugin/skills/course-factory/scripts/golden.py`.
 
 Started 2026-12-02. The owner's brief: delete what does not help a course, keep what is really good, test everything
 with our own eyes, stop looping. This file is the plan and the verdict behind it. When the rework is done it shrinks to
