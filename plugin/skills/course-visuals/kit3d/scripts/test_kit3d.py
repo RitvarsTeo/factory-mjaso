@@ -326,6 +326,14 @@ with open(GROUND, "w", encoding="utf-8") as f:
 SHADE_OFF = os.path.join(TMP, "shadeoff.kit3d.json")
 with open(os.path.join(KIT, "examples", "kit_screw_compressor.kit3d.json"), encoding="utf-8") as f:
     _sc = json.load(f)
+_sc["shade"] = "force"                         # never skipped for a slow software renderer: the test's browser has no graphics chip
+with open(os.path.join(TMP, "shadeforce.kit3d.json"), "w", encoding="utf-8") as f:
+    json.dump(_sc, f)
+with open(os.path.join(KIT, "examples", "kit_tank_c_layers.kit3d.json"), encoding="utf-8") as f:
+    _ly = json.load(f)
+_ly["shade"] = "force"
+with open(os.path.join(TMP, "layersforce.kit3d.json"), "w", encoding="utf-8") as f:
+    json.dump(_ly, f)
 _sc["shade"] = "off"
 with open(SHADE_OFF, "w", encoding="utf-8") as f:
     json.dump(_sc, f)
@@ -336,9 +344,9 @@ SHADE_PROBE = J % ("(function(){var S=k3.scene,mn=9,low=0,n=0,bad=0,merged=0,ind
                    "return {shade:k3.info().shade,u:S.shadeU&&S.shadeU.value,min:mn,low:n?low/n:0,bad:bad,merged:merged,indexed:indexed,"
                    "colors:S.root.children.filter(function(m){return m.isMesh&&m.geometry.attributes.color;}).length,warn:k3.info().warnings};})()")
 plan("shade", [
-    {"url": STUDIO % ("kit_screw_compressor", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700, "probe": SHADE_PROBE},
+    {"url": TSTUDIO % ("shadeforce", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700, "probe": SHADE_PROBE},
     {"url": TSTUDIO % ("shadeoff", 800, 500), "wait": "window.k3ready", "settle": 700, "probe": SHADE_PROBE},
-    {"url": STUDIO % ("kit_tank_c_layers", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700,
+    {"url": TSTUDIO % ("layersforce", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700,
      "probe": J % ("(function(){var S=k3.scene,ms={};S.parts.tc.items.forEach(function(m){if(m.material)ms[m.material.uuid]=1;});"
                    "return {tris:k3.info().triangles,mats:Object.keys(ms).length,warn:k3.info().warnings,calls:k3.info().calls};})()")},
     {"url": STUDIO % ("m02_tank", 900, 560), "wait": "window.k3ready", "settle": 1600,

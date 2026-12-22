@@ -809,8 +809,11 @@
       m.vertexColors = true;
       m.onBeforeCompile = function (sh) {
         sh.uniforms.uShade = u;
-        sh.fragmentShader = 'uniform float uShade;\n' + sh.fragmentShader.replace('#include <color_fragment>',
-          '#if defined( USE_COLOR )\n diffuseColor.rgb *= mix( vec3( 1.0 ), vColor, uShade );\n#endif');
+        /* the shade darkens the light that comes from everywhere (the studio reflections, the sky), as the hand-made tank's
+           did, and the sun a little: paint and metal keep their own colour and shine where the sun reaches them */
+        sh.fragmentShader = 'uniform float uShade;\n' + sh.fragmentShader.replace('#include <color_fragment>', '')
+          .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n float oc = mix( 1.0, vColor.r, uShade );\n' +
+            ' reflectedLight.indirectDiffuse *= oc; reflectedLight.indirectSpecular *= oc; reflectedLight.directDiffuse *= mix( 1.0, oc, 0.35 );');
       };
       m.customProgramCacheKey = function () { return 'k3shade'; };
       m.needsUpdate = true;
@@ -827,7 +830,7 @@
     var S = this;
     if (S.shadeBegun || !S.shadeMeshes || S.dead) { return; }
     S.shadeBegun = true;
-    w.setTimeout(function () { try { S.shadeRun(); } catch (e8) { S.shadeState = 'failed'; S.warn('shade: ' + e8.message); } }, 150);
+    w.setTimeout(function () { try { S.shadeRun(); } catch (e8) { S.shadeState = 'failed'; S.warn('shade: ' + e8.message); } }, 500);
   };
   /* the work, in slices of about 5 ms: a direction's depth is drawn and read back, then the corners are asked, a few at a time */
   P.shadeRun = function () {
@@ -837,17 +840,26 @@
     ms.forEach(function (m) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
     box.getCenter(ctr);
     R = Math.max(1e-3, box.getSize(new T.Vector3()).length() / 2); texel = 2 * R / SZ; near = 0.5 * R; far = 3.5 * R; rng = far - near;
-    var dirs = [];
-    for (i = 0; i < ND; i++) {                               /* spread over the sphere, the upper half weighing most */
-      var yy = 1 - 2 * (i + 0.5) / ND, rr = Math.sqrt(1 - yy * yy), ph = i * 2.399963;
-      var z0 = [Math.cos(ph) * rr, yy, Math.sin(ph) * rr], up0 = Math.abs(yy) > 0.99 ? [0, 0, 1] : [0, 1, 0];
-      var xx = [up0[1] * z0[2] - up0[2] * z0[1], up0[2] * z0[0] - up0[0] * z0[2], up0[0] * z0[1] - up0[1] * z0[0]], xl = Math.hypot(xx[0], xx[1], xx[2]);
-      xx = [xx[0] / xl, xx[1] / xl, xx[2] / xl];
-      dirs.push({ z: z0, x: xx, y: [z0[1] * xx[2] - z0[2] * xx[1], z0[2] * xx[0] - z0[0] * xx[2], z0[0] * xx[1] - z0[1] * xx[0]], w: 0.3 + 0.7 * (0.5 + 0.5 * yy) });
+    var dirs, rt, buf;
+    function mkDirs(nd) {
+      var out = [], i2;
+      for (i2 = 0; i2 < nd; i2++) {                          /* spread over the sphere, the upper half weighing most */
+        var yy = 1 - 2 * (i2 + 0.5) / nd, rr = Math.sqrt(1 - yy * yy), ph = i2 * 2.399963;
+        var z0 = [Math.cos(ph) * rr, yy, Math.sin(ph) * rr], up0 = Math.abs(yy) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+        var xx = [up0[1] * z0[2] - up0[2] * z0[1], up0[2] * z0[0] - up0[0] * z0[2], up0[0] * z0[1] - up0[1] * z0[0]], xl = Math.hypot(xx[0], xx[1], xx[2]);
+        xx = [xx[0] / xl, xx[1] / xl, xx[2] / xl];
+        out.push({ z: z0, x: xx, y: [z0[1] * xx[2] - z0[2] * xx[1], z0[2] * xx[0] - z0[0] * xx[2], z0[0] * xx[1] - z0[1] * xx[0]], w: 0.3 + 0.7 * (0.5 + 0.5 * yy) });
+      }
+      return out;
     }
-    var rt = new T.WebGLRenderTarget(SZ, SZ, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, format: T.RGBAFormat, type: T.UnsignedByteType });
+    function alloc(sz, nd) {
+      if (rt) { rt.dispose(); }
+      SZ = sz; ND = nd; texel = 2 * R / SZ; dirs = mkDirs(nd); buf = new Uint8Array(SZ * SZ * 4);
+      rt = new T.WebGLRenderTarget(SZ, SZ, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, format: T.RGBAFormat, type: T.UnsignedByteType });
+    }
+    alloc(SZ, ND);
     var dm = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }); dm.toneMapped = false;
-    var cam = new T.OrthographicCamera(-R, R, R, -R, near, far), buf = new Uint8Array(SZ * SZ * 4);
+    var cam = new T.OrthographicCamera(-R, R, R, -R, near, far);
     var acc = ms.map(function (m) { var c = m.geometry.attributes.position.count; return { v: new Float32Array(c), w: new Float32Array(c) }; });
     var dk = -1, mi = 0, vi = 0, stage = 'depth', t0 = 0, hidden = [], fade = 0;
     function depth() {
@@ -916,7 +928,13 @@
       while (now() < limit) {
         if (stage === 'depth') {
           if (++dk >= ND) { done(); return; }
+          var td = now();
           depth(); stage = 'verts'; mi = 0; vi = 0;
+          if (dk === 0 && now() - td > 45 && S.spec.shade !== 'force') {             /* a device that draws slowly (no real graphics chip): fewer, smaller, or none */
+            if (SZ <= 256) { S.shadeState = 'skipped'; rt.dispose(); dm.dispose(); return; }
+            alloc(256, 12); dk = -1; stage = 'depth';
+            acc.forEach(function (q) { q.v.fill(0); q.w.fill(0); });
+          }
           break;                                          /* the readback is a slice of its own */
         }
         if (verts(limit)) { stage = 'depth'; } else { break; }
@@ -925,7 +943,7 @@
     }
     w.requestAnimationFrame(slice);
   };
-  var SHADE_K = 0.85;
+  var SHADE_K = 0.8;
 
   /* ======================================================================== camera: fit a box to the canvas */
   P.basis = function (az, el0) {
