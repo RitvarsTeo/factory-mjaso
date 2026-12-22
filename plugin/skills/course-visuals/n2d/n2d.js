@@ -2878,6 +2878,9 @@
     fig.geo = function () { return view && view.geo ? view.geo() : null; };
     fig.idle = function () { return running === 0 && performance.now() >= settleAt; };
     if (window.ResizeObserver) new ResizeObserver(function () { build(); }).observe(host);
+    /* the observer waits for the browser's next frame, and a hidden browser may give none: the deck's and the checks' own
+       resize event draws the figure at once */
+    window.addEventListener('resize', build);
     build();
     return fig;
   }

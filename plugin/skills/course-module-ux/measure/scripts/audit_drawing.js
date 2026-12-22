@@ -1249,6 +1249,15 @@
   /* EMPTY is judged once per drawing and frame in a run (it looks at every step itself): a new run judges again */
   function resetEmpty(root) { qa(root || document, "svg").forEach(function (s) { s.__emptyKey = null; }); }
 
+  /* a figure that is not drawn has nothing to find: said, never passed as clean */
+  function checkDrawn(root, where, out) {
+    qa(root, "[data-n2d]").filter(function (h) { return h.clientWidth >= 40 && h.clientHeight >= 40 && !h.querySelector("svg"); })
+      .forEach(function (h) {
+        report(out, { check: "not drawn", where: where, part: h.getAttribute("data-n2d"),
+                      detail: "the figure's panel was still empty when it was judged" }, [h]);
+      });
+  }
+
   function page() {
     var ab = guard();
     if (ab) { return verdict(ab); }
@@ -1258,6 +1267,7 @@
       checkSvg(s, "drawing " + (i + 1) + (s.id ? " #" + s.id : ""), out, document.body);
       checkInsets(s, "drawing " + (i + 1) + (s.id ? " #" + s.id : ""), out);
     });
+    checkDrawn(document.body, "page", out);
     checkPictures(document.body, "page", out, document.body);
     var files = checkSvgPictures(document.body, "page", out);
     return verdict({ drawings: svgs.length + files, findings: out });
@@ -1305,6 +1315,7 @@
               }
               f.go(0, true);
             });
+          checkDrawn(s, where, out);
           checkPictures(s, where, out, s);
           count += checkSvgPictures(s, where, out);
           checkScroll(s, where, out);
