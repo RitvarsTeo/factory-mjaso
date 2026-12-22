@@ -155,7 +155,8 @@ slide and task that shows a thing (its "picture", "visual", a case or question a
 picture in ONE pass: the subject libraries first - python course-visuals/scripts/photo_search.py library "<words>" searches every
 library on G:/My Drive/Course Libraries (aboard photos before neutral before ashore, cleared before credited; one a subject check
 failed is left out) - then the course's found_sources, then the web (Wikimedia Commons, the makers' own pages) only for what the
-libraries lack. A web photo of any licence is used with its credit; take it with photo_search.py take ... --subject <the course's
+libraries lack, Commons only through photo_search.py search (its "COMMONS BUSY" means ask again at the end of the pass, not
+"no photo"). A web photo of any licence is used with its credit; take it with photo_search.py take ... --subject <the course's
 library id> so it joins that library (a library photo is placed with use_asset.py and its credit kept). Save each into ${C}/modules/module${two(n)}/assets/img with its credit in _photo_meta.json, and name it in the
 build sheet (${C}/working_claude/script/M${two(n)}.build.json) as the slide's "figure". Never crop by hand - the deck fits one
 image to every screen. Each photo once in the course. What is not found in about five minutes is a "photo_to_take" with the
