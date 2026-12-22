@@ -1180,14 +1180,16 @@
   /* the size the stage will have when its slide shows: the slide laid out for a moment, unseen, as the one on screen is */
   P.measureHidden = function () {
     var S = this, slide = slideOf(S.stage), out = { w: S.stage.clientWidth, h: S.stage.clientHeight };
-    if (out.w && out.h) { return out; }
+    /* the picture's own size, less its list - the list is measured while the slide is laid out */
+    function view() { out = { w: S.stage.clientWidth, h: S.stage.clientHeight }; if (S.pinN && out.w && out.h) { out = S.viewSize(out.w, out.h); } }
+    if (out.w && out.h) { view(); return out; }
     if (!slide || !slide.parentNode) { return out; }
     var shown = null, sib = slide.parentNode.children, i;
     for (i = 0; i < sib.length; i++) { if (sib[i] !== slide && sib[i].offsetWidth && /\bslide\b/.test(sib[i].className)) { shown = sib[i]; break; } }
     var old = slide.getAttribute('style');
     slide.style.visibility = 'hidden';
     slide.style.display = shown && w.getComputedStyle ? w.getComputedStyle(shown).display : 'block';
-    out = { w: S.stage.clientWidth, h: S.stage.clientHeight };
+    view();
     if (old == null) { slide.removeAttribute('style'); } else { slide.setAttribute('style', old); }
     return out;
   };
@@ -1505,6 +1507,7 @@
     if (!S.list || !n) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
     var key = [WW, HH, S.listKey, ov.h, ov.w].join('|');
     if (S.listLayKey === key) { return S.listLayC; }
+    if (!S.wrap.getClientRects().length) { return S.listLay; }                      /* not displayed: nothing to measure, nothing to keep */
     var right = null, under = null, sz = new T.Vector3(), asp = 1.6, c, need, best = 1e9, lw = clamp(Math.round(WW * 0.22), 230, 300);
     /* every row is measured as it will stand: a name may take two lines, and none may be cut at the foot */
     if (WW >= 700) {
@@ -1539,21 +1542,15 @@
     S.labels.forEach(function (l) { if (l.pin) { String(l.text).split(/\s+/).forEach(function (x) { w = Math.max(w, cx.measureText(x).width); }); } });
     return Math.ceil(w) + 2;
   };
-  /* the height the rows take in a list of this width and this many columns (the list drawn once, unseen). A deck builds the
-     next slide's scene while that slide is not displayed and has no sizes: a copy is measured on the page then. Every name is
-     measured bold, as a lit one stands */
+  /* the height the rows take in a list of this width and this many columns (the list drawn once, unseen). Every name is measured bold, as a lit one stands */
   P.listMeasure = function (lw, cols, width) {
-    var S = this, L = S.list, st = L.style, old = st.cssText, h, host = null;
-    if (!S.wrap.getClientRects().length) {
-      host = el('div', 'k3', d.body);
-      host.style.cssText = 'position:absolute;left:0;top:0;width:' + ((lw || width) + 8) + 'px;height:0;visibility:hidden;font-family:' + getComputedStyle(S.wrap).fontFamily;
-      L = host.appendChild(L.cloneNode(true)); st = L.style;
-    }
+    var S = this, L = S.list, st = L.style, old = st.cssText, h;
     L.classList.add('k3-measure');
     st.cssText = 'display:block;position:absolute;visibility:hidden;left:0;top:0;right:auto;bottom:auto;height:auto;overflow:visible;box-sizing:border-box;column-gap:24px;padding:' +
       (lw ? '0 14px 8px 12px' : '4px 14px 0') + ';width:' + (lw || width) + 'px;column-count:' + cols;
     h = L.offsetHeight;
-    if (host) { d.body.removeChild(host); } else { L.classList.remove('k3-measure'); st.cssText = old; }
+    L.classList.remove('k3-measure');
+    st.cssText = old;
     return h;
   };
   /* in a deck, a picture that runs to the screen's corner has Back and Next over it: how much of the box they cover */
@@ -2247,7 +2244,6 @@
     S.prepared = true;
     try {
       var sz = S.measureHidden(), pw = sz.w || 64, ph = sz.h || 48;
-      if (S.pinN && sz.w && sz.h) { sz = S.viewSize(sz.w, sz.h); pw = sz.w; ph = sz.h; }
       S.size(pw, ph);
       S.camera.aspect = pw / ph; S.camera.updateProjectionMatrix();
       S.W = pw; S.H = ph;
