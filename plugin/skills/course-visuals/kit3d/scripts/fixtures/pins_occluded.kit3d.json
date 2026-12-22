@@ -1,6 +1,7 @@
 {
  "label": "A wall in front of a small block: the block's label points at a part behind the wall.",
  "units": "m",
+ "label_style": "words",
  "view": {
   "az": 0,
   "el": 0,

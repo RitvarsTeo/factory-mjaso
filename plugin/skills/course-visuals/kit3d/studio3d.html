@@ -9,6 +9,7 @@
      a spec, and what the tests and the side-by-side screenshots load. window.k3 is the scene's api. -->
 <link rel="stylesheet" href="kit3d.css">
 <style>
+  @font-face{font-family:"Inter";src:url("../../course-module-ui/templates/fonts/inter-variable.ttf") format("truetype");font-weight:100 900;font-display:swap}
   :root{--navy:#0A2463;--blue:#53A7DB;--amber:#E9A51E}
   html,body{margin:0;background:#eef2f6;font-family:Inter,"Segoe UI",Arial,sans-serif}
   body.dark{background:#0A182E}
@@ -45,9 +46,10 @@
     document.head.appendChild(s);
   }) : Promise.resolve();
   parts.then(function () { return fetch(q.spec || 'examples/m01_hull.kit3d.json'); }).then(function (r) { return r.json(); }).then(function (spec) {
+    var t0 = performance.now();
     window.k3 = KIT3D.mount(document.getElementById('stage'), spec);
     if (q.step) { window.k3.step(+q.step); }
-    requestAnimationFrame(function () { requestAnimationFrame(function () { window.k3ready = true; }); });
+    requestAnimationFrame(function () { requestAnimationFrame(function () { window.k3ready = true; window.k3firstMs = Math.round(performance.now() - t0); }); });
     var w = window.k3.info().warnings;
     if (w && w.length) { document.getElementById('err').textContent = w.join('\n'); }
   })['catch'](function (e) { document.getElementById('err').textContent = String(e); });

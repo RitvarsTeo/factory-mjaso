@@ -101,7 +101,9 @@
     {"id": "zone", "type": "zone", "at": [36, 1.5, 24], "level": 1, "shape": "capsule", "r": 1.2, "half": 1.2, "axis": "x", "floor": 0},
     {"id": "gas", "type": "gas", "at": [12, 0.5, 0], "kind": "rise", "to": 1.9, "area": [-2.2, -1.5, 2.2, 1.5], "n": 120},
     {"id": "plume", "type": "gas", "at": [40, 6.6, 12], "kind": "plume", "to": 4},
-    {"id": "flow", "type": "flow", "at": [6, 1, 12], "path": [[0, 0, 0], [3, 0, 0], [3, 2, 0], [5, 2, 0]], "color": "#ffd23f"}
+    {"id": "flow", "type": "flow", "at": [6, 1, 12], "path": [[0, 0, 0], [3, 0, 0], [3, 2, 0], [5, 2, 0]], "color": "#ffd23f"},
+    {"id": "cable", "type": "power_cable", "at": [60, 0.6, 20], "len": 6},
+    {"id": "hold", "type": "tank_c_hold", "at": [90, 0, 20]}
   ],
   "labels": [
     {"part": "tank_c", "text": "tank_c"}, {"part": "tank_sphere", "text": "tank_sphere"}, {"part": "tank_prism", "text": "tank_prism"},

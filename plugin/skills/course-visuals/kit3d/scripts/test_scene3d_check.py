@@ -95,6 +95,21 @@ def main():
               code == 1 and "'Meter'" in lp and "drum (cylinder) stands on nothing" in lp and "'Pump'" not in lp, out[-900:])
         check("--specs: the example tank scene passes placement", rows.get("m02_tank") is not None
               and not [p for p in rows["m02_tank"].get("problems") or [] if p.startswith("placement")], (rows.get("m02_tank") or {}).get("problems"))
+        # the budget a tablet can carry: over the limit is a problem, over the budget a note, the drop order is said
+        sys.path.insert(0, HERE)
+        try:
+            import scene3d_check as sc
+            bp, bn = sc.budget_findings([{"budget": {"calls": 100, "tris": 1000, "mb": 3}}, {"budget": {"calls": 50, "tris": 130000}}])
+            only, note = sc.budget_findings([{"budget": {"calls": 50, "mb": 20}}])
+            said = sc.report({"module": "M01", "out": "x", "ok": True, "scenes": []})
+        except (ImportError, AttributeError) as err:
+            bp = bn = only = note = []
+            said = str(err)
+        check("a scene past the limit of draw calls is a problem, in words, with what to do",
+              len(bp) == 1 and "draw calls" in bp[0] and "limit 80" in bp[0] and "many" in bp[0], bp)
+        check("a scene past the budget (not the limit) is only a note", not only and len(note) == 2 and all(n.startswith("over the budget") for n in note), (only, note))
+        check("triangles over the budget in a scene whose calls are over the limit: the note is kept apart from the problem", any("triangles" in n for n in bn), bn)
+        check("the report says what a slow device gives up, in order", "pixel ratio 2 -> 1.5" in said and "lite light" in said, said)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%s" % ("ALL PASS" if not FAILS else "%d FAILED" % len(FAILS)))

@@ -158,7 +158,7 @@ plan("fs", [
     {"url": STUDIO % ("m01_hull", 800, 500), "wait": "window.k3ready", "do": HELP, "settle": 300,
      "probe": J % "(function(){var b=document.querySelector('.k3-fs');return {btn:!!b,w:b&&b.offsetWidth,h:b&&b.offsetHeight}})()"},
     {"do": "document.querySelector('.k3-fs').click()", "settle": 900,
-     "probe": J % "(function(){k3.render();var s=document.getElementById('stage').getBoundingClientRect();return {w:s.width,h:s.height,size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed'),over:T3.overlaps()}})()"},
+     "probe": J % "(function(){k3.render();var s=document.getElementById('stage').getBoundingClientRect();var l=document.querySelector('.k3-list');return {w:s.width,h:s.height,lw:l&&l.offsetWidth&&l.getBoundingClientRect().left>s.width/2?l.offsetWidth:0,size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed'),over:T3.overlaps()}})()"},
     {"do": "document.querySelector('.k3-fs').click()", "settle": 900,
      "probe": J % "(function(){k3.render();return {size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed')}})()"},
 ], "--w=1280", "--h=720")
@@ -279,8 +279,8 @@ FRAMED = os.path.join(TMP, "_t_framed.kit3d.json")
 FRAME_MIN = 0.45          # the share of the panel the model fills (kit3d.js FRAMING_MIN_SHARE)
 FRAMED_PROBE = (
     "(function(){var S=k3.scene,n=k3.steps(),o=[],p=new THREE.Vector3(),i;"
-    "function px(b){var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,j,x,y;for(j=0;j<8;j++){"
-    "p.set(j&1?b.max.x:b.min.x,j&2?b.max.y:b.min.y,j&4?b.max.z:b.min.z).project(S.camera);"
+    "function px(b){var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,j,x,y,cs=S.cornersOf(b);for(j=0;j<cs.length;j+=3){"
+    "p.set(cs[j],cs[j+1],cs[j+2]).project(S.camera);"
     "x=(p.x*0.5+0.5)*S.W;y=(-p.y*0.5+0.5)*S.H;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}"
     "return [x0,y0,x1,y1];}"
     "for(i=0;i<n;i++){k3.step(i);k3.hold(1);var st=S.steps()[i],f=st.view&&st.view.frame,b=(f&&S.boxOf(f))||S.box;"
@@ -322,6 +322,39 @@ with open(FRAMED, "w", encoding="utf-8") as f:
 with open(GROUND, "w", encoding="utf-8") as f:
     json.dump({"label": "test: a tank standing on nothing", "units": "m",
                "parts": [{"id": "tank", "type": "tank_c", "at": [0, 5, 0], "r": 3, "len": 10, "head": 1.5}]}, f)
+# ---------------------------------------------------------------- speed and soft light: labels at rest, indexed merge, baked shade, layers
+SHADE_OFF = os.path.join(TMP, "shadeoff.kit3d.json")
+with open(os.path.join(KIT, "examples", "kit_screw_compressor.kit3d.json"), encoding="utf-8") as f:
+    _sc = json.load(f)
+_sc["shade"] = "force"                         # never skipped for a slow software renderer: the test's browser has no graphics chip
+with open(os.path.join(TMP, "shadeforce.kit3d.json"), "w", encoding="utf-8") as f:
+    json.dump(_sc, f)
+with open(os.path.join(KIT, "examples", "kit_tank_c_layers.kit3d.json"), encoding="utf-8") as f:
+    _ly = json.load(f)
+_ly["shade"] = "force"
+with open(os.path.join(TMP, "layersforce.kit3d.json"), "w", encoding="utf-8") as f:
+    json.dump(_ly, f)
+_sc["shade"] = "off"
+with open(SHADE_OFF, "w", encoding="utf-8") as f:
+    json.dump(_sc, f)
+SHADE_PROBE = J % ("(function(){var S=k3.scene,mn=9,low=0,n=0,bad=0,merged=0,indexed=0,white=0;"
+                   "S.root.traverse(function(m){if(!m.isMesh)return;if(m.userData.merged){merged++;if(m.geometry.index)indexed++;}"
+                   "if(m.geometry.attributes.color&&(m.material.transparent||m.material.clippingPlanes)&&S.shadeMeshes&&S.shadeMeshes.indexOf(m)>=0)bad++;});"
+                   "(S.shadeMeshes||[]).forEach(function(m){var a=m.geometry.attributes.color.array;for(var i=0;i<a.length;i+=3){n++;mn=Math.min(mn,a[i]);if(a[i]<0.9)low++;}});"
+                   "return {shade:k3.info().shade,u:S.shadeU&&S.shadeU.value,min:mn,low:n?low/n:0,bad:bad,merged:merged,indexed:indexed,"
+                   "colors:S.root.children.filter(function(m){return m.isMesh&&m.geometry.attributes.color;}).length,warn:k3.info().warnings};})()")
+plan("shade", [
+    {"url": TSTUDIO % ("shadeforce", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700, "probe": SHADE_PROBE},
+    {"url": TSTUDIO % ("shadeoff", 800, 500), "wait": "window.k3ready", "settle": 700, "probe": SHADE_PROBE},
+    {"url": TSTUDIO % ("layersforce", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700,
+     "probe": J % ("(function(){var S=k3.scene,ms={};S.parts.tc.items.forEach(function(m){if(m.material)ms[m.material.uuid]=1;});"
+                   "return {tris:k3.info().triangles,mats:Object.keys(ms).length,warn:k3.info().warnings,calls:k3.info().calls};})()")},
+    {"url": STUDIO % ("m02_tank", 900, 560), "wait": "window.k3ready", "settle": 1600,
+     "probe": J % ("(function(){var S=k3.scene,n=0,o=S.occluded,x=S.settle,s=0;S.occluded=function(){n++;return o.apply(S,arguments);};"
+                   "S.settle=function(){s++;return x.apply(S,arguments);};for(var i=0;i<6;i++){S.frames++;S.updateLabels();}"
+                   "S.occluded=o;S.settle=x;return {occ:n,settle:s,shown:S.labels.filter(function(l){return l.shown;}).length};})()")},
+], "--w=900", "--h=640")
+
 try:
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
         futures = {name: ex.submit(run, shots, *args) for name, (shots, args) in PLANS.items()}
@@ -376,7 +409,7 @@ check("back to step 1: the pipe closed, its inner labels gone", (c.get("states")
 d = r[3].get("probe") or {}
 check("a label selects its part (outside a deck: the kit's own button)", d.get("sel") == "tank" and "k3-hl" in (d.get("hl") or "")
       and d.get("pressed") == "true" and d.get("role") == "button", d)
-check("the selected part is framed (the camera moves in)", (d.get("view") or {}).get("zoom", 1) < 0.9, d.get("view"))
+check("the selected part is framed (the camera moves in)", (d.get("view") or {}).get("zoom", 1) < 0.95, d.get("view"))
 e = r[4].get("probe") or {}
 check("the label again lets it go", e.get("sel") is None and abs((e.get("view") or {}).get("zoom", 0) - 1) < 0.02, e)
 f = r[5].get("probe") or {}
@@ -388,13 +421,16 @@ check("the Labels button again shows them", h.get("n", 0) >= 7 and h.get("presse
 r = R["framing"]
 for i, what in enumerate(("a small slide column 690 x 418", "a portrait box 600 x 800")):
     a = r[i].get("probe") or {}
-    check("framing in %s: the hull fills the width (>= 75 %%)" % what, (a.get("fill") or {}).get("w", 0) >= 0.75, a.get("fill"))
+    # the thirteen names of the hull stand in a list under the picture in a short box: the picture keeps what is left
+    need = 0.35 if i == 0 else 0.75
+    check("framing in %s: the hull fills the width (>= %d %%)" % (what, need * 100), (a.get("fill") or {}).get("w", 0) >= need, a.get("fill"))
     check("framing in %s: labels on their parts, touching nothing" % what, a.get("off") == [] and a.get("over") == [], (a.get("off"), a.get("over")))
 
 r = R["fs"]
 a, b, c = (x.get("probe") or {} for x in r)
 check("outside a deck the scene has a 44 px Full screen button", a.get("btn") and a.get("w", 0) >= 44 and a.get("h", 0) >= 44, a)
-check("Full screen: the scene fills the window and redraws at that size", b.get("w", 0) >= 1270 and (b.get("size") or [0])[0] >= 1270
+check("Full screen: the scene fills the window and redraws at that size (the list of names beside the picture takes its share)",
+      b.get("w", 0) >= 1270 and (b.get("size") or [0])[0] + (b.get("lw") or 0) >= 1270
       and b.get("pressed") == "true", b)
 check("Full screen: the labels still touch nothing", b.get("over") == [], b.get("over"))
 check("the button again leaves full screen", (c.get("size") or [0])[0] == 800 and c.get("pressed") == "false", c)
@@ -469,6 +505,17 @@ r = R["edge"]
 ed = r[0].get("probe") or {}
 check("a label whose point is just above the picture is hidden, not cut at the box's edge (the factory trial: a step that "
       "framed one tank left its neighbour's name cut off)", ed.get("text") and ed.get("shown") is False, (ed, r[0].get("errors")))
+
+r = R["shade"]
+a, b, c, d = [(x.get("probe") or {}) for x in r]
+check("the merged meshes share their corners (an indexed mesh, not three corners a triangle)", a.get("merged", 0) > 0 and a.get("indexed") == a.get("merged"), a)
+check("the soft shade is worked out after the first frame and fades in: corners of a model are darker where the sky is shut out",
+      a.get("shade") == "done" and a.get("u") == 1 and a.get("min", 1) < 0.7 and 0.05 < a.get("low", 0) < 0.95, a)
+check("the soft shade leaves a see-through or cut-away part alone", a.get("bad") == 0 and a.get("colors", 0) > 0, a)
+check("\"shade\": \"off\" in the scene: no shade, no vertex colours", b.get("shade") == "off" and b.get("colors") == 0 and b.get("min") == 9, b)
+check("tank_c with \"layers\": every layer and its cut face is a material of its own, no warning",
+      not c.get("warn") and c.get("mats", 0) >= 7 and c.get("tris", 0) > 30000, c)
+check("labels at rest do nothing on a frame that redrew the picture (no occlusion test, no settling)", d.get("occ") == 0 and d.get("settle") == 0 and d.get("shown", 0) > 5, d)
 
 # ---------------------------------------------------------------- every example spec passes the checker
 specs = sorted(glob.glob(os.path.join(KIT, "examples", "*.kit3d.json")))

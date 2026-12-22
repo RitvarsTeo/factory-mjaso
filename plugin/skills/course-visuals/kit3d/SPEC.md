@@ -18,7 +18,14 @@ smoke3d, perf3d and a picture of every step in `working_claude\review\MNN_3d\` -
 - **Framing that fills the box**: the whole scene (or the spec's `box`) is fitted to the canvas at every size - room
   kept above for the labels and below for the controls. A step's `frame` fits its parts; a tapped part is framed
   from its own box. Full screen re-fits.
-- **Labels on the parts**: an amber dot on the part, a white stem, a white pill with a blue border. They never cover
+- **Names without covering the model**: four or more names of parts are numbered pins on the parts (a white disc, a
+  Navy ring, the number) and a plain list of the names beside the picture (under it in a narrow or short box): number,
+  name, a hairline between rows; a row or a pin selects its part (44 px targets), the step's part is marked in both.
+  The picture is narrowed to make room, so nothing is covered. Pins that touch are pushed apart and joined to their
+  point by a hairline. One to three names stay at the part as dark words on a thin leader, no box. A reading, a
+  dimension (`tag`) and a numbered stop (`n`) keep their own look. `"label_style": "words"` brings the plates back,
+  `"pins"` / `"plain"` force one.
+- **Labels on the parts** (`"words"`): an amber dot on the part, a white stem, a white pill with a blue border. They never cover
   each other, a stem, a dot, a control, the Full screen button or the box edge: every frame each label that touches
   something tries other stem lengths, the other side of its point and a sideways shift (the hand-made
   `settleLabels`, IGF slide review 2026-10-22). A label behind the camera or off the picture hides. A label whose
@@ -35,8 +42,16 @@ smoke3d, perf3d and a picture of every step in `working_claude\review\MNN_3d\` -
 - **Steps walked by the deck's Next / Back** (the GB_HOOKS `step` hook): each step's camera, highlight and states
   tween together (750 ms); a step's `line` lights the slide's own line, and that line is a way to the step.
 - **Built ahead** on the slide before (window.__noPrepare honoured), its shaders compiled off screen; draws only
-  when something moves; pixel ratio at most 2; static meshes merged per part and material; `window.__scene3d` for
-  `perf3d.mjs` / `smoke3d.py`.
+  when something moves; pixel ratio at most 2; static meshes merged per part and material (corners shared, so a merged
+  mesh keeps its index); `window.__scene3d` for `perf3d.mjs` / `smoke3d.py`.
+- **Soft shading, baked** (every scene, every subject): just after the first frame the solid, uncut parts are drawn as
+  depth from twenty directions into one small target and each corner gets the share of the sky it sees, as a vertex
+  colour - nothing is worked out a pixel, so lite light keeps it. Long flat faces are split so they have corners to carry
+  it. A cut-away part (clipping planes), a see-through part, a part that moves and an instanced one are left alone. It
+  fades in over half a second; `"shade": "off"` leaves it out; `info().shade` says `off`, `wait`, `working`, `done`.
+- **Labels cost nothing at rest**: a frame that redraws the picture without moving the camera, the model or a label
+  (a flow, a pulse) does no projection, occlusion or settling; while the camera moves, each label's occlusion is judged
+  every third frame in turn and the pills start from where they stood; at rest every label is judged and settled in full.
 - **The poster fallback**: an element `[data-poster]` in the stage (a 2D drawing or a picture of the model) shows
   until the first frame, and stays if there is no WebGL or the scene fails. Without one, the kit says "The 3D view is
   not available on this device."
@@ -77,11 +92,13 @@ and ships `three.min.js`, `kit3d.js`, `kit3d.css` with the module. Alone (a test
 | `controls_at` | `"right"` - the buttons in a column on the right (many controls: the picture keeps its height) |
 | `labels_button` | the "Labels" on / off button every labelled scene gets (the instructor asks the class to name the parts; a tapped part still shows its name); `false` leaves it out, a string renames it |
 | `frame` | `{"top": 56}` - px kept free above the model for the labels |
+| `label_style` | `"words"` (the old plates), `"pins"` (numbered pins and a list), `"plain"` (dark words on a thin leader); default: pins for 4 or more names, plain for fewer |
 | `pill_max` | the widest a label's pill grows before its words wrap (190 px) |
 | `fov`, `exposure`, `sun` | camera field of view (32), tone-mapping exposure (1.05), sun direction `[0.45, 0.75, 0.5]` |
 | `ground`, `ground_shadow` | `"grid"`: the studio floor - a faint metre grid under the model so its size reads (the C2 look, `examples/m01_fuel_path.kit3d.json`). Otherwise the model stands on a soft shadow (an unseen ground that shows only the shadow - worked out once, nothing while it turns); `false` leaves it out; `ground_shadow` its darkness (0.24) |
 | `min_el`, `max_el`, `min_zoom`, `max_zoom`, `pick_fill` | limits of the presenter's turning (2 / 82 degrees, 0.06 / 1.5) and how much of the box a tapped part fills (0.62) |
 | `shadows`, `merge`, `fullscreen` | `false` turns that off |
+| `shade` | `"off"` leaves the baked soft shading out (it is on by default). A device that draws slowly (software graphics) works it with fewer, smaller depth pictures or skips it (`info().shade` `skipped`); `"force"` never skips it (tests) |
 | `light` | 2.75.2: `"auto"` (default) - full light (studio reflections, soft shadows, the ground shadow) until the model judders while it turns (20 frames over 30 ms on average); then, before the last sharpness step, the scene drops its shadows and studio light at once and the device is remembered (localStorage `kit3d.lite`), so every later scene there builds lite. `"lite"` - always lite: Lambert materials lit per corner, no studio light, no shadows (slowed software GPU, 1920x1080: m03 21 -> 65 fps, m07 14 -> 35, m01 8 -> 25). `"full"` - never lite. `window.__scene3d.light` and `info().light` say which is on; `KIT3D.light` tells a host (the classroom's service worker) that the kit chooses for itself. The Yoga Tab 11 classroom tablet draws full light at 56-60 fps, so there it stays full |
 
 ## Parts - all take `id`, `type`, `at`, `rot`, `name`, `pick`
