@@ -74,6 +74,24 @@ def collide_verdict(deck, slide_index):
         return page.evaluate("async n => (await window.AuditCollide.all([n])).verdict", slide_index)
 
 
+def disc_pairs(deck):
+    """audit_collide.js on two discs whose boxes' corners cross and two that really overlap, laid on the deck's first slide"""
+    with browser_slot_page(deck) as page:
+        page.click("#startBtn")
+        page.wait_for_timeout(400)
+        for js in ("audit_drive.js", "audit_collide.js"):
+            page.add_script_tag(path=str(HERE / js))
+        out = []
+        for gap in (24, 12):
+            page.evaluate("g => { document.querySelectorAll('.t-disc').forEach(e => e.remove()); const s = document.querySelector('.slide.active');"
+                          " [0, g].forEach(v => { const e = document.createElement('div'); e.className = 't-disc'; e.style.cssText ="
+                          " `position:absolute;z-index:99;left:${600 + v}px;top:${600 + v}px;width:32px;height:32px;border-radius:50%;background:#fff`;"
+                          " s.appendChild(e); }); }", gap)
+            r = page.evaluate("async () => window.AuditCollide.all([1])")
+            out.append(sum(1 for s in r.get("slides") or [] for c in s.get("box") or [] if "t-disc" in c["a"] and "t-disc" in c["b"]))
+        return out
+
+
 def layouts_state(deck):
     """the three slides of fixtures/deck_layouts_real.html walked with Next: where the s06 numbers sit, the s03 vote button
     that was not picked at its last step, and the s07 step words against the current step's ground"""
@@ -184,6 +202,8 @@ def main():
     check("the four numbers of a name-parts photograph sit on four different points, none at 0,0 (s06)",
           len(xy) == 4 and len(set(map(tuple, xy))) == 4 and all(x > 0 and y > 0 for x, y in xy), xy)
     check("a number already named is still readable: not navy on navy (s06: 1 : 1)", state["lit_unseen"] == 0, state)
+    check("audit_collide.js: two discs side by side are clear though their boxes' corners cross, two that overlap are found",
+          disc_pairs(LDECK) == [0, 1])
     check("audit_collide.js opens the name-parts slide without the deck's hooks and the numbers still sit apart (s06: 10 collisions)",
           collide_verdict(LDECK, 1) == "VERDICT: PASS", collide_verdict(LDECK, 1))
     check("the vote's button that was not picked keeps its text at full strength at the reveal; the right one is filled, not faded (s03)",

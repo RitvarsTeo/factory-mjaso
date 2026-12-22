@@ -1731,7 +1731,7 @@
   P.settlePins = function () {
     var S = this, W = S.W, H = S.H, R = 16, D = 2 * R + 4, ps = S.labels.filter(function (l) { return l.pin && l.shown; }), i, j, k, a, b, dx, dy, dd, m, moved;
     ps.forEach(function (l) { l.px = l.sx; l.py = l.sy; });
-    for (k = 0; k < 16; k++) {
+    for (k = 0; k < 40; k++) {
       moved = false;
       for (i = 0; i < ps.length; i++) {
         for (j = i + 1; j < ps.length; j++) {
@@ -1745,11 +1745,22 @@
           moved = true;
         }
       }
+      /* and none covers the point another pin names, nor the dot that marks it */
+      ps.forEach(function (l, li) {
+        ps.forEach(function (o, oi) {
+          if (o === l) { return; }
+          var ex = l.px - o.sx, ey = l.py - o.sy, ed = Math.sqrt(ex * ex + ey * ey);
+          if (ed >= R + 6) { return; }
+          if (ed < 0.5) { ex = Math.cos(li * 2.4 + oi); ey = Math.sin(li * 2.4 + oi); ed = 1; }
+          l.px += ex / ed * (R + 7 - ed); l.py += ey / ed * (R + 7 - ed);
+          moved = true;
+        });
+      });
       ps.forEach(function (l) { l.px = clamp(l.px, R + 2, Math.max(R + 2, W - R - 2)); l.py = clamp(l.py, R + 2, Math.max(R + 2, H - R - 2)); });
       if (!moved) { break; }
     }
     ps.forEach(function (l) {
-      var ox = l.px - l.sx, oy = l.py - l.sy, dist = Math.sqrt(ox * ox + oy * oy), away = dist > 12;
+      var ox = l.px - l.sx, oy = l.py - l.sy, dist = Math.sqrt(ox * ox + oy * oy), away = dist > R + 5;       /* nearer, the disc itself still stands on its point */
       l.pill.style.transform = dist > 0.5 ? 'translate(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px)' : '';
       setCls(l.el, 'k3-moved', away);
       if (away) { l.stem.style.width = Math.max(0, dist - R).toFixed(1) + 'px'; l.stem.style.transform = 'rotate(' + Math.atan2(oy, ox).toFixed(4) + 'rad)'; }
