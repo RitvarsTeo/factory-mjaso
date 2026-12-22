@@ -443,15 +443,17 @@ def stamp_tasks(course, module):
     return wdir
 
 
-def walk_tasks(course, module):
+def walk_tasks(course, module, every=False):
     """-> (exit code, output). The module's task pages walked now: stamped, then answered and photographed by
     review_sheets.mjs (0 walked and every answer graded as expected, 1 an answer graded wrongly, 2 could not run). A page
-    unchanged since it was walked clean keeps its pictures"""
+    unchanged since it was walked clean keeps its pictures, but with every=True (--all) each is walked again"""
     import subprocess
     folder = module_dir(course, module)
     if not folder:
         return 2, "walk_review: no module folder for %s" % mid(canon(course, module))
     wdir = stamp_tasks(course, module)
+    if every and os.path.isfile(os.path.join(wdir, "tasks.json")):
+        os.remove(os.path.join(wdir, "tasks.json"))
     r = subprocess.run(["node", os.path.join(HERE, "review_sheets.mjs"), folder, wdir, "--tasks-only", "--walk-dir=" + wdir],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
@@ -1819,7 +1821,7 @@ def main(argv=None):
     elif o.cmd == "prepare":
         rc, lines = prepare(o.course, o.module, slides, not o.all)
     elif o.cmd == "walk-tasks":
-        rc, said = walk_tasks(o.course, o.module)
+        rc, said = walk_tasks(o.course, o.module, o.all)
         lines = [said] if said else []
     elif o.cmd == "faults":
         found = faults(o.course, o.module, set(slides) if slides else None)

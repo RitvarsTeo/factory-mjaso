@@ -424,10 +424,13 @@ def check(folder):
         for f in fn:
             p = os.path.join(dp, f)
             count += 1
-            size = os.path.getsize(p)
+            try:
+                size, body = os.path.getsize(p), open(p, "rb").read()
+            except FileNotFoundError:                 # another module is being built: its page was there a moment ago
+                notes.append("%s went away while the package was read - a build is running: check again when it is done" % rel(p))
+                continue
             if size > LIM["file_bytes"]:
                 probs.append("%s is %.1f MB - the classroom takes at most %d MB per file" % (rel(p), size / 1048576.0, LIM["file_bytes"] // 1048576))
-            body = open(p, "rb").read()
             if f.lower().endswith(".png") and PLACEHOLDER_MARK in body[:256]:       # 2.73.0 - never shipped
                 probs.append("%s is a Phase A placeholder, not a picture - fill its slot (working_claude\\visuals\\MNN_VISUAL_NEEDS.md) "
                              "and build the module again" % rel(p))

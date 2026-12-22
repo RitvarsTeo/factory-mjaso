@@ -1073,7 +1073,7 @@ def course_path_part(tmp):
 def walk_tasks_cli_part():
     print("\n-- walk-tasks: the task walk from the command line")
     seen, real = [], wr.walk_tasks
-    wr.walk_tasks = lambda course, module: (seen.append((course, module)) or (1, "an answer graded wrongly"))
+    wr.walk_tasks = lambda course, module, every: (seen.append((course, module, every)) or (1, "an answer graded wrongly"))
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
@@ -1081,7 +1081,7 @@ def walk_tasks_cli_part():
     finally:
         wr.walk_tasks = real
     check("walk_review.py walk-tasks <course> --module N walks the task pages and returns the walk's exit code",
-          seen == [("C:\\course", "3")] and rc == 1 and "an answer graded wrongly" in buf.getvalue(), (seen, rc, buf.getvalue()))
+          seen == [("C:\\course", "3", False)] and rc == 1 and "an answer graded wrongly" in buf.getvalue(), (seen, rc, buf.getvalue()))
 
 
 def visual_part(tmp):

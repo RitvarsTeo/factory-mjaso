@@ -1504,7 +1504,7 @@ body[data-frame=job]{display:grid;grid-template-columns:328px minmax(0,1fr);grid
 #simBrief .bench-photo{margin:0 0 20px;max-width:none;flex:1 1 220px;min-height:180px}
 [data-frame=job] .bench-photo{position:relative;overflow:hidden;border-radius:var(--r-m)}
 [data-frame=job] .bench-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0;border-radius:0}
-[data-frame=job] .bench-photo figcaption{position:absolute;right:0;bottom:0;margin:0;padding:3px 10px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;background:var(--white);color:var(--dim-l);border-radius:var(--r-s) 0 0 0}
+[data-frame=job] .bench-photo figcaption{position:absolute;right:0;bottom:0;margin:0;padding:3px 10px;max-width:100%;overflow-wrap:anywhere;font-size:12px;line-height:1.3;background:var(--white);color:var(--dim-l);border-radius:var(--r-s) 0 0 0}
 [data-frame=job] .sim-facts{border:0;font-size:20px}
 [data-frame=job] .sim-facts>div{grid-template-columns:150px 1fr;padding:10px 0;border-color:var(--line-l)}
 [data-frame=job] .sim-facts dt{color:var(--steel);font-size:18px}
@@ -1512,7 +1512,8 @@ body[data-frame=job]{display:grid;grid-template-columns:328px minmax(0,1fr);grid
 [data-frame=job] .sim-facts ul li+li{margin-top:4px}
 [data-frame=job] :is(#simBrief,#simDone) h2{margin:16px 0 4px;padding:0;border:0;font-size:18px;color:var(--steel)}
 #simBrief .sim-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;font-size:19px}
-#simBrief .sim-roles :is(tbody,tr){display:contents}
+#simBrief .sim-roles tbody{display:contents}
+#simBrief .sim-roles tr{display:block}      /* a role's name stays over what that role does */
 #simBrief .sim-roles th{display:none}
 [data-frame=job] #simBrief .sim-roles td{display:block;border:0;border-radius:var(--r-s);padding:12px 16px;background:var(--blue-wash-l);font-weight:600}
 [data-frame=job] #simBrief .sim-roles th:not(:empty){display:block;width:auto;padding:12px 0 0;border:0}

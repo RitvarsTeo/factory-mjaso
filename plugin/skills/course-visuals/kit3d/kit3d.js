@@ -6329,8 +6329,8 @@
     for (i = 1; i < 4; i++) { k.ring('y', 0.19, 0.012, fl, 0, i * H / 4, 0, { seg: 24 }); }
     k.cyl('y', 0.28, 0.05, fl, 0, H + 0.1, 0, { seg: 24 });
     k.cyl('y', 0.36, 0.3, body, 0, H + 0.28, 0, { seg: 24, open: true, r2: 0.22 });                   /* the outlet hood */
-    var fl1 = k.cone([0, H + 0.4, 0], [0, 1, 0], 0.16, 1.1, k.mat({ color: '#ffb02e', rough: 0.9, metal: 0 }, { opacity: 0.8, emissive: '#ff7a10', emissiveIntensity: 1.1 }), { keep: true });
-    k.anchor('label', [0, H + 1.3, 0]);
+    var fl1 = k.cone([0, H + 1.45, 0], [0, 1, 0], 0.16, 1.1, k.mat({ color: '#ffb02e', rough: 0.9, metal: 0 }, { opacity: 0.8, emissive: '#ff7a10', emissiveIntensity: 1.1 }), { keep: true });
+    k.anchor('label', [0, H + 1.65, 0]);
     sub('ring');
     k.ring('y', 0.27, 0.07, k.mat('steel_mid'), 0, yi, 0, { seg: 24 });                              /* the injection ring around the riser */
     for (i = 0; i < 8; i++) { var a = i / 8 * 6.283; k.cone([Math.cos(a) * 0.18, yi, Math.sin(a) * 0.18], [-Math.cos(a), 0.2, -Math.sin(a)], 0.03, 0.1, blue, { keep: true }); }
@@ -6353,7 +6353,10 @@
     k.run([[2.2, 1.78, 0], [3.1, 1.78, 0]], 0.03, pm); k.run([[2.2, 1.78, 0], [2.0, 1.78, 0], [2.0, 0.9, 0]], 0.04, pm);
     k.anchor('label', [2.6, 1.95, 0]);
     k.cur = self;
-    k.state(self.id + '.snuff', 0, function (v) { fl1.scale.set(1, Math.max(0.01, 1 - v), 1); fl1.visible = v < 0.95; });
+    k.state(self.id + '.snuff', 0, function (v) {
+      var s = Math.max(0.01, 1 - v);
+      fl1.scale.set(1, s, 1); fl1.position.y = H + 0.35 + 0.55 * s; fl1.visible = v < 0.95;      /* it dies down on the outlet, never in the air */
+    });
   });
 
   /* a fixed dry chemical powder (DCP) installation: the powder vessel on its skirt cut open (powder, dip tube, the

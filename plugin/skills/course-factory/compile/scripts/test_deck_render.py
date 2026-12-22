@@ -87,8 +87,18 @@ def drill_part():
           and any("prompt | answer" in n for n in dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1.5, lines=lines("A", "B"), drill="quick-fire"))[2]))
 
 
+def degree_part():
+    """an angle stands whole as the big number, and the bar after it is not drawn"""
+    out, _, _ = dr.render(slide(layout="number", fig=IMG, is_photo=True, aspect=1.5, lines=lines("90° | water spray can bend the flame")))
+    big, lead = re.search(r'<p class="big".*?</p>', out).group(0), re.search(r'<p class="lead".*?</p>', out).group(0)
+    check("90° stands whole, its words follow with no bar and no dash", re.sub("<[^>]+>", "", big) == "90°"
+          and lead.endswith('<span class="said">90° | </span>water spray can bend the flame</p>'), (big, lead))
+    check("a temperature keeps its scale", dr.first_number([(1, "35 °C at most")]) == ("35", "°C"), dr.first_number([(1, "35 °C at most")]))
+
+
 def main():
     drill_part()
+    degree_part()
     lines_part()
     few = lines("Filled to the top less a margin", "Room to expand")
     lots = lines(*(["A line of about nine words that says one thing"] * 8))

@@ -155,8 +155,21 @@ def unseen_part():
           and not [m for m in ("spot_the_error", "fill_matrix") if "c.picture(" in src[m] or "c.ground(" in src[m]], [m for m in pp.PHOTO_ONLY if "c.ground()" not in src[m] or "c.picture(" in src[m]])
 
 
+def hotspot_part():
+    """two places to find: the page never names them"""
+    import play_pages as pp
+    class C:
+        m, key, say = "hotspot", staticmethod(lambda n, ok: n), staticmethod(lambda n: "")
+        boxes = staticmethod(lambda names: ("p.jpg", {n: [0, 0, 9, 9] for n in names}))
+        def __init__(self, answer):
+            self.q = {"answer": answer}
+    two, one = (pp._showme(C(x))[1] for x in ("The valve *\nThe pump *\nThe roof", "The valve *\nThe roof"))
+    check("two right places are asked for by number, never by name; one stays 'tap it'", two["any"] and not two["one"] and one["one"] and not one["any"], (two, one))
+
+
 def main():
     unseen_part()
+    hotspot_part()
     tmp = tempfile.mkdtemp(prefix="pre_")
     try:
         print("-- the pre-check: seconds, from the files alone")
