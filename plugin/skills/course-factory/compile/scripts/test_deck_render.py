@@ -43,7 +43,38 @@ def tag(out):
     return re.match(r"<section ([^>]*)>", out).group(1)
 
 
+LINES_JS = r"""
+const fs = require('fs'), a = process.argv.slice(-2), out = [];
+for (const [f, re, end] of [[a[0], /    function lines\(n\) \{[\s\S]*?\n    \}\n/, 'lines'], [a[1], /    fig\.onstep = function \(n\) \{[\s\S]*?\n    \};\n/, 'fig.onstep']]) {
+  const src = fs.readFileSync(f, 'utf8').replace(/\r/g, '').match(re)[0], steps = [{ line: 1 }, { line: 2 }, { line: 3 }];
+  const els = [1, 2, 3, 4].map((i) => { const c = new Set(); return { i, c, getAttribute: () => String(i), classList: { add: (x) => c.add(x), remove: (...x) => x.forEach((y) => c.delete(y)) } }; });
+  const slide = { querySelectorAll: () => els, querySelector: (s) => els.find((e) => s.includes('.cur') ? e.c.has('cur') : s.includes('"' + e.i + '"')) || null };
+  const fn = new Function('slide', 'S', 'fig', src + ';return ' + end)(slide, { steps: () => steps }, { spec: { steps } });
+  for (let k = 0; k < 6; k++) {
+    els.forEach((e, j) => { e.c.clear(); if (j === k) { e.c.add('cur'); } if (j < k) { e.c.add('lit'); } });      // what the deck's own stops say
+    fn(Math.min(k, 2)); out.push(els.map((e) => e.c.has('cur') ? 'C' : e.c.has('lit') ? 'L' : '-').join(''));
+  }
+}
+console.log(out.join(' '));
+"""
+
+
+def lines_part():
+    """three steps, four lines: the line no step names has its turn and stays lit after it"""
+    import subprocess
+    skills = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    try:
+        r = subprocess.run(["node", "-e", LINES_JS, "--", os.path.join(skills, "course-visuals", "kit3d", "kit3d.js"),
+                            os.path.join(skills, "course-visuals", "n2d", "n2d.js")], capture_output=True, text=True)
+    except OSError:
+        print("  (no node: the lines beside a stepped figure were not checked)")
+        return
+    check("a line no step of the 3D scene or the 2D figure names keeps its turn and stays lit to the last stop",
+          r.stdout.split() == ["C---", "LC--", "LLC-", "LLLC", "LLCL", "LLCL"] * 2, r.stdout + r.stderr)
+
+
 def main():
+    lines_part()
     few = lines("Filled to the top less a margin", "Room to expand")
     lots = lines(*(["A line of about nine words that says one thing"] * 8))
 
@@ -479,6 +510,17 @@ def main():
     field = re.search(r'data-script-field="reveal"[^>]*>(.*?)</p>', ans).group(1)
     check("case: the reveal is short lines, one a sentence, a \"label: text\" line with its label apart",
           ans.count('class="rv"') == 4 and '<b class="rl">Alarm</b><span class="sep">: </span>' in ans, ans[:900])
+    bars = ["Card 2, gas jet fire | dry chemical powder", "Officer | cargo control room | gives the orders"]
+    out, _, _ = dr.render(slide(layout="case", fig=IMG, is_photo=True, aspect=1.33, lines=few, ask="Which agent?", reveal="\n".join(bars), reveal_lines=bars))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "scripts"))
+    import check_slide_text
+    got = re.sub(r"<[^>]+>", "", out[out.index('class="answer'):])
+    check("case: an answer's \"label | value\" row has its label apart and no bar to see, its words unchanged",
+          '<b class="rl">Card 2, gas jet fire</b><span class="sep"> | </span><span class="rt">dry chemical powder</span>' in out
+          and all(x in got for x in bars) and check_slide_text.bare_bars(out) == [], out[-1200:])
+    check("... a bar that is on the page is found, on a slide and in a played task's packed words",
+          check_slide_text.bare_bars("<p>Card 2 | dry powder</p>") == ["Card 2 | dry powder"] and len(check_slide_text.bare_bars(
+              '<i data-play="%s"></i>' % __import__("base64").b64encode(b'{"w":"Alarm | at once"}').decode("ascii"))) == 1)
     check("... and its words (what check_script_match reads) are the approved answer exactly",
           " ".join(re.sub(r"<[^>]+>", "", field).split()) == " ".join(rev.split()), field)
     out, _, _ = dr.render(slide(layout="case", fig=IMG, is_photo=True, aspect=1.33, lines=few, ask="Which?", options=["A", "B"],

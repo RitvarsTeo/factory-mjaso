@@ -1521,16 +1521,29 @@ def ship_only_shown(mdir):
 
 def lost_pictures(mdir):
     """a problem for each picture a played task page names and would not show: its panel stays empty on the tablet"""
+    return ["%s: its picture %s - the task would show an empty panel" % (rel, x)
+            for rel, text, dp in trainee_pages(mdir, ("tasks", "assessment")) for x in packed.missing(text, dp)]
+
+
+def bare_bars(mdir):
+    """a problem for each page the class sees with the script's "|" still in its text"""
     out = []
-    for sub in ("tasks", "assessment"):
+    for rel, text, _ in trainee_pages(mdir, ("presentation", "tasks", "assessment")):
+        bars = cs.slide_text.bare_bars(text)
+        if bars:
+            out.append('%s: %d line(s) show a bare "|", such as "%s"' % (rel, len(bars), bars[0][:80]))
+    return out
+
+
+def trainee_pages(mdir, subs):
+    """(name, text, folder) of every built page the class sees in these folders"""
+    for sub in subs:
         for dp, dirs, fs in os.walk(os.path.join(mdir, sub)):
             dirs[:] = [x for x in dirs if not x.startswith("_")]
             for f in sorted(fs):
-                if f.lower().endswith(".html") and not f.startswith("_"):
-                    text = io.open(os.path.join(dp, f), encoding="utf-8", errors="replace").read()
-                    out += ["%s: its picture %s - the task would show an empty panel" % (
-                        os.path.relpath(os.path.join(dp, f), mdir).replace("\\", "/"), x) for x in packed.missing(text, dp)]
-    return out
+                if f.lower().endswith(".html") and not f.startswith("_") and "answer_key" not in f.lower():
+                    p = os.path.join(dp, f)
+                    yield os.path.relpath(p, mdir).replace("\\", "/"), io.open(p, encoding="utf-8", errors="replace").read(), dp
 
 
 def other_modules(mdir):
@@ -4824,7 +4837,7 @@ def main(argv=None):
                   % (UNUSED, "\n".join("  - %s" % x for x in left)))
         if changed:
             print("\"used_in\" rewritten from where the pages show them (assets\\img\\_photo_meta.json): %s" % ", ".join(changed))
-        probs += lost_pictures(mdir)
+        probs += lost_pictures(mdir) + bare_bars(mdir)
     # L54 - every drawing whole and clean: checked by itself on every page just written, never left to memory
     if written and not o.no_drawing_check:
         import drawing_check

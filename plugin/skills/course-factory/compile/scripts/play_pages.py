@@ -39,7 +39,17 @@ def on(build):
     return str((build or {}).get("task_frame") or "").lower() == "play"
 
 
+def dashed(x):
+    """the task's words as the page shows them: the bar of a "label | value" line as a dash"""
+    if isinstance(x, str):
+        return x.replace(" | ", " \u2013 ")
+    if isinstance(x, dict):
+        return {k: dashed(v) for k, v in x.items()}
+    return [dashed(v) for v in x] if isinstance(x, (list, tuple)) else x
+
+
 def pack(obj):
+    obj = dashed(obj)
     return base64.b64encode(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).decode("ascii")
 
 

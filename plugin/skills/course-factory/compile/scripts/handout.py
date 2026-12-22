@@ -108,7 +108,10 @@ JS = r"""
 
 
 def term_line(line):
-    """a line as the slide shows it: the term before " - " in bold when it is short"""
+    """a line as the slide shows it: the term before " - " in bold when it is short, a "label | value" line with a dash for its bar"""
+    if " | " in line:
+        parts = [e(x.strip()) for x in line.split(" | ")]
+        return "<b>%s</b> \u2013 %s" % (parts[0], " \u2013 ".join(parts[1:]))
     m = re.match(r"^(.{1,60}?)\s+-\s+(.+)$", line)
     if m and len(m.group(1).split()) <= 7:
         return "<b>%s</b> - %s" % (e(m.group(1)), e(m.group(2)))

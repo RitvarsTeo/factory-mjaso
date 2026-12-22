@@ -2659,12 +2659,15 @@
   function deck(S, slide) {
     var id = slide.id, before = prevSlide(slide), timer = 0;
     function lines(n) {
-      var st = S.steps(), i;
-      [].forEach.call(slide.querySelectorAll('[data-i]'), function (x) { x.classList.remove('cur', 'lit'); });
+      var st = S.steps(), i, mine = {};
+      /* only the lines a step names are the scene's to light: another line keeps the state the slide's own stops gave it */
+      st.forEach(function (s) { [].concat(s.line == null ? [] : s.line).forEach(function (k) { mine[k] = 1; }); });
+      [].forEach.call(slide.querySelectorAll('[data-i]'), function (x) { if (mine[x.getAttribute('data-i')]) { x.classList.remove('cur', 'lit'); } });
+      var other = slide.querySelector('[data-i].cur');      /* such a line has its turn now: the scene's own are read already */
       for (i = 0; i <= n && i < st.length; i++) {      /* step 0 is the scene as the slide opens: its line too */
         [].concat(st[i].line == null ? [] : st[i].line).forEach(function (k0) {
           var line = slide.querySelector('[data-i="' + k0 + '"]');
-          if (line) { line.classList.add(i === n ? 'cur' : 'lit'); }
+          if (line) { line.classList.add(i === n && !other ? 'cur' : 'lit'); }
         });
       }
     }

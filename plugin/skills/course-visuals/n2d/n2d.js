@@ -3140,10 +3140,13 @@
   }
   function deck(fig, slide) {
     fig.onstep = function (n) {
-      [].forEach.call(slide.querySelectorAll('[data-i]'), function (x) { x.classList.remove('cur', 'lit'); });
+      var mine = {};       /* only the lines a step names: another line keeps the state the slide's own stops gave it */
+      fig.spec.steps.forEach(function (s) { [].concat(s.line == null ? [] : s.line).forEach(function (k) { mine[k] = 1; }); });
+      [].forEach.call(slide.querySelectorAll('[data-i]'), function (x) { if (mine[x.getAttribute('data-i')]) x.classList.remove('cur', 'lit'); });
+      var other = slide.querySelector('[data-i].cur');      /* such a line has its turn now: the figure's own are read already */
       for (var i = 0; i <= n; i++) {
         [].concat(fig.spec.steps[i].line == null ? [] : fig.spec.steps[i].line).forEach(function (k) {
-          var line = slide.querySelector('[data-i="' + k + '"]'); if (line) line.classList.add(i === n ? 'cur' : 'lit');
+          var line = slide.querySelector('[data-i="' + k + '"]'); if (line) line.classList.add(i === n && !other ? 'cur' : 'lit');
         });
       }
     };

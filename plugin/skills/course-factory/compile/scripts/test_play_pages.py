@@ -87,6 +87,8 @@ try:
     data = {i: json.loads(base64.b64decode(x).decode("utf-8")) for i, x in
             re.findall(r'<section class="scr"[^>]*data-script="([^"]+)".*?data-play="([^"]+)"', page, re.S)}
     check("every question is played", set(data) == set(qs), set(qs) - set(data))
+    check("a \"label | value\" line is shown with a dash, never with its bar", pp.pack({"a": ["Alarm | at once"]}) == pp.pack({"a": ["Alarm \u2013 at once"]})
+          and not [i for i, d in data.items() if " | " in json.dumps(d, ensure_ascii=False)])
     check("each has a job and a reason", all(d["job"] and d["why"] for d in data.values()), [i for i, d in data.items() if not d["job"] or not d["why"]])
     check("a question's own situation is not in its job", data["p02"]["situation"].startswith("You carry"))
     check("every question has its line in the answer key", all("<small>%s</small>" % i in key for i in qs), [i for i in qs if "<small>%s</small>" % i not in key])

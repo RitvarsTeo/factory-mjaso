@@ -463,6 +463,12 @@ def short_lines(x):
     out = []
     for part in SENTENCE.split(x.strip()):
         m = TERM.match(part)
+        if " | " in part:                                # a "label | value" row, as mark() draws it on the slide's own lines
+            label, value = part.split(" | ", 1)
+            out.append('<span class="rv"><b class="rl">%s</b><span class="sep"> | </span><span class="rt">%s</span></span>' % (
+                e(label), '<span class="lt-sep"> | </span>'.join(
+                    ('<span class="lt-v">%s</span>' if k else "%s") % e(v) for k, v in enumerate(value.split(" | ")))))
+            continue
         if m and 1 <= len(m.group(1).split()) <= 4 and not m.group(1)[:1].islower():
             out.append('<span class="rv"><b class="rl">%s</b><span class="sep">%s</span><span class="rt">%s</span></span>'
                        % (e(m.group(1)), e(m.group(2)), e(part[m.end():])))
