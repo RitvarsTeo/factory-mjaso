@@ -265,20 +265,31 @@ is flagged (`a_no_real_equipment`).
 A critical item (`"critical": true`) may carry `"short"`, its 2-5 word name on the task slide ("Own lock fitted"); without
 it the slide shows the item's first words - the slide holds about 70 words, the task page the full criteria.
 
+The sheet's photographs are the build sheet's: `"photo"` under the activity's screen (the equipment or the place, on the
+briefing) and `"step_photos": {"3": "assets/img/<file>"}` for a step a picture explains better than words. The same `"photo"`
+serves a simulator task. Write each step as one thing to do, in one sentence: the tablet opens one step at a time. All steps
+stay in sight, so where trainees must decide first ("Say which valve you will operate first"), no later step names the answer.
+A limit belongs to a measured reading only; a count of things found has none (it would give the answer away). A step that says
+"on the picture" names where that picture is: the printed card, or the step's own photograph.
+
 ### Questions
 
-`"mechanic"` is how the trainee answers; `knowledge/media-and-tasks.json` → `mechanics` gives each one's `"answer"`
-format. By family:
+`"mechanic"` is how the trainee answers; `knowledge/media-and-tasks.json` → `mechanics` gives each one's family, its
+engine (what the hands do) and its `"answer"` format. A module is played in the play frame: how each kind is written is
+in `course-task-ux/references/play.md` - read it, do not copy it here.
 
-| Family | Mechanics |
-|---|---|
-| choose | single_choice, multi_select, cloze, true_false |
-| decide | choose_and_justify, scenario, compare, predict |
-| arrange | order, match, categorise, timeline |
-| locate | hotspot, label_diagram, spot_the_hazard, where_it_sits, inspect_round, take_apart, deck_round, dress_for_job, lay_out |
-| operate | read_instrument, set_value, panel_operate, calculate, line_up, test_atmosphere |
-| investigate | find_the_fault, spot_the_error, critique, explore, investigate |
-| build | build_the_plan, fill_matrix |
+- **The activity picks the kind.** The Sub-ILO's signed activity (`instructor-led.json` "placement") says which
+  mechanics build it, and the skeleton has already chosen one in `to_write`. Keep it. Where you change one, take another
+  of the same engine's neighbours, never a plain choice because it is quicker to write.
+- **Write the job, not a quiz.** `"situation"`: where the trainee stands, two sentences at most. `"question"`: the job,
+  one sentence that starts with a verb. `"feedback"`: the consequence and the reason, never "Wrong" and never a repeat
+  of the answer. A wrong way is a real mistake somebody has made.
+- **The limits** (`python course-task-ux/scripts/task_variety.py <script>`): never the same engine twice in a row in a
+  set; no engine over a third of a module's questions; the plain engine `ask` (one or several answers, cloze, compare,
+  critique) at most a quarter.
+- **Nothing is dragged**, in any kind. A final keeps the quiet page, and none of the new kinds.
+- **Course-made kinds** (tank_test, radar_traffic, clear_inbox, dock_plan, open_phase) come only in the course
+  `knowledge/course-kinds.json` names, one a module at most; write the one the skeleton offered.
 
 - `single_choice`, `multi_select` (`"correct": "A, C"`) and `read_instrument` use `options` + `correct`; the rest use
   `"answer"`. Mechanics on a picture name it in `visual_kind` and `visual` - on a real photograph wherever the thing is

@@ -2727,6 +2727,7 @@
         return { x: ix, y: iy, w: iw, h: ih };
       }
       function toTake(k, x, y, w, h) {
+        if (tap) { return { x: x, y: y, w: w, h: h }; }               /* a trainee's own map: a missing photo is not the trainee's business */
         E('rect', { x: x, y: y, width: w, height: h, fill: C.soft }, gPanel);
         E('rect', { x: x + 8, y: y + 8, width: w - 16, height: h - 16, fill: 'none', stroke: C.line, 'stroke-width': 2, 'stroke-dasharray': '10 8' }, gPanel);
         var iw = w - base * 2, f1 = fit('Photo to take', sz(0.95), sz(0.8), iw, 1, 800), f2 = fit(k.take, sz(0.8), sz(0.7), iw, 4, 600);

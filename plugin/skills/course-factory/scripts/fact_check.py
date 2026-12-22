@@ -248,6 +248,10 @@ def claims_of(script):
                 add(sid, "answer", n, x)
             for n, x in enumerate(cs.lines_of(cs.as_text(s.get("feedback"))), 1):
                 add(sid, "feedback", n, x)
+            for f in ("situation", "says"):      # a played question: where it happens, and what is true of each step or part
+                v = s.get(f)
+                for n, x in enumerate([str(y) for y in v.values()] if isinstance(v, dict) else cs.lines_of(cs.as_text(v)), 1):
+                    add(sid, f, n, x)
     return out
 
 
@@ -699,7 +703,7 @@ def fixes(course, module):
     by_field, asks = {}, []
     for row in st["claims"].values():
         if row.get("verdict") in ("partly", "not_found") and row.get("fix"):
-            if row["field"] in ("answer", "feedback", "figure", "record"):
+            if row["field"] in ("answer", "feedback", "situation", "says", "figure", "record"):
                 asks.append(row)
             else:
                 by_field.setdefault((row["screen"], row["field"]), []).append(row)

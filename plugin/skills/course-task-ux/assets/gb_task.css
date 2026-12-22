@@ -663,6 +663,9 @@ body.handed .wrap{opacity:.55}
 .try-drop .tray{margin:0;min-width:200px;min-height:80px}
 .try-drop .slot{min-width:200px;min-height:80px;justify-content:center}
 .try-arrow{font-size:30px;color:var(--steel)}
+.try-pick{display:flex;gap:14px;flex:0 0 auto}
+.try-pick button{min-width:170px;min-height:80px;padding:12px 18px;font:inherit;font-size:20px;font-weight:650;background:var(--white);border:2px solid var(--navy);border-radius:var(--r-s);color:var(--navy);cursor:pointer}
+.try-pick button.on{background:var(--navy);color:var(--white)}
 .try-hello{margin:6px 0 0;text-align:center;font-size:19px;color:var(--good-d);font-weight:700;
   visibility:hidden}
 .try-hello.on{visibility:visible;color:var(--good)}
@@ -1451,3 +1454,167 @@ body.sim{font-size:22px}
 .sim-do{font-size:22px;line-height:1.4}
 .bench-photo figcaption,.bench-flag,.bench-sheet .bs-gap{font-size:22px}
 .bench-text{font-size:22px}
+
+/* a played question (gb_play.js): its frame covers the page and keeps its own styles; the page's own markup steps back */
+.gbp{position:fixed;inset:0;z-index:40;background:var(--navy);overflow:hidden}
+.gbp[hidden],.pl-words{display:none}
+body[data-frame=play] .scr[data-lab-type=play]>*:not(.lab){display:none!important}
+body[data-frame=play] .gbt-topback{z-index:41}
+body[data-frame=play] .teambar{z-index:42}
+
+/* a practical or a simulator run in the played frame (gb_task.js part 3, body[data-frame=job]): the job, the parts, the clock
+   and the safety lines on Navy at the left; the one step or the one record at the right, read from arm's length */
+html:has(body[data-frame=job]){height:100%;overflow:hidden}
+body[data-frame=job]{display:grid;grid-template-columns:328px minmax(0,1fr);grid-template-rows:minmax(0,1fr) 92px;overflow:hidden;background:var(--white);color:var(--ink);font-size:20px;line-height:1.4}
+[data-frame=job] :is(.sim-top,.sim-kick,.sim-wrap h1:not(#simDone h1),.sim-state .g){display:none}
+.jb-side{grid-row:1/3;background:var(--navy);color:var(--white);padding:28px 28px 24px;display:flex;flex-direction:column;min-height:0}
+.jb-side .sim-id{font-size:16px;font-weight:700;color:var(--blue)}
+.jb-side .sim-id b{color:inherit}
+.sim .jb-job{margin:6px 0 20px;font-size:26px;line-height:1.16;letter-spacing:-.018em;font-weight:750;color:var(--white)}
+.jb-side .sim-path{display:block;margin:0 -12px;font-size:17px;color:var(--dim-d)}
+.jb-side .sim-path li{padding:9px 12px;border:0;gap:8px}
+.jb-side .sim-path li.on{background:var(--blue);color:var(--on-blue)}
+.jb-side .sim-path li.past{color:var(--on-navy)}
+.jb-side .sim-path li.past .n{font-size:0}
+.jb-side .sim-path li.past .n::after{content:"\2713";font-size:17px}
+.jb-side .sim-clock{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:2px 10px;margin:18px 0 0;padding:16px 0 0;border:0;border-top:1px solid var(--steel)}
+[data-part=simBrief] .jb-side .sim-clock,[data-part=simDone] .jb-side .sim-clock{display:none}
+.jb-side .sim-time{font-size:46px;min-width:0}
+.jb-side .sim-of{font-size:17px;color:var(--on-navy)}
+.jb-side .sim-over{grid-column:1/3;font-size:17px;justify-self:start;background:var(--white)}
+.jb-side .sim-clock .sim-btn{grid-column:1/3;margin:6px 0 0;min-height:52px;font-size:17px;background:none;color:var(--on-navy);border:2px solid var(--steel)}
+.jb-safe{margin-top:auto;padding-top:16px;min-height:0;overflow:auto}
+.jb-lab{margin:0 0 4px;font-size:16px;font-weight:700;color:var(--amber)}
+.jb-safe .sim-limits li{border:0;padding:3px 0;font-size:17px;line-height:1.35}
+.jb-safe .sim-limits .g{display:none}
+[data-part=simBrief] .jb-safe{display:none}
+[data-frame=job] .sim-wrap{max-width:none;margin:0;padding:0;min-height:0;position:relative}
+[data-frame=job] .sim-scr.on{position:absolute;inset:0;display:flex;flex-direction:column;padding:28px 36px;overflow:auto}
+[data-frame=job] .sim-dock{position:static;padding:14px 36px;display:flex;align-items:center;gap:16px;border-top:1px solid var(--line-l);background:var(--white)}
+[data-frame=job] .sim-dock[hidden]{display:block;visibility:hidden}
+[data-frame=job] .sim-go{margin-left:auto;min-width:300px;min-height:62px;font-size:21px;background:var(--navy);border:2px solid var(--navy);color:var(--white)}
+[data-frame=job] .jb-wait{margin:0 0 0 auto;font-size:18px;color:var(--steel)}
+[data-frame=job] .jb-wait:not(:empty)+.sim-go{margin-left:0}
+[data-frame=job] #simSign .sim-f.is-set legend .n::after{content:none}      /* a tick here would read as passed */
+[data-frame=job] .sim-go:disabled{background:var(--grey);border-color:var(--grey);color:var(--dim-l)}
+[data-frame=job] .sim-go.quiet{background:var(--white);color:var(--navy);border-color:var(--line-l)}
+[data-frame=job] .sim-back{min-height:62px;border:2px solid var(--line-l);color:var(--navy);font-size:19px}
+
+/* the briefing: the photograph, what is needed, who does what, the safety lines */
+#simBrief .bench-photo{margin:0 0 20px;max-width:none;flex:1 1 220px;min-height:180px}
+[data-frame=job] .bench-photo{position:relative;overflow:hidden;border-radius:var(--r-m)}
+[data-frame=job] .bench-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0;border-radius:0}
+[data-frame=job] .bench-photo figcaption{position:absolute;right:0;bottom:0;margin:0;padding:3px 10px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;background:var(--white);color:var(--dim-l);border-radius:var(--r-s) 0 0 0}
+[data-frame=job] .sim-facts{border:0;font-size:20px}
+[data-frame=job] .sim-facts>div{grid-template-columns:150px 1fr;padding:10px 0;border-color:var(--line-l)}
+[data-frame=job] .sim-facts dt{color:var(--steel);font-size:18px}
+[data-frame=job] .sim-facts ul{margin:0;padding:0;list-style:none}
+[data-frame=job] .sim-facts ul li+li{margin-top:4px}
+[data-frame=job] :is(#simBrief,#simDone) h2{margin:16px 0 4px;padding:0;border:0;font-size:18px;color:var(--steel)}
+#simBrief .sim-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;font-size:19px}
+#simBrief .sim-roles :is(tbody,tr){display:contents}
+#simBrief .sim-roles th{display:none}
+[data-frame=job] #simBrief .sim-roles td{display:block;border:0;border-radius:var(--r-s);padding:12px 16px;background:var(--blue-wash-l);font-weight:600}
+[data-frame=job] #simBrief .sim-roles th:not(:empty){display:block;width:auto;padding:12px 0 0;border:0}
+[data-frame=job] #simBrief .sim-limits{background:var(--amber-wash-l);border-radius:var(--r-s);padding:8px 16px}
+[data-frame=job] #simBrief .sim-limits li{border:0;padding:4px 0;font-size:20px;font-weight:650;color:var(--ink)}
+[data-frame=job] #simBrief .sim-note{margin:14px 0 0;font-size:18px}
+
+[data-frame=job]:not(.bench) #simBrief .sim-facts>div:first-child{display:none}      /* the simulator is named in the panel */
+[data-frame=job] #simBrief.on.tight{display:block;padding-top:22px}
+#simBrief.tight .bench-photo{float:right;width:36%;height:300px;margin:0 0 12px 28px}
+#simBrief.tight .sim-facts{display:flow-root;font-size:18px}
+#simBrief.tight .sim-facts>div{grid-template-columns:110px 1fr;padding:8px 0}
+#simBrief.tight .sim-facts dt{font-size:17px}
+#simBrief.tight .sim-roles{font-size:17px}
+[data-frame=job] #simBrief.tight .sim-limits li{font-size:18px;padding:2px 0}
+
+/* the row of numbers: which one is open, which are done */
+.jb-strip{display:flex;gap:8px;list-style:none;margin:0 0 22px;padding:0;flex:none}
+.jb-strip li{flex:1;max-width:120px}
+.jb-strip button{width:100%;min-height:48px;font:inherit;font-size:19px;font-weight:700;border:2px solid var(--line-l);border-radius:var(--r-s);background:var(--white);color:var(--dim-l);cursor:pointer}
+.jb-strip button.done{background:var(--good-wash-l);border-color:var(--good);color:var(--good)}
+.jb-strip button.not{background:var(--warn-wash-l);border-color:var(--warn);color:var(--warn)}
+.jb-strip button.now{background:var(--navy);border-color:var(--navy);color:var(--white)}
+
+/* the steps: all in sight, the one to do now open and large */
+[data-frame=job] #simRun{padding:20px 36px}
+[data-frame=job] .sim-steps{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+[data-frame=job] .sim-step{flex:none;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:0 12px;align-items:center;min-height:62px;padding:6px 18px;border:0;border-radius:var(--r-s);cursor:pointer}
+[data-frame=job] .sim-step:not(.now){box-shadow:inset 0 0 0 2px var(--line-l)}
+[data-frame=job] .sim-step.is-done:not(.now){background:var(--good-wash-l);box-shadow:none}
+[data-frame=job] .sim-step.is-not:not(.now){background:var(--warn-wash-l);box-shadow:none}
+[data-frame=job] .sim-sn{text-align:left;font-size:24px;color:var(--steel)}
+[data-frame=job] .sim-sbody{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 20px;align-items:center}
+[data-frame=job] .sim-do{font-size:19px;line-height:1.3;font-weight:500}
+[data-frame=job] .sim-state{font-size:17px}
+[data-frame=job] .sim-step:not(.is-done):not(.is-not) .sim-state{display:none}
+[data-frame=job] .sim-step:not(.now) :is(.sim-mark,.sim-who,.bench-photo),[data-frame=job] .sim-step:not(.now)>.sim-mark{display:none}
+[data-frame=job] .many .sim-step:not(.now){min-height:44px;padding:2px 18px}
+[data-frame=job] .many .sim-step:not(.now) .sim-do{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px}
+[data-frame=job] .sim-step.now{flex:1 1 auto;max-height:310px;grid-template-rows:minmax(0,1fr) auto;gap:14px 12px;align-items:start;padding:22px 22px 20px 18px;background:var(--blue-wash-l);cursor:default}
+[data-frame=job] .sim-step.has-pic.now{grid-template-columns:44px minmax(0,1fr) 340px}
+[data-frame=job] .sim-step .bench-photo{grid-column:3;grid-row:1/3;height:100%;min-height:200px;margin:0;max-width:none}
+[data-frame=job] .now .sim-sn{font-size:34px;line-height:1.2;color:var(--navy)}
+[data-frame=job] .now .sim-sbody{display:block}
+[data-frame=job] .now .sim-do{font-size:32px;line-height:1.22;letter-spacing:-.018em;font-weight:700;color:var(--navy)}
+[data-frame=job] .now.has-pic .sim-do{font-size:26px}
+[data-frame=job] .sim-who{margin-top:8px;font-size:20px;font-weight:600;color:var(--steel)}
+[data-frame=job] .now .sim-state{margin-top:10px;font-size:19px}
+[data-frame=job] .sim-mark{grid-column:2/-1;display:grid;grid-template-columns:3fr 2fr;gap:12px}
+[data-frame=job] .has-pic .sim-mark{grid-column:2}
+[data-frame=job] .sim-mark .sim-btn{min-height:76px;font-size:22px;padding:8px 12px;border:2px solid var(--steel);color:var(--navy)}
+[data-frame=job] .sim-mark .sim-yes{background:var(--navy);border-color:var(--navy);color:var(--white)}
+[data-frame=job] .sim-mark .sim-yes[aria-pressed=true]{background:var(--good);border-color:var(--good);color:var(--white)}
+[data-frame=job] .sim-mark .sim-no[aria-pressed=true]{background:var(--warn);border-color:var(--warn);color:var(--white)}
+[data-frame=job] .sim-count{margin:14px 0 0;font-size:18px;flex:none}
+
+/* the one thing to record */
+[data-frame=job] #simRep :is(.sim-note,.sim-count),[data-frame=job] #simSignCount{display:none}
+[data-frame=job] #simRep .sim-f{display:none;border:0;padding:0;margin:0 0 18px}
+[data-frame=job] #simRep .sim-f.now:not([hidden]){display:block}
+[data-frame=job] #simRep .sim-f legend{font-size:28px;line-height:1.22;letter-spacing:-.018em;color:var(--navy);margin-bottom:8px}
+[data-frame=job] #simRep .sim-f legend .n{display:none}
+[data-frame=job] #simRep .sim-f[data-when] legend{font-size:21px;letter-spacing:0}
+[data-frame=job] .sim-how{font-size:18px;margin-bottom:14px}
+[data-frame=job] .sim-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px}
+[data-frame=job] #simRep .sim-opts:not(:has(.sim-opt:nth-child(9))) .sim-opt{min-height:92px}
+[data-frame=job] #simRep .sim-f[data-when] .sim-opt.sim-opt{min-height:68px}
+[data-frame=job] .sim-opt{min-height:72px;padding:12px 18px;font-size:21px;font-weight:600;text-align:left;border:2px solid var(--line-l);color:var(--ink)}
+[data-frame=job] .sim-opt.sel{background:var(--navy);border-color:var(--navy);color:var(--white)}
+[data-frame=job] .sim-num input{width:320px;height:92px;font-size:52px;font-weight:700;color:var(--navy);border:2px solid var(--navy);text-align:right}
+[data-frame=job] .sim-num .u{font-size:28px;color:var(--steel)}
+.jb-pad{display:grid;grid-template-columns:repeat(4,96px);gap:10px;margin-top:16px}
+.jb-pad button{min-height:66px;font:inherit;font-size:27px;font-weight:650;border:2px solid var(--line-l);border-radius:var(--r-s);background:var(--white);color:var(--navy);cursor:pointer}
+.jb-pad .zero{grid-column:1/5}
+[data-frame=job] .bench-flag{font-size:19px;border:0}
+/* a reading outside its limit: the reading stays at the left, what is decided about it at the right */
+[data-frame=job] #simRep.on:has(.sim-f.now.is-flag){display:grid;grid-template-columns:414px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);gap:0 36px;align-items:start}
+[data-frame=job] #simRep:has(.sim-f.now.is-flag) .jb-strip{grid-column:1/3}
+[data-frame=job] #simRep .sim-f.now.is-flag{grid-column:1;grid-row:2/4}
+[data-frame=job] #simRep .sim-f.now.is-flag legend{font-size:23px}
+[data-frame=job] #simRep .sim-f.now.is-flag .sim-num input{width:240px;height:76px}
+[data-frame=job] #simRep .sim-f.now.is-flag .jb-pad button{min-height:56px}
+[data-frame=job] #simRep .sim-f.now[data-when]{grid-column:2}
+[data-frame=job] .sim-f[data-when] .sim-opts{grid-template-columns:1fr}
+[data-frame=job] .sim-f[data-when]{margin-left:0}
+[data-frame=job] .bench-text{font-size:22px;min-height:180px;border:2px solid var(--line-l)}
+[data-frame=job] .sim-f[data-when] .bench-text{min-height:84px}
+[data-frame=job] .sim-stamp{min-height:84px;font-size:22px}
+[data-frame=job] .sim-tv{font-size:46px;color:var(--navy)}
+
+/* the instructor's marks: a criterion a row */
+[data-frame=job] #simSign .sim-note{margin:0 0 6px;font-size:19px}
+[data-frame=job] #simSign .sim-f{display:grid;grid-template-columns:minmax(0,1fr) 400px;align-items:center;gap:20px;padding:12px 0;border-color:var(--line-l)}
+[data-frame=job] #simSign .sim-f legend{margin:0;font-size:20px;line-height:1.3;font-weight:600}
+[data-frame=job] #simSign .sim-how{display:none}
+[data-frame=job] #simSign .sim-opts{grid-template-columns:1fr 1fr;gap:10px}
+[data-frame=job] #simSign .sim-opt{min-height:60px;font-size:18px;padding:8px 12px}
+
+/* handed in */
+[data-frame=job] #simDone h1{font-size:44px;letter-spacing:-.02em;margin:0 0 10px;color:var(--good)}
+[data-frame=job] #simDone p{margin:0 0 6px}
+.jb-gave{margin:0}
+.jb-gave>div{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:9px 0;border-top:1px solid var(--line-l);font-size:18px}
+.jb-gave dt{color:var(--dim-l)}
+.jb-gave dd{margin:0;font-weight:650}

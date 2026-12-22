@@ -21,7 +21,8 @@ import re
 
 import compile_module as cm
 import content_script as cs
-import interact_pages as ip  # noqa: E402  - 2.74.0
+import interact_pages as ip
+import play_pages as pp
 import task_pages as tp
 
 NAME = os.path.join("assessment", "check_answer_key.html")
@@ -134,6 +135,14 @@ def accepted(q, b, w):
 def right_answer(q, b, w):
     """the right answer of one question as lines of HTML, in the words of the approved script"""
     m, ls = cs.mech(q), cs.lines_of(q.get("answer"))
+    if m in pp.pf.TYPES:                                # the played ways: what changes each time is said
+        return [x if "<b>" in x else e(x) for x in pp.pf.key_lines(m, q)]
+    if b.get("_play") and m in ("single_choice", "multi_select", "read_instrument", "choose_and_justify", "compare"):
+        opts = q.get("options") or []                   # a played question shows no letters
+        return ["<b>%s</b>" % e(o) for L, o in zip(cs.letters(len(opts)), opts) if L in cs.correct_letters(q)] + \
+               [w["because"].format(x=e(cs.unstar(x))) for x in ls if m == "choose_and_justify" and cs.starred(x)]
+    if b.get("_play") and m == "set_value":
+        return [e(q.get("answer", "").split(", range")[0])]
     if m in ip.TYPES:                                   # 2.74.0 - the interactive types
         return ip.key_lines(q, b, w)
     if m in ("single_choice", "multi_select", "read_instrument"):
@@ -252,7 +261,7 @@ def key_page(script, build, mdir, version, approved, probs):
         body += ["", "  <h2>%s</h2>" % e(name), '  <div class="scroll"><table>',
                  "    <tr>%s</tr>" % "".join("<th>%s</th>" % e(c) for c in w["cols"])]
         for n, q in enumerate(qs, 1):
-            b = sheet.get(q["id"]) or {}
+            b = dict(sheet.get(q["id"]) or {}, _play=pp.on(build) and not cm.FINAL_SET.match(code or ""))
             body.append('    <tr><td class="n">%d<br><small>%s</small>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
                 n, e(q["id"]), "<br><small>%s</small>" % e(w["grp"].format(group=cs.group_label(script, q))) if cs.group_of(q) else "",
                 e(cs.mech_label(cs.mech(q), code_l or "en")), e(q.get("question")),

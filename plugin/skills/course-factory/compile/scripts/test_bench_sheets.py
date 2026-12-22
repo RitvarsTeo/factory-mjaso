@@ -95,13 +95,15 @@ def spec_part():
           not bs.is_bench(dict(ACT, simulator="LNG")) and not bs.is_bench({"kind": "activity", "format": "case-dilemma", "title": "Discuss", "text": "Talk."}))
 
 
-def build(tmp):
+def build(tmp, sheet=None, before=None):
     md = os.path.join(tmp, "module01")
     os.makedirs(os.path.join(md, "assets"))
     for x in st.ENGINE:
         shutil.copyfile(os.path.join(SKILLS, "course-task-ux", "assets", x), os.path.join(md, "assets", x))
     probs = []
-    pages = bs.module_pages(SCRIPT, md, None, "test", False, probs)
+    if before:
+        before(md)
+    pages = bs.module_pages(SCRIPT, md, None, "test", False, probs, sheet)
     for p, t in pages.items():
         os.makedirs(os.path.dirname(p), exist_ok=True)
         io.open(p, "w", encoding="utf-8").write(t)
@@ -242,6 +244,33 @@ def browser_part(md, tmp):
                                                                        ("Insulation resistance at 60 s", "Test voltage")), (rep, r.get("items")))
 
 
+def job_part(tmp):
+    """the same activity in the played frame: the same words, record and hand-in, one step at a time"""
+    print("\n-- the practical in the played frame")
+    from PIL import Image
+    sys.path.insert(0, os.path.join(SKILLS, "course-task-ux", "scripts"))
+    import play_check
+    sub = os.path.join(tmp, "job")
+    os.makedirs(sub)
+    build_sheet = {"task_frame": "play", "screens": {"a02": {"photo": "assets/img/rig.jpg", "step_photos": {"1": "assets/img/gone.jpg"}}}}
+    md, pages, probs = build(sub, build_sheet, lambda m: (os.makedirs(os.path.join(m, "assets", "img")), Image.new("RGB", (640, 480), "grey").save(os.path.join(m, "assets", "img", "rig.jpg"))))
+    page = os.path.join(md, "tasks", os.listdir(os.path.join(md, "tasks"))[0])
+    t = io.open(page, encoding="utf-8").read()
+    check("the build sheet's frame reaches the page", 'data-frame="job"' in t)
+    check("the build sheet's photograph is on the briefing", 'src="../assets/img/rig.jpg"' in t and "still to be taken" not in t)
+    check("a step's photograph that is not there is a problem", any("step 1" in x and "gone.jpg" in x for x in probs), probs)
+    check("two people of one role line are two entries", st.job_roles([("", "one reads the sheet, one checks it")]) == [("", "One reads the sheet"), ("", "One checks it")])
+    exe = play_check.find_browser()
+    if not exe:
+        print("  skip  no Chrome or Edge found")
+        return
+    for good in (True, False):
+        got = play_check.job(exe, page, good, tmp) or {"bad": ["did not finish"]}
+        last = got.get("last") or {}
+        check("done %s: every screen fits, one step open, handed in" % ("well" if good else "badly"), got["bad"] == [] and last.get("kind") == "bench", got["bad"])
+        check("the instructor's marks decide it", (last.get("bench") or {}).get("pass") is good, last.get("bench"))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="bench_")
     try:
@@ -249,6 +278,7 @@ def main():
         md = pages_part(tmp)
         books_part(tmp)
         browser_part(md, tmp)
+        job_part(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
