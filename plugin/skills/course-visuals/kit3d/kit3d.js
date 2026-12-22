@@ -378,9 +378,37 @@
       if (!hA && !cutA) { runs.push([[ua, r0, -1, 0], [ua, r1, -1, 0]]); }
       var rev = revolve(runs, a0, a1, seg);
       k.add(spin(rev.surface), mat, 0, 0, 0);
-      rev.ends.forEach(function (g) { k.add(spin(g), cutMat, 0, 0, 0, { cast: false }); });
-      if (cutB) { k.add(spin(revolve([[[ub, r1, 1, 0], [ub, r0, 1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); }
-      if (cutA) { k.add(spin(revolve([[[ua, r0, -1, 0], [ua, r1, -1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); }
+      rev.ends.forEach(function (g) { k.add(spin(g), cutMat, 0, 0, 0, { cast: false }); edges(g); });
+      if (cutB) { k.add(spin(revolve([[[ub, r1, 1, 0], [ub, r0, 1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); ring(ub, r0, r1, a0, a1); }
+      if (cutA) { k.add(spin(revolve([[[ua, r0, -1, 0], [ua, r1, -1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); ring(ua, r0, r1, a0, a1); }
+    }
+    /* a thin dark edge round every cut face: the section reads as a cut, as in a drawing (a line a hair off the face) */
+    var EDGE = '#0A182E', lift = Math.max(0.0015, ri * 0.002);
+    function lineSet(seg2) {
+      var g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(seg2, 3));
+      spin(g);
+      k.lines(Array.prototype.slice.call(g.attributes.position.array), EDGE, { opacity: 0.7 });
+      g.dispose();
+    }
+    function edges(g) {
+      var P2 = g.attributes.position.array, N2 = g.attributes.normal.array, n2 = P2.length / 3, i, j, s2 = [];
+      for (i = 0; i < n2; i++) {
+        j = (i + 1) % n2;
+        s2.push(P2[i * 3] + N2[i * 3] * lift, P2[i * 3 + 1] + N2[i * 3 + 1] * lift, P2[i * 3 + 2] + N2[i * 3 + 2] * lift,
+                P2[j * 3] + N2[j * 3] * lift, P2[j * 3 + 1] + N2[j * 3 + 1] * lift, P2[j * 3 + 2] + N2[j * 3 + 2] * lift);
+      }
+      lineSet(s2);
+    }
+    function ring(x, rA, rB, a0, a1) {
+      var s2 = [], i, a, b, step = Math.max(8, Math.round(seg / 2));
+      [rA, rB].forEach(function (rr) {
+        for (i = 0; i < step; i++) {
+          a = a0 + (a1 - a0) * i / step; b = a0 + (a1 - a0) * (i + 1) / step;
+          s2.push(x, rr * Math.cos(a), rr * Math.sin(a), x, rr * Math.cos(b), rr * Math.sin(b));
+        }
+      });
+      lineSet(s2);
     }
     var r = ri;
     (o.layers || []).forEach(function (L) {
@@ -475,7 +503,7 @@
     r.setPixelRatio(Math.min(w.devicePixelRatio || 1, 2));
     r.outputEncoding = T.sRGBEncoding;
     r.toneMapping = T.ACESFilmicToneMapping;
-    r.toneMappingExposure = num(S.spec.exposure, 1.05);
+    r.toneMappingExposure = num(S.spec.exposure, 1.0);
     r.localClippingEnabled = true;
     r.shadowMap.enabled = S.shadows;
     r.shadowMap.type = T.PCFSoftShadowMap;
@@ -484,32 +512,21 @@
     return r;
   };
 
-  /* a soft studio light, made once from a gradient sphere and three bright panels (the hand-made scenes' makeEnv) */
+  /* a soft studio light, made once: a dim room and a few bright soft boxes, so a metal shows light and dark bands where
+     it turns (a flat sky made every curved part one grey) */
   P.env = function () {
-    var S = this, pm = new T.PMREMGenerator(S.r), es = new T.Scene(), R = 40;
-    var sg = new T.SphereGeometry(R, 24, 12), pos = sg.attributes.position, cols = [], i, y, k;
-    for (i = 0; i < pos.count; i++) {
-      y = pos.getY(i) / R;
-      if (y >= 0) { cols.push(0.88 - 0.30 * y, 0.92 - 0.20 * y, 0.95 - 0.02 * y); }
-      else { k = 1 + y; cols.push(0.22 + 0.66 * k, 0.24 + 0.68 * k, 0.27 + 0.68 * k); }
-    }
-    sg.setAttribute('color', new T.Float32BufferAttribute(cols, 3));
-    var sm = new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide });
-    es.add(new T.Mesh(sg, sm));
-    var pg = new T.PlaneGeometry(26, 12), specs = [[-22, 24, 18, 5.0], [26, 14, -8, 2.6], [0, 8, 30, 2.0]], pms = [];
-    for (i = 0; i < specs.length; i++) {
-      var pmat = new T.MeshBasicMaterial({ side: T.DoubleSide });
-      pmat.color.setRGB(specs[i][3], specs[i][3], specs[i][3] * 1.04);
-      var pmesh = new T.Mesh(pg, pmat);
-      pmesh.position.set(specs[i][0], specs[i][1], specs[i][2]);
-      pmesh.lookAt(0, 0, 0);
-      es.add(pmesh);
-      pms.push(pmat);
-    }
+    var S = this, pm = new T.PMREMGenerator(S.r), es = new T.Scene(), made = [];
+    /* [grey, w, h, d, x, y, z]: the room, its floor, then the boxes - one overhead, two to the sides, one in front */
+    [[0.27, 40, 24, 40, 0, 6, 0], [0.16, 39, 0.2, 39, 0, -5, 0], [7, 16, 0.2, 5, -4, 17, 4], [5, 0.2, 9, 12, 19, 7, 6],
+     [3, 0.2, 10, 8, -19, 6, 8], [4, 14, 5, 0.2, 3, 9, 19]].forEach(function (b) {
+      var m = new T.Mesh(new T.BoxGeometry(b[1], b[2], b[3]), new T.MeshBasicMaterial({ color: new T.Color(b[0], b[0], b[0] * 1.04), side: T.DoubleSide }));
+      m.position.set(b[4], b[5], b[6]);
+      es.add(m); made.push(m);
+    });
     S.envRT = pm.fromScene(es, 0.03);
     S.scene.environment = S.envRT.texture;
-    pm.dispose(); sg.dispose(); sm.dispose(); pg.dispose();
-    for (i = 0; i < pms.length; i++) { pms[i].dispose(); }
+    pm.dispose();
+    made.forEach(function (m) { m.geometry.dispose(); m.material.dispose(); });
   };
 
   /* ---- build: renderer, light, every part, labels, controls ---- */
@@ -528,9 +545,9 @@
     S.scene.add(S.root);
     var envOk = !S.lite;
     if (envOk) { try { S.env(); } catch (e2) { envOk = false; S.scene.environment = null; } }
-    S.hemi = new T.HemisphereLight(0xf2f7ff, 0x5a6672, envOk ? 0.30 : 0.95);
+    S.hemi = new T.HemisphereLight(0xffffff, 0x8a94a0, envOk ? 0.20 : 0.95);
     S.scene.add(S.hemi);
-    S.sun = new T.DirectionalLight(0xfff6e8, envOk ? 0.85 : 1.0);
+    S.sun = new T.DirectionalLight(0xfff4e6, envOk ? 2.2 : 1.0);
     S.sun.castShadow = S.shadows;
     S.sun.shadow.mapSize.set(2048, 2048);
     S.sun.shadow.bias = -0.0006;
@@ -636,7 +653,7 @@
   P.light = function () {
     var S = this, c = new T.Vector3(), sz = new T.Vector3();
     S.box.getCenter(c); S.box.getSize(sz);
-    var R = 0.5 * sz.length() + 0.5, sun = S.sun, dir = v3(S.spec.sun, [0.45, 0.75, 0.5]);
+    var R = 0.5 * sz.length() + 0.5, sun = S.sun, dir = v3(S.spec.sun, [-0.38, 0.7, 0.6]);
     var dv = new T.Vector3(dir[0], dir[1], dir[2]).normalize();
     sun.position.set(c.x + dv.x * R * 2.2, c.y + dv.y * R * 2.2, c.z + dv.z * R * 2.2);
     sun.target.position.copy(c);
@@ -659,9 +676,33 @@
       }
     });
     if (S.groundMesh) { S.groundMesh.visible = !floored; }
+    /* the ground the model stands on, drawn once into a small picture: a soft light-blue ground that fades out and, on it,
+       a soft contact shadow under the footprint - no hard edge, nothing per frame (lite light keeps it) */
+    if (S.spec.ground !== false && S.spec.ground !== 'grid' && !floored) {
+      if (!S.groundArt) {
+        var cv = d.createElement('canvas'), g2 = cv.getContext('2d'), gr;
+        cv.width = cv.height = 256;
+        gr = g2.createRadialGradient(128, 128, 0, 128, 128, 128);
+        gr.addColorStop(0, 'rgba(150,172,200,.32)'); gr.addColorStop(0.6, 'rgba(150,172,200,.14)'); gr.addColorStop(1, 'rgba(150,172,200,0)');
+        g2.fillStyle = gr; g2.fillRect(0, 0, 256, 256);
+        gr = g2.createRadialGradient(128, 128, 0, 128, 128, 80);
+        gr.addColorStop(0, 'rgba(16,32,56,.48)'); gr.addColorStop(0.55, 'rgba(16,32,56,.26)'); gr.addColorStop(1, 'rgba(16,32,56,0)');
+        g2.fillStyle = gr; g2.fillRect(0, 0, 256, 256);
+        var tx = new T.CanvasTexture(cv), ga;
+        tx.encoding = T.sRGBEncoding;
+        ga = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, toneMapped: false }));
+        ga.rotation.x = -Math.PI / 2; ga.renderOrder = -2;
+        ga.userData.keep = true; ga.userData.noFrame = true; ga.raycast = function () {};
+        S.scene.add(ga);
+        S.groundArt = ga; S.disposeLater.push(tx, ga.geometry, ga.material);
+      }
+      S.groundArt.visible = true;
+      S.groundArt.scale.set(Math.max(sz.x, 0.5 * sz.y) * 1.9, Math.max(sz.z, 0.5 * sz.y) * 1.9, 1);
+      S.groundArt.position.set(c.x, S.box.min.y - Math.max(0.003, sz.y * 0.003), c.z);
+    } else if (S.groundArt) { S.groundArt.visible = false; }
     if (S.shadows && S.spec.ground !== false && !floored) {
       if (!S.groundMesh) {
-        var gm = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: num(S.spec.ground_shadow, 0.24) }));
+        var gm = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: num(S.spec.ground_shadow, 0.11) }));
         gm.rotation.x = -Math.PI / 2;
         gm.receiveShadow = true; gm.castShadow = false;
         gm.userData.keep = true; gm.userData.noFrame = true;

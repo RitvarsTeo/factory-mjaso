@@ -172,6 +172,15 @@ plan("ctl", [
     {"url": DECK_FS, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()", "document.getElementById('btnNext').click()"], "settle": 3500, "probe": CTL},
 ], "--w=1280", "--h=720")
 
+# ---------------------------------------------------------------- step 3: ground and light
+LIGHT = J % ("(function(){var S=k3.scene,ga=S.groundArt,n=0,dark=0;S.root.traverse(function(o){if(o.isLineSegments&&o.material.color&&o.material.color.r<0.05&&o.userData.noPick){n++;}});"
+             "return {art:!!ga&&ga.visible,artMap:!!(ga&&ga.material.map),artDepth:ga?ga.material.depthWrite:null,sunX:S.sun.position.x-S.box.getCenter(new THREE.Vector3()).x,"
+             "shadow:S.groundMesh?S.groundMesh.material.opacity:null,env:!!S.scene.environment,sunI:S.sun.intensity,edges:n,warn:k3.info().warnings};})()")
+plan("light", [
+    {"url": STUDIO % ("kit_tank_c_layers", 900, 560), "wait": "window.k3ready", "settle": 800, "probe": LIGHT},
+    {"url": STUDIO % ("m03_station", 900, 560), "wait": "window.k3ready", "settle": 800, "probe": LIGHT},
+], "--w=900", "--h=640")
+
 try:
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
@@ -209,6 +218,13 @@ for what, x in zip(("the studio page", "a deck"), R["ctl"]):
           len(bt) >= 2 and all(b["bgL"] > 0.85 and b["fgL"] < 0.1 and 44 <= b["h"] <= 48 for b in bt), bt)
     check("step 2: in %s the Labels button that is on has no Amber block" % what,
           not any(b["t"] == "Labels" and b["bg"].startswith("rgb(233") for b in bt), bt)
+
+a, b = [(x.get("probe") or {}) for x in R["light"]]
+check("step 3: the model stands on a soft ground picture drawn once (a texture, no depth write), and its flat shadow is faint",
+      a.get("art") and a.get("artMap") and a.get("artDepth") is False and (a.get("shadow") or 1) <= 0.12, a)
+check("step 3: the light comes from one side (the left), strong against a dim room", (a.get("sunX") or 0) < 0 and (a.get("sunI") or 0) >= 2, a)
+check("step 3: cut faces have thin dark edges", (a.get("edges") or 0) >= 4, a)
+check("step 3: a scene with a floor of its own gets no second ground", not b.get("art"), b)
 
 srv.shutdown()
 shutil.rmtree(TMP, ignore_errors=True)
