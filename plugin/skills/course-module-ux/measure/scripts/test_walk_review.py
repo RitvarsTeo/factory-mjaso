@@ -172,7 +172,7 @@ def first_part(tmp):
                                    "4. A trainee would know", "5. The drawing has a reason", "6. The answer / reveal")), brief[:600])
     check("... with the two points the sheet review used to carry for the deck: nothing of the factory's on screen, and the "
           "picture is the thing the words name", "7. Nothing on screen is the factory's" in brief and "8. The picture is the thing the words name" in brief
-          and "a seafarer would not call it wrong" in brief and len(wr.RUBRIC) == 8)
+          and "someone who does this work would not call it wrong" in brief and len(wr.RUBRIC) == 8)
     check("... and it tells the reviewer a builder never signs its own walk", "a builder never signs its own walk" in brief)
     seen = json.loads(Path(wr.manifest_file(course, 1)).read_text(encoding="utf-8"))["slides"]
     now = wr.fingerprints(str(deck))[1]

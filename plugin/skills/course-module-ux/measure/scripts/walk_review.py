@@ -137,11 +137,11 @@ RUBRIC = [
     "The drawing has a reason and serves it - its why / why_text (below) is what the trainee sees change or see; a drawing that is decoration, or a 3D model of a flat idea, fails.",
     "The answer / reveal is visible when it should be and does not cover the figure.",
     "Nothing on screen is the factory's instead of the trainee's - a file path, a drive letter, a placeholder, a credit line that is cut or lies over the picture.",
-    "The picture is the thing the words name, and a seafarer would not call it wrong - another instrument, part or place than the slide names, a part drawn where it cannot be, a pipe or label ending on nothing.",
+    "The picture is the thing the words name, and someone who does this work would not call it wrong - another instrument, part or place than the slide names, a part drawn where it cannot be, a pipe or label ending on nothing.",
 ]
 TASK_RUBRIC = [
     "The question and every choice are readable and whole at 1280 x 800 (picture 1) and at 1024 x 768 (picture 2) - nothing cut, overlapping, off the edge or too small to read; every line and label of a drawing stands out from what is behind it, and no leader line runs through words.",
-    "The picture is the one the question is about - the instrument, part or place the words name, drawn so that a seafarer would not call it wrong (a part where it cannot be, a pipe or label ending on nothing) - and its tap areas / drop zones (the pink dashes of picture 3) sit on the right parts: each covers the whole thing it stands for; an area on nothing, on the wrong part, or two areas on one part is a fail.",
+    "The picture is the one the question is about - the instrument, part or place the words name, drawn so that someone who does this work would not call it wrong (a part where it cannot be, a pipe or label ending on nothing) - and its tap areas / drop zones (the pink dashes of picture 3) sit on the right parts: each covers the whole thing it stands for; an area on nothing, on the wrong part, or two areas on one part is a fail.",
     "The feedback after Check says which it was and explains (why it is right, or what to look at again; after a wrong answer the right one is marked on the right thing) and does not hand over the answer of a later question of the same page (each page's questions are listed below, in order).",
     "Nothing a trainee needs is under the Check bar or below the screen - the last choice, the lower part of the picture, a drop zone.",
     "A trainee with zero tablet experience can do it: tap and drag only, big controls well apart, and the screen says what to do (L42).",
@@ -1315,7 +1315,7 @@ def module_sheet(course, module, out_path=None, width=600, judge_all=False):
     gated = mix_gates(deck_mix(d.path))
     lines = ["# Visual review - %s" % d.name, "",
              "**The standard: a slide that does not teach is a fail - gate 9 first.** Judge as a trainee, and as the instructor "
-             "who must teach from it: is the picture the right thing, at the right scale, on a ship; is the slide full; does "
+             "who must teach from it: is the picture the right thing, at the right scale, in the right place (aboard, on a slide about a ship); is the slide full; does "
              "the question only repeat the slide before it; is the right option the longest; is a box standing in for a "
              "machine. Any unit the sheet raises a question on is opened at full size before you pass or fail it - never "
              "decided from its tile, and never failed unopened.", "",

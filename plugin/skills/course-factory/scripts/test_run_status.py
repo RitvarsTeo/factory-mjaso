@@ -128,6 +128,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a signed fail, first round: fix", stage()["jobs"] == ["fix"], stage())
     build_of(c, 1, sign=True, rounds=2, fails=["stop 1: cut"])
     check("a fail after two rounds is the operator's", stage()["jobs"] == [] and "operator" in stage()["waiting"], stage())
+    rf = walk_review.review_file(c, 1)
+    rev = json.load(io.open(rf, encoding="utf-8"))
+    rev["per_unit"] = True
+    for v in rev["slides"].values():
+        v["round"] = 1
+    put(rf, rev)
+    check("another slide's two rounds do not send a slide in its first to the operator", stage()["jobs"] == ["fix"], stage())
     build_of(c, 1, sign=True)
     check("signed with nothing open: complete", stage()["stage"] == "complete", stage())
     os.remove(cs.paths(c, 1)["script"])

@@ -235,7 +235,12 @@ def review(course, module):
     ok, kind, msg = walk_review.verify(course, module)
     rev = load(walk_review.review_file(course, module), {}) or {}
     fails = walk_review.open_fails(course, module) if rev else []
-    return ("" if ok else kind), int(rev.get("rounds", 0) or 0), fails, msg
+    rounds = int(rev.get("rounds", 0) or 0)
+    if fails and rounds >= walk_review.MAX_ROUNDS:              # rounds are a unit's own: one still in its first is fixed first
+        d = walk_review.Deck(course, module)
+        failing = [k for k, v in (rev.get("slides") or {}).items() if walk_review.is_open(v)]
+        rounds = rounds if len(d.spent(failing)) == len(failing) else 1
+    return ("" if ok else kind), rounds, fails, msg
 
 
 def shelf_of(course, module):
