@@ -322,6 +322,31 @@ with open(FRAMED, "w", encoding="utf-8") as f:
 with open(GROUND, "w", encoding="utf-8") as f:
     json.dump({"label": "test: a tank standing on nothing", "units": "m",
                "parts": [{"id": "tank", "type": "tank_c", "at": [0, 5, 0], "r": 3, "len": 10, "head": 1.5}]}, f)
+# ---------------------------------------------------------------- speed and soft light: labels at rest, indexed merge, baked shade, layers
+SHADE_OFF = os.path.join(TMP, "shadeoff.kit3d.json")
+with open(os.path.join(KIT, "examples", "kit_screw_compressor.kit3d.json"), encoding="utf-8") as f:
+    _sc = json.load(f)
+_sc["shade"] = "off"
+with open(SHADE_OFF, "w", encoding="utf-8") as f:
+    json.dump(_sc, f)
+SHADE_PROBE = J % ("(function(){var S=k3.scene,mn=9,low=0,n=0,bad=0,merged=0,indexed=0,white=0;"
+                   "S.root.traverse(function(m){if(!m.isMesh)return;if(m.userData.merged){merged++;if(m.geometry.index)indexed++;}"
+                   "if(m.geometry.attributes.color&&(m.material.transparent||m.material.clippingPlanes)&&S.shadeMeshes&&S.shadeMeshes.indexOf(m)>=0)bad++;});"
+                   "(S.shadeMeshes||[]).forEach(function(m){var a=m.geometry.attributes.color.array;for(var i=0;i<a.length;i+=3){n++;mn=Math.min(mn,a[i]);if(a[i]<0.9)low++;}});"
+                   "return {shade:k3.info().shade,u:S.shadeU&&S.shadeU.value,min:mn,low:n?low/n:0,bad:bad,merged:merged,indexed:indexed,"
+                   "colors:S.root.children.filter(function(m){return m.isMesh&&m.geometry.attributes.color;}).length,warn:k3.info().warnings};})()")
+plan("shade", [
+    {"url": STUDIO % ("kit_screw_compressor", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700, "probe": SHADE_PROBE},
+    {"url": TSTUDIO % ("shadeoff", 800, 500), "wait": "window.k3ready", "settle": 700, "probe": SHADE_PROBE},
+    {"url": STUDIO % ("kit_tank_c_layers", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700,
+     "probe": J % ("(function(){var S=k3.scene,ms={};S.parts.tc.items.forEach(function(m){if(m.material)ms[m.material.uuid]=1;});"
+                   "return {tris:k3.info().triangles,mats:Object.keys(ms).length,warn:k3.info().warnings,calls:k3.info().calls};})()")},
+    {"url": STUDIO % ("m02_tank", 900, 560), "wait": "window.k3ready", "settle": 1600,
+     "probe": J % ("(function(){var S=k3.scene,n=0,o=S.occluded,x=S.settle,s=0;S.occluded=function(){n++;return o.apply(S,arguments);};"
+                   "S.settle=function(){s++;return x.apply(S,arguments);};for(var i=0;i<6;i++){S.frames++;S.updateLabels();}"
+                   "S.occluded=o;S.settle=x;return {occ:n,settle:s,shown:S.labels.filter(function(l){return l.shown;}).length};})()")},
+], "--w=900", "--h=640")
+
 try:
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
         futures = {name: ex.submit(run, shots, *args) for name, (shots, args) in PLANS.items()}
@@ -469,6 +494,17 @@ r = R["edge"]
 ed = r[0].get("probe") or {}
 check("a label whose point is just above the picture is hidden, not cut at the box's edge (the factory trial: a step that "
       "framed one tank left its neighbour's name cut off)", ed.get("text") and ed.get("shown") is False, (ed, r[0].get("errors")))
+
+r = R["shade"]
+a, b, c, d = [(x.get("probe") or {}) for x in r]
+check("the merged meshes share their corners (an indexed mesh, not three corners a triangle)", a.get("merged", 0) > 0 and a.get("indexed") == a.get("merged"), a)
+check("the soft shade is worked out after the first frame and fades in: corners of a model are darker where the sky is shut out",
+      a.get("shade") == "done" and a.get("u") == 1 and a.get("min", 1) < 0.7 and 0.05 < a.get("low", 0) < 0.95, a)
+check("the soft shade leaves a see-through or cut-away part alone", a.get("bad") == 0 and a.get("colors", 0) > 0, a)
+check("\"shade\": \"off\" in the scene: no shade, no vertex colours", b.get("shade") == "off" and b.get("colors") == 0 and b.get("min") == 9, b)
+check("tank_c with \"layers\": every layer and its cut face is a material of its own, no warning",
+      not c.get("warn") and c.get("mats", 0) >= 7 and c.get("tris", 0) > 30000, c)
+check("labels at rest do nothing on a frame that redrew the picture (no occlusion test, no settling)", d.get("occ") == 0 and d.get("settle") == 0 and d.get("shown", 0) > 5, d)
 
 # ---------------------------------------------------------------- every example spec passes the checker
 specs = sorted(glob.glob(os.path.join(KIT, "examples", "*.kit3d.json")))

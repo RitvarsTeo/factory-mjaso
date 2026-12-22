@@ -100,7 +100,42 @@ class _Server(http.server.ThreadingHTTPServer):
 
 
 # read with each picture: the step's camera arrived, then kit3d.js placement() - labels on their parts, nothing floating
-PLACE_JS = "(function(){k3.hold(1);var p=k3.placement();p.warnings=k3.info().warnings||[];return JSON.stringify(p);})()"
+PLACE_JS = ("(function(){k3.hold(1);var p=k3.placement(),S=k3.scene,r=S.r,i=r.info,e=S.envRT,"
+            "sh=S.shadows&&r.shadowMap.enabled?S.sun.shadow.mapSize.x*S.sun.shadow.mapSize.y*4:0,"
+            "en=e?e.width*e.height*4*1.33:0,px=r.getPixelRatio();p.warnings=k3.info().warnings||[];"
+            "p.budget={calls:i.render.calls,tris:i.render.triangles,textures:i.memory.textures,"
+            "mb:Math.round((sh+en+S.W*S.H*px*px*8)/104857.6)/10,dpr:px,first:window.k3firstMs||0};"
+            "return JSON.stringify(p);})()")
+
+# What one scene may cost on a tablet of the Lenovo Yoga Tab 11 kind (Mali-class graphics, 2000 x 1200 screen): the budget
+# is what a scene should stay within, the limit what no scene may pass. Over the budget is said and left to the reviewer;
+# over the limit is a problem to fix. mb = shadow map + studio light + the drawing buffer; first = ms from the scene's
+# build to its first frame on this computer, not throttled (a tablet is about four times slower).
+BUDGET = {"calls": (45, 80, "draw calls", "merge parts of one material, or draw copies of one shape as one (many)"),
+          "tris": (120000, 180000, "triangles", "lower the part's seg, or leave the detail nobody sees"),
+          "mb": (16, 28, "MB of textures and buffers", "turn the shadow or the sharpness down"),
+          "first": (600, 1500, "ms to the first frame", "fewer parts in the first step, or build the scene on the slide before")}
+# What a slow device gives up, in this order, one small step at a time and only while the turn really judders (kit3d.js
+# steady). Full light is where every scene starts. The baked soft shade is never given up: it costs nothing a pixel.
+DROP_ORDER = ["pixel ratio 2 -> 1.5", "lite light: no studio reflections, soft shadows or ground shadow, metal turned down",
+              "pixel ratio 1.5 -> 1"]
+
+
+def budget_findings(steps):
+    """([problem], [note]) from the cost each step's picture read: the most of any step against BUDGET"""
+    worst = {}
+    for p in steps:
+        for k, v in ((p or {}).get("budget") or {}).items() if isinstance(p, dict) else []:
+            if k in BUDGET and isinstance(v, (int, float)):
+                worst[k] = max(worst.get(k, 0), v)
+    problems, notes = [], []
+    for k, v in sorted(worst.items()):
+        budget, limit, what, fix = BUDGET[k]
+        if v > limit:
+            problems.append("budget: %s %s (limit %s) - %s" % (("%d" % v) if k != "mb" else ("%.1f" % v), what, limit, fix))
+        elif v > budget:
+            notes.append("over the budget: %s %s (budget %s) - %s" % (("%d" % v) if k != "mb" else ("%.1f" % v), what, budget, fix))
+    return problems, notes
 FAULT = {"air": "its dot is on empty space, not on the part", "ghost": "its dot is only on a see-through copy of the part",
          "over": "its dot is on %s, not on the part"}
 
@@ -259,6 +294,9 @@ def check(course, module, out=None, size=(720, 450), perf=True):
         if err:
             res[sid]["problems"].append("shots: " + err)
         res[sid]["problems"] += ["placement: " + x for x in placement_problems(steps)]
+        bp, bn = budget_findings(steps)
+        res[sid]["problems"] += bp
+        res[sid]["notes"] = bn
     rows = [res[sid] for sid, _ in specs]
     return {"module": mid, "out": out, "scenes": rows, "ok": not any(r["problems"] for r in rows)}
 
@@ -287,6 +325,9 @@ def audit(files, parts=None, out=None, size=(720, 450)):
         res[sid]["labels_checked"] = len({(l["part"], l["text"]) for p in steps if isinstance(p, dict) for l in p.get("checked") or []})
         res[sid]["labels_off"] = len({(l["part"], l["text"]) for p in steps if isinstance(p, dict) for l in p.get("labels") or []})
         res[sid]["problems"] += ["placement: " + x for x in placement_problems(steps)]
+        bp, bn = budget_findings(steps)
+        res[sid]["problems"] += bp
+        res[sid]["notes"] += bn
     rows = [res[sid] for sid, _ in specs]
     return {"module": "specs", "out": out, "scenes": rows, "ok": not any(r["problems"] for r in rows)}
 
@@ -299,7 +340,9 @@ def report(r):
             if s.get(k):
                 lines.append("      %s: %s" % (k, s[k]))
         lines += ["      - " + p for p in s["problems"]]
+        lines += ["      note: " + p for p in s.get("notes") or [] if p.startswith("over the budget")]
         lines += ["      picture: " + p for p in s.get("shots") or []]
+    lines.append("a slow device gives up, one small step at a time and only while a turn judders: " + "; ".join(DROP_ORDER))
     lines.append("3D: every scene loads, draws and is in time - now the separate visual review" if r["ok"] else
                  "3D: problems above - fix them in the spec (or kit3d_parts.js), rebuild, run this again")
     return "\n".join(lines)
