@@ -173,7 +173,7 @@ plan("ctl", [
 ], "--w=1280", "--h=720")
 
 # ---------------------------------------------------------------- step 3: ground and light
-LIGHT = J % ("(function(){var S=k3.scene,ga=S.groundArt,n=0,dark=0;S.root.traverse(function(o){if(o.isLineSegments&&o.material.color&&o.material.color.r<0.05&&o.userData.noPick){n++;}});"
+LIGHT = J % ("(function(){var S=k3.scene,ga=S.groundArt,n=0,dark=0;S.root.traverse(function(o){if(o.isLineSegments&&o.material.color&&o.material.color.r<0.05&&o.userData.noPick){n+=o.geometry.attributes.position.count/2;}});"
              "return {art:!!ga&&ga.visible,artMap:!!(ga&&ga.material.map),artDepth:ga?ga.material.depthWrite:null,sunX:S.sun.position.x-S.box.getCenter(new THREE.Vector3()).x,"
              "shadow:S.groundMesh?S.groundMesh.material.opacity:null,env:!!S.scene.environment,sunI:S.sun.intensity,edges:n,warn:k3.info().warnings};})()")
 plan("light", [
@@ -182,7 +182,7 @@ plan("light", [
 ], "--w=900", "--h=640")
 
 # ---------------------------------------------------------------- steps 4 and 5: the detailed tank part and the cable part
-PART_PROBE = J % ("(function(){var i=k3.info(),S=k3.scene,e=0;S.root.traverse(function(o){if(o.isLineSegments&&o.userData.noPick)e++;});"
+PART_PROBE = J % ("(function(){var i=k3.info(),S=k3.scene,e=0;S.root.traverse(function(o){if(o.isLineSegments&&o.userData.noPick)e+=o.geometry.attributes.position.count/2;});"
                   "return {ok:i.ok,warn:i.warnings,parts:i.parts,tri:i.triangles,calls:i.calls,states:i.states,edges:e,labels:i.labels.map(function(l){return l.text}),"
                   "pl:(function(){var p=S.placement();return {faults:p.labels.length,checked:p.checked.length,unsup:p.unsupported.length};})()}})()")
 STATES = "k3.step(1)"
@@ -192,6 +192,34 @@ plan("parts", [
     {"do": "k3.step(3)", "settle": 1500, "probe": J % "(function(){return {s:k3.info().states}})()"},
     {"url": STUDIO % ("kit_power_cable", 1100, 640), "wait": "window.k3ready", "settle": 1200, "probe": PART_PROBE},
 ], "--w=1100", "--h=700")
+
+# ---------------------------------------------------------------- round two: the ground reaches the panel colour, the size, the font
+write("ground2", {"label": "test: a crate with a long thin rail beside it", "units": "m", "view": {"az": 30, "el": 24},
+                  "parts": [{"id": "crate", "type": "box", "at": [0, 0.5, 0], "size": [2, 1, 2], "mat": "steel"},
+                            {"id": "rail", "type": "box", "at": [0, 3, 3], "size": [12, 0.03, 0.03], "mat": "steel"}],
+                  "labels": [{"part": "crate", "text": "Crate"}]})
+GROUND2 = J % ("(function(){var S=k3.scene,cs=getComputedStyle(S.wrap.querySelector('canvas')),r=null,c=null;"
+               "S.root.traverse(function(m){if(m.isMesh&&m.userData.part==='rail')r=m.castShadow;if(m.isMesh&&m.userData.part==='crate')c=m.castShadow;});"
+               "var mi=cs.webkitMaskImage||cs.maskImage||'';"
+               "return {mask:(mi.match(/linear-gradient/g)||[]).length,rail:r,crate:c,fade:!!(S.groundMesh&&S.groundMesh.material.onBeforeCompile&&String(S.groundMesh.material.onBeforeCompile).indexOf('smoothstep')>=0)};})()")
+# what is really drawn: the ground left out, the pixels the model covers (alpha), against the picture beside the list
+FILL = J % ("(function(){var S=k3.scene,gl=S.r.getContext(),a=S.groundArt,b=S.groundMesh,va=a&&a.visible,vb=b&&b.visible;if(a)a.visible=false;if(b)b.visible=false;"
+            "S.r.render(S.scene,S.camera);var W=gl.drawingBufferWidth,H=gl.drawingBufferHeight,px=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,px);"
+            "var x0=W,x1=-1,y0=H,y1=-1,x,y;for(y=0;y<H;y++)for(x=0;x<W;x++){if(px[(y*W+x)*4+3]>24){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}"
+            "if(a)a.visible=va;if(b)b.visible=vb;var w=(x1-x0+1)/W,h=(y1-y0+1)/H;return {w:w,h:h,m:Math.max(w,h),size:k3.info().size};})()")
+FONTS = J % ("(function(){var r=document.querySelector('.k3-row'),b=document.querySelector('.k3-btn'),ok=false;"
+             "ok=window.__inter==='loaded';"
+             "return {row:r?getComputedStyle(r).fontFamily:'',btn:b?getComputedStyle(b).fontFamily:'',loaded:ok};})()")
+LOADF = "document.fonts.load('600 18px Inter').then(function(f){window.__inter=f.length&&f[0].status})"
+plan("round2", [
+    {"url": TSTUDIO % ("ground2", 900, 560), "wait": "window.k3ready", "settle": 800, "probe": GROUND2},
+    {"url": STUDIO % ("kit_hydrant_station", 1280, 720), "wait": "window.k3ready", "settle": 1200, "probe": FILL},
+    {"url": STUDIO % ("kit_screw_compressor", 1280, 720), "wait": "window.k3ready", "settle": 1200, "probe": FILL},
+    {"url": STUDIO % ("m01_hull", 1280, 720), "wait": "window.k3ready", "settle": 1200, "probe": FILL},
+    {"url": STUDIO % ("m02_tank", 1280, 720), "wait": "window.k3ready", "settle": 1200, "probe": FILL},
+    {"url": STUDIO % ("kit_screw_compressor", 1280, 720), "wait": "window.k3ready", "do": LOADF, "settle": 1800, "probe": FONTS},
+    {"url": DECK_FS, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()", "document.getElementById('btnNext').click()"], "settle": 3500, "probe": FONTS},
+], "--w=1280", "--h=800")
 
 try:
     import concurrent.futures
@@ -233,13 +261,13 @@ for what, x in zip(("the studio page", "a deck"), R["ctl"]):
 
 a, b = [(x.get("probe") or {}) for x in R["light"]]
 check("step 3: the model stands on a soft ground picture drawn once (a texture, no depth write), and its flat shadow is faint",
-      a.get("art") and a.get("artMap") and a.get("artDepth") is False and (a.get("shadow") or 1) <= 0.12, a)
+      a.get("art") and a.get("artMap") and a.get("artDepth") is False and (a.get("shadow") or 1) <= 0.25, a)
 check("step 3: the light comes from one side (the left), strong against a dim room", (a.get("sunX") or 0) < 0 and (a.get("sunI") or 0) >= 2, a)
-check("step 3: cut faces have thin dark edges", (a.get("edges") or 0) >= 4, a)
+check("step 3: cut faces have thin dark edges", (a.get("edges") or 0) >= 40, a)
 check("step 3: a scene with a floor of its own gets no second ground", not b.get("art"), b)
 
 t, t2, t3, cb = [(x.get("probe") or {}) for x in R["parts"]]
-SUBS = ("shell", "insulation", "cladding", "hull", "saddles", "dome", "sump", "pump", "gauge", "spray", "relief", "mast", "lines", "liquid")
+SUBS = ("shell", "insulation", "cladding", "hull", "saddles", "dome", "sump", "pump", "gauge", "spray", "relief", "mast", "lines", "bulkhead", "seams", "vapour", "valves", "liquid")
 check("step 4: the hold part builds with no warning, every piece is a part that can be picked", t.get("ok") and not t.get("warn")
       and all("tc_" + s in (t.get("parts") or []) for s in SUBS), (t.get("warn"), t.get("parts")))
 check("step 4: the part stays inside the tablet budget (< 120,000 triangles, < 80 draw calls)", 0 < (t.get("tri") or 0) < 120000 and 0 < (t.get("calls") or 0) < 80, (t.get("tri"), t.get("calls")))
@@ -249,7 +277,17 @@ check("step 4: the modes are steps: cool-down, discharge (level falls) and relie
       (t2.get("s") or {}).get("tc.discharge") == 1 and (t2.get("s") or {}).get("tc.level", 1) < 0.3 and (t3.get("s") or {}).get("tc.relief") == 1, (t2, t3))
 check("step 5: the cable builds with its four layers as parts, thin dark edges on the cut faces, a few thousand triangles",
       cb.get("ok") and not cb.get("warn") and all("cable_" + s in (cb.get("parts") or []) for s in ("core", "insulation", "screen", "sheath"))
-      and (cb.get("edges") or 0) >= 4 and 0 < (cb.get("tri") or 0) < 20000, cb)
+      and (cb.get("edges") or 0) >= 40 and 0 < (cb.get("tri") or 0) < 20000, cb)
+
+g2, f1, f2, f3, f4, fo1, fo2 = [(x.get("probe") or {}) for x in R["round2"]]
+check("round 2: the canvas fades into the panel at every edge (a mask on all four sides), so the ground has no hard line where it ends",
+      g2.get("mask") == 2, g2)
+check("round 2: the cast shadow fades with distance and a thin rail casts none, a crate does", g2.get("fade") and g2.get("rail") is False and g2.get("crate") is True, g2)
+for what, f in (("the hydrant", f1), ("the compressor", f2), ("the hull", f3), ("the tank", f4)):
+    check("round 2: %s fills at least 80%% of the picture's width or height beside the list" % what, f.get("m", 0) >= 0.8, f)
+for what, f in (("the studio page", fo1), ("a deck", fo2)):
+    check("round 2: in %s the list and the buttons are set in Inter, and Inter is loaded" % what,
+          (f.get("loaded") or what == "a deck") and "Inter" in (f.get("row") or "") and "Inter" in (f.get("btn") or ""), f)
 
 srv.shutdown()
 shutil.rmtree(TMP, ignore_errors=True)

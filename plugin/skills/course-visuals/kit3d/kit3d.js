@@ -388,7 +388,8 @@
       var g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(seg2, 3));
       spin(g);
-      k.lines(Array.prototype.slice.call(g.attributes.position.array), EDGE, { opacity: 0.7 });
+      k.g.updateMatrixWorld(true); g.applyMatrix4(k.g.matrixWorld);
+      (k.S.edgeBin = k.S.edgeBin || []).push.apply(k.S.edgeBin, Array.prototype.slice.call(g.attributes.position.array));        /* one set of lines for the whole scene */
       g.dispose();
     }
     function edges(g) {
@@ -415,6 +416,7 @@
       var r0 = r, r1 = r + (L.t || 0.05), ua = L.from != null ? L.from : o.from, ub = L.to != null ? L.to : o.to;
       var hA = h > 0 && L.from == null, hB = h > 0 && L.to == null, mat = k.mat(L.mat || 'steel'), cutMat = L.cut ? k.mat(L.cut) : mat;
       r = r1;
+      if (L.sector) { piece(r0, r1, ua, ub, hA, hB, mat, cutMat, s0, s1, false, false); return; }      /* only the sector, end to end */
       if (L.peel == null || L.peel <= ua || L.peel >= ub) { piece(r0, r1, ua, ub, hA, hB, mat, cutMat, 0, TAU, false, false); return; }
       piece(r0, r1, ua, L.peel, hA, false, mat, cutMat, 0, TAU, false, true);      /* the ring, up to where it is peeled back */
       piece(r0, r1, L.peel, ub, false, hB, mat, cutMat, s0, s1, true, false);      /* beyond it, the sector that stays */
@@ -589,6 +591,7 @@
       });
       k.cur = null;
     });
+    if (S.edgeBin && S.edgeBin.length) { k.cur = null; k.g = S.root; k.lines(S.edgeBin, '#0A182E', { opacity: 0.7 }); }       /* the cut faces' thin edges: one draw */
     S.scene.updateMatrixWorld(true);
     S.measure();
     S.light();
@@ -647,13 +650,27 @@
     }
     if (bx.isEmpty()) { bx.set(new T.Vector3(-1, -1, -1), new T.Vector3(1, 1, 1)); }
     S.box = bx;
+    if (!(S.spec.box && S.spec.box.length === 6)) { bx.__pts = S.piecePts(Object.keys(S.parts)); }
+  };
+  /* the corners of every piece's own box: the picture is fitted to what is drawn, not to the one box round it all */
+  P.piecePts = function (keys) {
+    var S = this, out = [], i;
+    keys.forEach(function (k0) {
+      var p = S.parts[k0];
+      if (!p || p.noFrame || !p.ibx) { return; }
+      p.ibx.forEach(function (b) {
+        if (b.isEmpty()) { return; }
+        for (i = 0; i < 8; i++) { out.push(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z); }
+      });
+    });
+    return out.length ? out : null;
   };
 
   /* the sun stands up and to the front-left of the scene; its shadow box covers the scene */
   P.light = function () {
     var S = this, c = new T.Vector3(), sz = new T.Vector3();
     S.box.getCenter(c); S.box.getSize(sz);
-    var R = 0.5 * sz.length() + 0.5, sun = S.sun, dir = v3(S.spec.sun, [-0.38, 0.7, 0.6]);
+    var R = 0.5 * sz.length() + 0.5, sun = S.sun, dir = v3(S.spec.sun, [-0.3, 0.95, 0.5]);
     var dv = new T.Vector3(dir[0], dir[1], dir[2]).normalize();
     sun.position.set(c.x + dv.x * R * 2.2, c.y + dv.y * R * 2.2, c.z + dv.z * R * 2.2);
     sun.target.position.copy(c);
@@ -702,7 +719,15 @@
     } else if (S.groundArt) { S.groundArt.visible = false; }
     if (S.shadows && S.spec.ground !== false && !floored) {
       if (!S.groundMesh) {
-        var gm = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: num(S.spec.ground_shadow, 0.11) }));
+        var sm2 = new T.ShadowMaterial({ opacity: num(S.spec.ground_shadow, 0.22) });
+        /* the cast shadow fades with its distance from the model and is gone before the plane ends (one plane, a few operations) */
+        sm2.onBeforeCompile = function (sh) {
+          sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vQ;\nvoid main() {\n  vQ = position.xy;');
+          sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vQ;\nvoid main() {')
+            .replace('gl_FragColor = vec4( color, opacity * ( 1.0 - getShadowMask() ) );',
+              'gl_FragColor = vec4( color, opacity * ( 1.0 - smoothstep( 0.1, 0.48, length( vQ ) ) ) * ( 1.0 - getShadowMask() ) );');
+        };
+        var gm = new T.Mesh(new T.PlaneGeometry(1, 1), sm2);
         gm.rotation.x = -Math.PI / 2;
         gm.receiveShadow = true; gm.castShadow = false;
         gm.userData.keep = true; gm.userData.noFrame = true;
@@ -710,7 +735,17 @@
         S.scene.add(gm);
         S.groundMesh = gm;
       }
-      S.groundMesh.scale.set(R * 2.6, R * 2.6, 1);
+      S.groundMesh.scale.set(Math.max(sz.x, 0.5 * sz.y) * 2.2, Math.max(sz.z, 0.5 * sz.y) * 2.2, 1);
+      /* thin things (rails, rods, frame lines) cast no shadow: a long hard stripe on the ground says nothing */
+      var thin = new T.Vector3(), sc = sz.length();
+      S.root.traverse(function (m) {
+        if (!m.isMesh || !m.castShadow || m.isInstancedMesh || !m.geometry) { return; }
+        if (!m.geometry.boundingBox) { m.geometry.computeBoundingBox(); }
+        m.geometry.boundingBox.getSize(thin);
+        thin.multiply(m.getWorldScale(new T.Vector3()));
+        var s2 = [thin.x, thin.y, thin.z].sort(function (a, b) { return a - b; });
+        if (s2[1] < 0.015 * sc) { m.castShadow = false; }
+      });
       S.groundMesh.position.set(c.x, S.box.min.y - Math.max(0.002, sz.y * 0.002), c.z);
     }
     /* "ground": "grid" - the studio floor: a faint metre grid under the model, so its size reads (lite light keeps it) */
@@ -1012,6 +1047,7 @@
         else if (cx2 < W * 0.7 && cl < 8) { x0 = Math.max(x0, cx2 + 16); S.offsetView = true; }        /* the card on the left */
       }
     }
+    if (S.pinN && !(S.cap && S.cap.offsetHeight)) { top = Math.min(top, 24); }       /* pins sit on the parts: no room kept above for plates */
     top = Math.min(top, H * 0.2); bot = Math.min(bot, ch && cw > W * 0.55 ? H * 0.34 : H * 0.25);   /* a bar of buttons: never over the model */
     return { x0: x0, x1: x1, y0: top, y1: H - bot };
   };
@@ -1020,9 +1056,14 @@
     var S = this, bs = S.basis(az, el0), c = new T.Vector3(), corners = [], i;
     b.getCenter(c);
     var mn = b.min, mx = b.max;
-    for (i = 0; i < 8; i++) {
-      var p = new T.Vector3(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z).sub(c);
-      corners.push([p.dot(bs.r), p.dot(bs.u), p.dot(bs.dir)]);
+    var fp = b.__pts, p = new T.Vector3();
+    if (fp && fp.length > 24) {
+      for (i = 0; i < fp.length; i += 3) { p.set(fp[i], fp[i + 1], fp[i + 2]).sub(c); corners.push([p.dot(bs.r), p.dot(bs.u), p.dot(bs.dir)]); }
+    } else {
+      for (i = 0; i < 8; i++) {
+        p.set(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z).sub(c);
+        corners.push([p.dot(bs.r), p.dot(bs.u), p.dot(bs.dir)]);
+      }
     }
     var W = S.W || 640, H = S.H || 400, rs = S.reserve(), th = Math.tan(S.camera.fov * DEG / 2), asp = W / H;
     var nx0 = rs.x0 / W * 2 - 1, nx1 = rs.x1 / W * 2 - 1, ny0 = 1 - rs.y1 / H * 2, ny1 = 1 - rs.y0 / H * 2;
@@ -1030,17 +1071,17 @@
     var sx = 0, sy = 0, D = 0, it, q, x, y, minx, maxx, miny, maxy, z, mid0 = null;
     if (S.offsetView) {                                  /* the room is off-centre: the size comes from the model's own width, not from how far the target has moved */
       var lo0 = 1e9, hi0 = -1e9;
-      for (i = 0; i < 8; i++) { lo0 = Math.min(lo0, corners[i][0]); hi0 = Math.max(hi0, corners[i][0]); }
+      for (i = 0; i < corners.length; i++) { lo0 = Math.min(lo0, corners[i][0]); hi0 = Math.max(hi0, corners[i][0]); }
       mid0 = (lo0 + hi0) / 2;
     }
     for (it = 0; it < 6; it++) {
       D = 0;                                             /* the closest distance where every corner fits the half-sizes */
-      for (i = 0; i < 8; i++) {
+      for (i = 0; i < corners.length; i++) {
         q = corners[i];
         D = Math.max(D, q[2] + Math.abs(q[0] - (mid0 == null ? sx : mid0)) / (hw * th * asp), q[2] + Math.abs(q[1] - sy) / (hh * th));
       }
       minx = miny = 1e9; maxx = maxy = -1e9;
-      for (i = 0; i < 8; i++) {
+      for (i = 0; i < corners.length; i++) {
         q = corners[i]; z = Math.max(D - q[2], 1e-3);
         x = (q[0] - sx) / (z * th * asp); y = (q[1] - sy) / (z * th);
         minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y);
@@ -1060,7 +1101,7 @@
     if (v.frame && v.frame.length) { b = S.boxOf(v.frame) || S.box; }
     /* the distance and the centre come from the box and the panel alone: an old scene's step "zoom" and "target" (hand-set
        distances that cropped the picture or left it small) are read and left unused, "fill" is kept as a margin hint */
-    var f = S.fit(b, az, el0, clamp(num(v.fill, num(home.fill, 0.94)), FILL_MIN, FILL_MAX));
+    var f = S.fit(b, az, el0, clamp(num(v.fill, num(home.fill, S.pinN ? 0.97 : 0.94)), FILL_MIN, S.pinN ? 0.97 : FILL_MAX));
     if (!v.frame || !v.frame.length) { S.fitDist = f.d; }
     var zoom = f.d / (S.fitDist || f.d);
     return { az: az, el: el0, zoom: zoom, tx: f.tx, ty: f.ty, tz: f.tz };
@@ -1072,7 +1113,11 @@
       if (p && p.box && !p.box.isEmpty()) { b.union(p.box); }
       else if (S.spec.groups && S.spec.groups[k0]) { var g = S.boxOf(S.spec.groups[k0]); if (g) { b.union(g); } }
     });
-    return b.isEmpty() ? null : b;
+    if (b.isEmpty()) { return null; }
+    var all = [];
+    keys.forEach(function (k0) { S.keysOf(k0).forEach(function (x) { if (all.indexOf(x) < 0) { all.push(x); } }); });
+    b.__pts = S.piecePts(all);
+    return b;
   };
   P.homeFit = function () {
     var S = this, v = (S.spec.view || {});
@@ -2207,9 +2252,10 @@
     var S = this;
     if (!S.ok) { return { ok: false, why: S.why || '', warnings: S.warnings || [] }; }
     var c = [], i, mn = S.box.min, mx = S.box.max, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, p = new T.Vector3();
-    for (i = 0; i < 8; i++) {
-      p.set(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z).project(S.camera);
-      c.push(p.x, p.y);
+    var cs = S.cornersOf(S.box);
+    for (i = 0; i < cs.length; i += 3) {
+      p.set(cs[i], cs[i + 1], cs[i + 2]).project(S.camera);
+      if (c.length < 16) { c.push(p.x, p.y); }
       x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
     }
     var lr = S.labelLayer.getBoundingClientRect();
@@ -2232,12 +2278,19 @@
     };
   };
   P.snapshot = function () { this.frame(); return this.r.domElement.toDataURL('image/png'); };
+  P.cornersOf = function (b) {
+    var o = b.__pts;
+    if (o && o.length > 24) { return o; }
+    return [b.min.x, b.min.y, b.min.z, b.max.x, b.min.y, b.min.z, b.min.x, b.max.y, b.min.z, b.max.x, b.max.y, b.min.z,
+            b.min.x, b.min.y, b.max.z, b.max.x, b.min.y, b.max.z, b.min.x, b.max.y, b.max.z, b.max.x, b.max.y, b.max.z];
+  };
   /* a box on the screen as it is drawn now: [x0, y0, x1, y1] in px of the panel (a corner behind the camera: infinite) */
   P.screenBox = function (b) {
     var S = this, p = new T.Vector3(), x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, i;
     S.camera.updateMatrixWorld();
-    for (i = 0; i < 8; i++) {
-      p.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(S.camera);
+    var cs = S.cornersOf(b);
+    for (i = 0; i < cs.length; i += 3) {
+      p.set(cs[i], cs[i + 1], cs[i + 2]).project(S.camera);
       if (p.z > 1) { return [-1e9, -1e9, 1e9, 1e9]; }
       x0 = Math.min(x0, (p.x * 0.5 + 0.5) * S.W); x1 = Math.max(x1, (p.x * 0.5 + 0.5) * S.W);
       y0 = Math.min(y0, (-p.y * 0.5 + 0.5) * S.H); y1 = Math.max(y1, (-p.y * 0.5 + 0.5) * S.H);
@@ -2633,7 +2686,7 @@
     "power_cable": {"family": "equipment", "at": "the cable's middle, axis along x", "subs": ["core", "insulation", "screen", "sheath"],
                     "about": "a power cable with its layers peeled back: copper conductor with bare strands, insulation, metal screen, outer sheath, each cut face drawn (drawn large)"},
     "tank_c_hold": {"family": "tanks", "at": "the tank's axis centre", "states": ["level", "cool", "discharge", "relief"],
-                    "subs": ["shell", "insulation", "cladding", "hull", "saddles", "dome", "sump", "pump", "gauge", "spray", "relief", "mast", "lines", "liquid"],
+                    "subs": ["shell", "insulation", "cladding", "hull", "saddles", "dome", "sump", "pump", "gauge", "spray", "relief", "mast", "lines", "bulkhead", "seams", "vapour", "valves", "liquid"],
                     "about": "a Type C cargo tank in its hold, cut along the centre line: hull section, deck, saddles on wood, the wall in three peeled layers, dome, deepwell pump, spray line, relief valves, vent mast, deck lines, liquid; cool-down, discharge and relief as states"},
     "scupper_plug": {"family": "safety", "at": "the opening's centre in the deck's top", "states": ["shut"],
                      "about": "a deck scupper: the opening, the pipe led overboard, the spill coaming and the plug on its chain (seated or lifted)"},
@@ -7151,8 +7204,9 @@
 
     /* hull around the hold */
     k.sub(id + '_hull', { name: 'Hull' });
+    k.box(2 * HE, 0.07, 1.77, mHold, 0, -3.25, -3.4, { rx: 0.8255 });
     k.box(2 * HE, 0.08, 7.5, mHold, 0, TT - 0.04, -0.25); k.box(2 * HE, 0.09, 8.4, mHull, 0, KEEL, -0.7);
-    k.box(2 * HE, DECK + 2.6, 0.07, mHold, 0, (DECK - 2.6) / 2, -4); k.box(2 * HE, DECK - KEEL, 0.09, mHull, 0, (DECK + KEEL) / 2, SIDE);
+    k.box(2 * HE, DECK + 2.6, 0.07, mHold, 0, (DECK - 2.6) / 2, -4); k.box(2 * HE, TT - KEEL, 0.09, mHull, 0, (TT + KEEL) / 2, SIDE);
     for (x = -HE + 0.03; x <= HE; x += (2 * HE - 0.06) / 10) {
       var web = new T.Shape(); web.moveTo(-3.5, KEEL + 0.04); web.lineTo(4.88, KEEL + 0.04); web.lineTo(4.88, -2.6); web.lineTo(4, -2.6); web.lineTo(2.8, TT - 0.06); web.lineTo(-3.5, TT - 0.06); web.closePath();
       [-2.6, -1.2, 0.8, 1.7, 3.1].forEach(function (z) { var h = new T.Path(); h.absellipse(z, (TT + KEEL) / 2, 0.3, 0.24, 0, 2 * PI, true); web.holes.push(h); });
@@ -7189,27 +7243,28 @@
     /* the dome with the pump column and the sump, each a sub-part */
     k.sub(id + '_dome', { name: 'Dome' });
     k.push([DX, 0, 0]);
-    k.layers({ axis: 'y', from: 2, to: LID - 0.1, r: DR, layers: [{ mat: { color: '#c3c9ce', rough: 0.42, metal: 0.8 }, t: 0.07, cut: cutC }, { mat: { color: '#e3c478', rough: 0.95, metal: 0 }, t: 0.22, cut: foamCut },
-      { mat: { color: '#ccd3d8', rough: 0.33, metal: 0.7 }, t: 0.03, cut: cutC }], section: [180, 360], seg: 36 });
-    k.cyl('y', DR + 0.36, 0.2, mFl, 0, LID - 0.1, 0, { seg: 32, open: true, t0: PI, tl: PI });
-    k.anchor('label', [0, LID - 0.1, -DR * 0.6]);
+    k.layers({ axis: 'y', from: 2, to: LID - 0.1, r: DR, layers: [{ mat: { color: '#c3c9ce', rough: 0.42, metal: 0.8 }, t: 0.07, cut: cutC, sector: true }, { mat: { color: '#e3c478', rough: 0.95, metal: 0 }, t: 0.22, cut: foamCut, sector: true },
+      { mat: { color: '#ccd3d8', rough: 0.33, metal: 0.7 }, t: 0.03, cut: cutC, sector: true }], section: [180, 360], seg: 36 });
+    k.cyl('y', DR + 0.36, 0.2, mFl, 0, LID - 0.1, 0, { seg: 32, open: true, t0: PI / 2, tl: PI });
+    k.anchor('label', [0, LID - 0.6, -(DR + 0.15)]);
     k.pop();
     k.sub(id + '_sump', { name: 'Sump' });
     k.push([DX, 0, 0]);
-    k.layers({ axis: 'y', from: SY, to: -2.3, r: SR, layers: [{ mat: { color: '#c3c9ce', rough: 0.42, metal: 0.8 }, t: 0.06, cut: cutC }, { mat: { color: '#e3c478', rough: 0.95, metal: 0 }, t: 0.18, cut: foamCut }], section: [180, 360], seg: 24 });
+    k.layers({ axis: 'y', from: SY, to: -2.3, r: SR, layers: [{ mat: { color: '#c3c9ce', rough: 0.42, metal: 0.8 }, t: 0.06, cut: cutC, sector: true }, { mat: { color: '#e3c478', rough: 0.95, metal: 0 }, t: 0.18, cut: foamCut, sector: true }], section: [180, 360], seg: 24 });
+    k.cyl('y', SR + 0.24, 0.06, k.mat({ color: '#e3c478', rough: 0.95, metal: 0 }), 0, SY - 0.03, 0, { seg: 24, t0: PI / 2, tl: PI });
     k.anchor('label', [0, SY - 0.1, -0.6]);
     k.pop();
 
     k.sub(id + '_pump', { name: 'Deepwell pump' });
     k.push([PX, 0, PZ]);
-    k.cyl('y', 0.17, LID + 2.35, mPipe, 0, (LID - 2.35) / 2, 0, { seg: 24, open: true, t0: PI, tl: PI });
-    [-1.2, 0.2, 1.6, 3].forEach(function (yy) { k.cyl('y', 0.3, 0.1, mFl, 0, yy, 0, { seg: 20, open: true, t0: PI, tl: PI }); });
+    k.cyl('y', 0.17, LID + 2.35, mPipe, 0, (LID - 2.35) / 2, 0, { seg: 24, open: true, t0: PI / 2, tl: PI });
+    [-1.2, 0.2, 1.6, 3].forEach(function (yy) { k.cyl('y', 0.3, 0.1, mFl, 0, yy, 0, { seg: 20, open: true, t0: PI / 2, tl: PI }); });
     k.cyl('y', 0.33, 0.5, mMotor, 0, -2.55, 0, { seg: 24 }); k.cyl('y', 0.2, 0.3, mBrass, 0, -2.8, 0, { seg: 16 });
     k.cyl('y', 0.36, 0.07, mFl, 0, LID + 0.035, 0, { seg: 28 }); k.cyl('y', 0.25, 0.42, mPipe, 0, LID + 0.25, 0, { seg: 28 }); k.cyl('y', 0.16, 0.22, mDark, 0, LID + 0.62, 0, { seg: 20 });
     k.cyl('y', 0.29, 0.86, mMotor, 0, LID + 1.22, 0, { seg: 28 }); k.cyl('y', 0.34, 0.16, mMotor, 0, LID + 1.7, 0, { seg: 28, r2: 0.28 });
     for (i = 0; i < 14; i++) { k.box(0.07, 0.74, 0.016, mMotor, 0.32 * Math.cos(i / 14 * 2 * PI), LID + 1.2, 0.32 * Math.sin(i / 14 * 2 * PI), { ry: -i / 14 * 2 * PI }); }
     var spin = k.cyl('y', 0.04, LID + 3.3, mPipe, 0, (LID - 2.4) / 2, 0, { seg: 10, keep: true });
-    k.anchor('label', [0, 0.9, 0.3]);
+    k.anchor('label', [0, 0.9, -0.16]);
     k.pop();
     k.anim(id + '.discharge', function (t, on) { if (on) { spin.rotation.y = -t * 12; } return on; });
 
@@ -7249,18 +7304,63 @@
     k.anchor('label', [-4.5, 3.95, -2.1]);
     k.part(id);
 
-    /* the liquid: the section face and its surface, level 0..1 of the diameter; see-through, clipped at the level */
+    /* the swash bulkhead: a half plate with rings of holes, braced across, standing in the tank */
+    k.sub(id + '_bulkhead', { name: 'Swash bulkhead' });
+    var bs = new T.Shape(); bs.absarc(0, 0, R - 0.01, -PI / 2, PI / 2, false); bs.closePath();
+    [[0.55, 2], [1.15, 4], [1.75, 6], [2.25, 8]].forEach(function (rn) {
+      for (i = 0; i < rn[1]; i++) {
+        var ba = -PI / 2 + (i + 0.5) / rn[1] * PI, bh = new T.Path();
+        bh.absarc(rn[0] * Math.cos(ba), rn[0] * Math.sin(ba), 0.16, 0, 2 * PI, true); bs.holes.push(bh);
+      }
+    });
+    var bg = new T.ExtrudeGeometry(bs, { depth: 0.06, bevelEnabled: false, curveSegments: 24 }); bg.rotateY(PI / 2);
+    k.add(bg, M('#bfc6cb', 0.5, 0.6), -0.1, 0, 0);
+    k.box(0.064, 2 * R - 0.02, 0.012, mCut, -0.07, 0, 0.002);
+    [-1.45, 0.02, 1.45].forEach(function (yy) { k.box(0.16, 0.05, Math.sqrt(R * R - yy * yy) - 0.03, M('#bfc6cb', 0.5, 0.6), 0.03, yy, -Math.sqrt(R * R - yy * yy) / 2); });
+    k.anchor('label', [-0.07, 0.55, -0.4]);
+
+    /* shell seams (weld rings on the inside) and the stiffening rings over the saddles, in the section */
+    k.sub(id + '_seams', { name: 'Stiffening rings' });
+    [-4.4, -2.9, -1.45, 0.8, 4.4].forEach(function (sx) { k.cyl('x', R - 0.004, 0.04, mFl, sx, 0, 0, { seg: 48, open: true, t0: PI / 2, tl: PI }); });
+    [-3.9, 3.9].forEach(function (sx) { k.cyl('x', R - 0.04, 0.32, M('#a8b1b8', 0.45, 0.7), sx, 0, 0, { seg: 48, open: true, t0: PI / 2, tl: PI }); });
+    k.anchor('label', [-2.9, -R + 0.3, -R * 0.2]);
+
+    /* the vapour space: the empty top of the tank, a faint haze you can pick */
+    k.sub(id + '_vapour', { name: 'Vapour space' });
+    k.box(3.2, 1.0, 2.2, k.basic('#e8c27a', 0.1), 4.1, 1.75, -1.1, { cast: false, keep: true });
+    k.anchor('label', [4.1, 1.75, -0.5]);
+
+    /* three gate valves on the deck lines */
+    k.sub(id + '_valves', { name: 'Deck valves' });
+    [[5.3, -2.1, 0.15], [6.1, -2.75, 0.15], [4.7, -3.35, 0.08]].forEach(function (vv) {
+      var vx = vv[0], vz = vv[1], vr = vv[2];
+      k.ball(vr * 1.6, mMotor, vx, 3.95, vz, { seg: 16 });
+      flange('x', vr, vx - vr * 2, 3.95, vz); flange('x', vr, vx + vr * 2, 3.95, vz);
+      k.cyl('y', vr * 0.8, vr * 2.4, mMotor, vx, 3.95 + vr * 2, vz, { seg: 14 });
+      k.cyl('y', vr * 0.2, vr * 4, M('#7d868e', 0.4, 0.9), vx, 3.95 + vr * 4, vz, { seg: 8 });
+      k.ring('y', vr * 1.5, vr * 0.16, mRelief, vx, 3.95 + vr * 5.2, vz, { seg: 20 });
+    });
+    k.anchor('label', [5.3, 3.95 + 0.15 * 5.2 + 0.2, -2.1]);
+    k.part(id);
+
+    /* the liquid: the section face and its surface, level 0..1 of the diameter. Deeper blue towards the bottom, a bright
+       line where it meets the air; see-through, clipped at the level */
     k.sub(id + '_liquid', { name: 'Liquid cargo' });
-    var lim = k.clip([0, -1, 0], 0), lm = k.basic('#5aaee6', 0.5, { clippingPlanes: [lim.plane] });
+    var lim = k.clip([0, -1, 0], 0), lim2 = k.clip([0, -1, 0], 0);
+    var lm = k.basic('#62b4ea', 0.55, { clippingPlanes: [lim.plane] }), lm2 = k.basic('#0f4f96', 0.42, { clippingPlanes: [lim2.plane] });
     var ls = new T.Shape(); ls.moveTo(-HL, -R); ls.lineTo(HL, -R); ls.absarc(HL, 0, R, -PI / 2, PI / 2, false); ls.lineTo(-HL, R); ls.absarc(-HL, 0, R, PI / 2, 3 * PI / 2, false); ls.closePath();
-    k.add(new T.ShapeGeometry(ls, 40), lm, 0, 0, 0.012, { cast: false, keep: true });
-    var surf = k.add(new T.BoxGeometry(1, 0.012, 1), k.basic('#c8e6f7', 0.7), 0, 0, 0, { cast: false, keep: true });
+    var lg = new T.ShapeGeometry(ls, 40);
+    k.add(lg, lm, 0, 0, 0.012, { cast: false, keep: true });
+    k.add(lg, lm2, 0, 0, 0.014, { cast: false, keep: true });
+    var surf = k.add(new T.BoxGeometry(1, 0.012, 1), k.basic('#cfe9f8', 0.75), 0, 0, 0, { cast: false, keep: true });
+    var line = k.add(new T.BoxGeometry(1, 0.04, 0.01), k.basic('#f4fbff', 0.95), 0, 0, 0.02, { cast: false, keep: true });
     k.anchor('label', [-HL * 0.3, -R * 0.6, 0.05]);
     k.state(id + '.level', num(p.level, 0.7), function (v) {
       var h = -R + v * 2 * R, c = Math.sqrt(Math.max(0, R * R - h * h));
-      lim.set(h);
+      lim.set(h); lim2.set(h - 1.6);
       surf.scale.set(Math.max(0.01, 2 * HL + 2 * c), 1, Math.max(0.01, c)); surf.position.set(0, h, -c / 2);
-      surf.visible = v > 0.02 && v < 0.98;
+      line.scale.set(Math.max(0.01, 2 * HL + 2 * c), 1, 1); line.position.set(0, h, 0.02);
+      surf.visible = line.visible = v > 0.02 && v < 0.98;
     });
     k.part(id);
 

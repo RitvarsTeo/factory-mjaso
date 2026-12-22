@@ -11,6 +11,8 @@
     {"part": "tc_shell", "text": "Tank shell"},
     {"part": "tc_insulation", "text": "Insulation"},
     {"part": "tc_saddles", "text": "Saddles"},
+    {"part": "tc_bulkhead", "text": "Swash bulkhead"},
+    {"part": "tc_vapour", "text": "Vapour space"},
     {"part": "tc_liquid", "text": "Liquid cargo"},
     {"part": "tc_pump", "text": "Deepwell pump"},
     {"part": "tc_sump", "text": "Sump"},
