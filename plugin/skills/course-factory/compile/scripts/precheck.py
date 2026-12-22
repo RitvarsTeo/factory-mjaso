@@ -395,12 +395,14 @@ PLACEHOLDER = re.compile(r"(?:^|/)_placeholder_[^/]+\.png$")
 
 def sheet_photos(build):
     """(screen id, picture, reuse_why given) of every photograph a build sheet places - a slide's or a question's picture,
-    its inset, its tiles"""
+    its inset, its tiles, a played task's photograph and its steps' own"""
     for sid, b in sorted((build.get("screens") or {}).items()):
         if not isinstance(b, dict):
             continue
         ins = b.get("inset") if isinstance(b.get("inset"), dict) else {}
-        rels = [b.get(k) for k in ("figure", "figure_b", "aside")] + [ins.get("photo")]
+        rels = [b.get(k) for k in ("figure", "figure_b", "aside", "photo")] + [ins.get("photo")]
+        own = b.get("step_photos") or []
+        rels += list(own.values()) if isinstance(own, dict) else own if isinstance(own, list) else [own]
         rels += [(t.get("photo") or t.get("figure")) if isinstance(t, dict) else t for t in b.get("tiles") or b.get("items") or []]
         why = bool(str(b.get("reuse_why") or "").strip())
         for rel in dict.fromkeys(str(r or "").replace("\\", "/") for r in rels):

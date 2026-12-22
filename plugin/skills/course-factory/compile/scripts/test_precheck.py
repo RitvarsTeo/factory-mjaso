@@ -244,6 +244,11 @@ def main():
         tc.cs.save(os.path.join(sdir, "M02.build.json"), {"module": 2, "screens": {"q04": {"figure": "assets/img/m02_q04.png",
                                                                                           "reuse_why": "the same valve, asked"}}})
         check("\"reuse_why\" in the build sheet lets it stand", precheck.course_twins(c, 2) == ([], []), precheck.course_twins(c, 2))
+        played = {"screens": {"p01": {"photo": "assets/img/job.jpg", "step_photos": {"1": "assets/img/job.jpg", "3": "assets/img/valve.jpg"}},
+                              "q01": {"photo": "assets/img/deck.jpg"}, "q02": {"figure": "q02.n2d.json"}}}
+        got = [(sid, rel) for sid, rel, _ in precheck.sheet_photos(played)]
+        check("a played task's photograph and its steps' own are photographs of the sheet, each once a screen", got ==
+              [("p01", "assets/img/job.jpg"), ("p01", "assets/img/valve.jpg"), ("q01", "assets/img/deck.jpg")], got)
         code, out = run(PRE, c, "--module", "1")
         check("the pre-check says it (a note in the earlier module)", code == 0 and "FINAL f01" in out and "L58" in out, out)
 
