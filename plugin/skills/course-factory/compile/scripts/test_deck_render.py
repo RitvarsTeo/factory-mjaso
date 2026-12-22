@@ -514,6 +514,10 @@ def main():
     check("... and the text the editor and the script check read is still the approved words",
           "35 °C instead of 45 °C?" in re.sub(r"<[^>]+>", "", out) and "2 199 mm2, 44 %" in re.sub(r"<[^>]+>", "", out))
     check("... the CSS keeps the piece on one line", re.search(r"\.nb\{white-space:nowrap\}", css))
+    check("a table whose first line is a fact has no header row; one that names its columns does",
+          not dr.has_header(lines("Compressor | heats the vapour", "Puddle heat line | leads it to the sump", "Purge line | clears it"))
+          and dr.has_header(lines("Point | up-scale | down-scale", "At 25 % | 7.98 mA | 8.03 mA", "At 50 % | 11.9 mA | 12.1 mA"))
+          and dr.has_header(lines("Element | How it senses", "Manometer | a liquid column", "DP cell | a diaphragm between two plates")))
     check("units: \"0.7 bar g\" never leaves its g alone on a line",
           dr.units("below 0.7 bar g") == 'below <span class="nb">0.7 bar g</span>' and "bar</span> as" in dr.units("5 bar as a rule")
           and dr.units("at -2 degrees C") == 'at -<span class="nb">2 degrees C</span>',

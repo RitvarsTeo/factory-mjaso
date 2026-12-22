@@ -828,6 +828,8 @@ def test_browser():
         found = pg.evaluate(SCREEN_TALL)
         check("a screen form on a tall page: the numbers in its badges are 18 px or more and clear of the circle's edge, and the "
               "credit line is clear of every rect (IGF M08 s01b)", not found, found[:6])
+        found = pg.evaluate(TALL_CHAIN)
+        check("a chain drawn top to bottom shows its arrows, not stubs between the circles", not found, found[:4])
         found = pg.evaluate(TICKS)
         check("a chart's y ticks carry the decimals their step needs (never '1, 1, 1, 0, 0'), a reading that is not zero is never "
               "shown as 0, and the limit's name is clear of the last point's circle", not found, found[:6])
@@ -1036,6 +1038,20 @@ ZTAG_AUDIT = """() => { var out = [], g = document.querySelectorAll('.n2-ztag');
   var host = document.getElementById('h').getBoundingClientRect();
   if (r.left < host.left || r.right > host.right || r.bottom > host.bottom) out.push('pill outside the figure');
   return out; }"""
+
+
+# a chain in a tall narrow box runs top to bottom: an arrow longer than its own head shows between one thing and the next
+TALL_CHAIN = """async () => { var h = document.createElement('div'); h.style.cssText = 'position:absolute;left:0;top:0;width:420px;height:640px'; document.body.appendChild(h);
+  var f = N2D.mount(h, {form: 'path', say: 'Four things in a row.', things: [{id: 'a', is: 'tank', name: 'Supply tank'}, {id: 'b', is: 'pump', name: 'Pump'},
+    {id: 'c', is: 'pipe', name: 'Hose'}, {id: 'd', is: 'ship', name: 'Ship'}], links: ['a>b>c>d'], steps: [{line: 1, go: 'a>b>c>d'}]});
+  await new Promise(function (r) { setTimeout(r, 400); }); f.go(f.count - 1, true); await new Promise(function (r) { setTimeout(r, 900); });
+  var box = [].map.call(h.querySelectorAll('.n2-head'), function (e) { return e.getBoundingClientRect(); });
+  var discs = [].map.call(h.querySelectorAll('circle'), function (e) { var r = e.getBoundingClientRect(); return {y: r.top + r.height / 2, r: r.height / 2}; })
+    .filter(function (d) { return d.r > 25; }).sort(function (p, q) { return p.y - q.y; });
+  var out = [], ys = discs.filter(function (d, i) { return !i || d.y - discs[i - 1].y > 20; });
+  if (ys.length !== 4 || !box.length) out.push('discs ' + ys.length + ', heads ' + box.length);
+  for (var i = 1; i < ys.length; i++) { var gap = ys[i].y - ys[i - 1].y - ys[i].r - ys[i - 1].r; if (gap < box[0].height * 1.6) out.push('gap ' + gap.toFixed(1) + ' for a head of ' + box[0].height.toFixed(1)); }
+  h.remove(); return out; }"""
 
 
 def main():

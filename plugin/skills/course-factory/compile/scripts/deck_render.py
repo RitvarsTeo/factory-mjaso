@@ -397,6 +397,12 @@ def has_header(lines, flag=None):
     first, rest = [c.strip() for c in lines[0][1].split(" | ")], [c.strip() for _, x in lines[1:] for c in x.split(" | ")]
     if any(re.search(r"\d", c) for c in first) or any(len(c.split()) > 3 for c in first):
         return False
+    # "Compressor | heats the vapour" is the first fact, not the names of the columns: a column's name starts with a capital,
+    # but for "Point | up-scale | down-scale" over columns of figures
+    below = [[c.strip() for c in x.split(" | ")] for _, x in lines[1:]]
+    figures = lambda q: all(q < len(r) and re.search(r"\d", r[q]) for r in below)
+    if any(c[:1].islower() and not figures(q) for q, c in enumerate(first) if q):
+        return False
     return sum(map(wc, first)) / float(len(first)) <= sum(map(wc, rest)) / float(len(rest))
 
 

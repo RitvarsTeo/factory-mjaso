@@ -298,7 +298,7 @@
       var vert = !!order && order.length > 1 && (nC === 1 || (W < H * 0.75 && nC >= 3));
       if (vert) {
         var vch = (H - 2 * pad - tagRoom) / order.length;
-        use = { cw: W - 2 * pad, ch: vch, g: Math.min(vch * 0.74, (W - 2 * pad) * 0.3, H * 0.36, 190) };
+        use = { cw: W - 2 * pad, ch: vch, g: Math.min(vch * (L.length ? 0.56 : 0.74), (W - 2 * pad) * 0.3, H * 0.36, 190) };      /* a chain leaves room for its arrows */
         snake = false;
       }
       var g, pos, ew, r, ah, stop, route, labSize = Math.max(base * 0.72, 18);
