@@ -1,8 +1,8 @@
 # Build a whole course - the six stages, what each reads and writes
 
 One page. Each stage names the only files it reads; an agent reads nothing else (no rule files: the checks read the
-rules and print findings). `workflows/build_course.js` runs these stages with agents; a session by hand
-runs the same commands in the same order. Input formats: `INPUTS.md`.
+rules and print findings). `scripts/run_status.py` writes each agent's brief in `workflows/build_course.js`'s wording.
+Input formats: `INPUTS.md`.
 
 Paths: `<master>` is the operator's folder (it holds `source_files/`); `<course>` is `<master>\course`. Scripts are under
 the course-factory skill folder.
@@ -18,6 +18,14 @@ the course-factory skill folder.
 | 5 | Review, per module | one visual reviewer a module, Sonnet medium - never the builder (`sign-visual` refuses a builder's name) | the contact sheet (`_build/walk/MNN/sheets/MODULE*.png`, 12 tiles a picture) and its `visual_brief.md` | `walk_review.py sheet <master> --module N`; `sign-visual ... --review <json> --built-by "<builder>"`; `gold_standard.py score <course>` | `_build/MNN_walk_review.json`, `_build/MNN_visual_notes.json` | `walk_review.py verify` passes; `build_module.py` prints `PASS MNN` |
 | 6 | Package + publish | the orchestrator alone | the built modules | `compile_course.py`, `course_overview.py`, `check_course_package.py`, then `course_portal.py upload` | `COURSE.html`, the LND package | the package check passes |
 
+## The coordinator
+
+A coordinator session runs `run_status.py next <course> [--wave 4] [--builds 1]`, starts the agents it lists with the
+brief and model given, and ends its turn; a fresh session for the next wave, going on from `working_claude/RUN_STATUS.md`.
+Agents report with `run_status.py claim / done / blocked`, never by messages between sessions. `status` shows each
+module's stage, `stalled` what stopped writing. `next` never lists a claimed job; `--ai "<session>" --for "<expert>"`
+offers the approvals too.
+
 ## The rules that hold it together
 
 - **Everything shared is decided at stage 2**: minutes per module, module split, ILO map, Sub-ILO wording.
@@ -28,12 +36,14 @@ the course-factory skill folder.
 - **The factory is frozen during a run.** A course is built with one factory commit, pinned in
   `working_claude/FACTORY_PIN.json` (the first clean build pins it); `build_module.py` stamps logs and `_last.json` with
   the commit and a dirty flag, and refuses another commit or an uncommitted tree unless given `--factory-change "<why>"`. A factory bug a builder meets goes to `working_claude/FACTORY_FIXES.md`
-  (`factory_freeze.py queue add <course> "<finding>" --file F --module N --slide sNN`), never into the factory. Between rounds the orchestrator fixes the queue in a separate worktree, tests, merges, moves the pin once
-  (`factory_freeze.py pin`), then rebuilds `factory_freeze.py stale <course>`.
-- **One agent, one folder.** A module's agents write only `modules/moduleNN/` and `working_claude/script/MNN.*`; course
-  pages, package and publish are the orchestrator's alone.
-- **The owner looks at the first module before the rest are built.** Pass 2 builds it alone and stops; a fault in a
-  layout or rule is fixed in the factory once, then the others run (`first_ok`).
+  (`factory_freeze.py queue add <course> "<finding>" --file F --module N --slide sNN`), never into the factory. One fix
+  window a run, with every module between jobs: read `queue summary`, fix in a separate worktree, test, merge,
+  `factory_freeze.py pin <course> --why "<reason>" --closes <numbers|file|all>`, rebuild `factory_freeze.py stale
+  <course>`. The pin holds while a job is claimed or a build runs (`--blocks-every-module "<why>"` overrides).
+- **One agent, one folder.** A module's agents write only that module's files; course pages, package and publish are
+  the coordinator's alone.
+- **The owner looks at the first module before the rest are built** (`next --first-ok`): a fault in a layout or rule is
+  fixed in the factory once.
 - **Pictures before the build (stage 3c), about 2 minutes a picture.** One pass finds every picture; the builder only
   places them and never crops by hand (the deck fits one image to every screen). With `photo_search.py`: `needs <course>`
   once, then per picture `library "<words>"` first (aboard before neutral before ashore, cleared before
@@ -47,8 +57,6 @@ the course-factory skill folder.
 - **Agents never wait for pictures.** A web call past 60 s is dropped; place the best stand-in with `photo_to_take`.
 - **A one-slide fix rebuilds that slide.** After a PASS, `build_module.py` rebuilds and re-reviews only what changed;
   one full build before signing.
-- **Models.** Builders, picture agents and reviewers on Sonnet, in waves of `args.wave`; the session's model for
-  design, rules and outcomes.
 - **A module is looked at right after its first clean build.** The next module in a queue starts only when this one's
   review is signed with no open fail (or a named person accepted it). Each signed review refreshes
   `working_claude/SEEN_IN_EARLIER_MODULES.md`, which the writer, picture and builder briefs read, so one fault is not made
@@ -59,26 +67,18 @@ the course-factory skill folder.
 
 ## The expert's decisions, and the AI standing in
 
-The expert accepts the Stage 2 page, each Sub-ILO proposal (`pedagogy_review.py accept / reject`) and each script
-(`content_script.py approve`). Main ILOs never change. When the owner has said the orchestrating AI decides for an expert
-(an overnight run), the AI does it and records that it did:
+The expert accepts the Stage 2 page, each Sub-ILO proposal and each script; Main ILOs never change. When the owner has
+said the AI decides for an expert (an overnight run), it does and records that it did:
 
     pedagogy_review.py accept-all --course <course> --ai "<session>" --for "<expert>"
     make_architecture_page.py --course <course> --approve --by "AI (<session>) for <expert>"
     content_script.py approve <course> --module N --by "AI (<session>) for <expert>"
 
-`working_claude/AI_ACCEPTED_SUB_ILOS.md` lists every Sub-ILO the AI accepted; the expert may reject any later.
+`working_claude/AI_ACCEPTED_SUB_ILOS.md` lists what the AI accepted; the expert may reject any later.
 
 ## Visual review rubric (stage 5)
 
-The reviewer reads the contact sheet for the module as a whole and judges every slide at full size (its last-stop tile).
-Fails: gate 5 (spills, cut, overlaps, too small, contrast, half-empty, a slide about a thing without its picture, the same
-point twice, an obvious answer, callouts that match nothing), gate 6 (instructor-only matter on a trainee screen).
-Notes: brand, and variety short of a run of three alike. Gate 7 is a person's check of every AI picture
-(`walk_review.py ai-check`; verify does not pass the module without it). Full wording: `walk_review.py` (`VISUAL_RUBRIC`,
-`VISUAL_GATES`).
-
-## Limits of one computer
-
-Builds queue on the browser slots; at most `args.wave` module pipelines at once (default 4);
-the Workflow tool caps subagents at 20.
+The reviewer judges the module's contact sheet as a whole and every slide at full size. Fails: gate 5 (spills, cut,
+overlaps, too small, contrast, half-empty, a missing picture, the same point twice, an obvious answer, stray callouts),
+gate 6 (instructor-only matter on a trainee screen). Gate 7 is a person's check of every AI picture
+(`walk_review.py ai-check`). Full wording: `walk_review.py` (`VISUAL_RUBRIC`, `VISUAL_GATES`).

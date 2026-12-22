@@ -1,0 +1,223 @@
+# -*- coding: utf-8 -*-
+"""test_run_status - the stage a module's files put it at, the order rules of `next`, claim / done / blocked / stalled,
+several agents writing at once, and the briefs taken from build_course.js (node).
+
+    python test_run_status.py
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+import run_status as rs  # noqa: E402
+import content_script as cs  # noqa: E402
+import course_gate  # noqa: E402
+import build_module  # noqa: E402
+import walk_review  # noqa: E402
+
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        FAILS.append(name)
+    print(("  ok    " if ok else "  FAIL  ") + name + (("  -> " + str(detail)[:700]) if detail and not ok else ""))
+
+
+def put(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with io.open(path, "w", encoding="utf-8") as f:
+        f.write(data if isinstance(data, str) else json.dumps(data))
+
+
+def script_of(course, module, approve=True, **screen):
+    s = {"module": module, "status": "draft", "screens": [dict({"id": "s01", "kind": "slide", "title": "A"}, **screen)]}
+    if approve:
+        s.update(status="approved", approved_hash=cs.content_hash(s))
+    put(cs.paths(course, module)["script"], s)
+
+
+def build_of(course, module, sign=False, rounds=1, fails=()):
+    """a placed figure, a deck of one slide, the record of its whole build - and, asked, its walk review"""
+    mdir = os.path.join(course, "modules", "module%02d" % module)
+    put(os.path.join(os.path.dirname(cs.paths(course, module)["script"]), "M%02d.build.json" % module),
+        {"screens": {"s01": {"figure": "s01.n2d.json"}}})
+    put(os.path.join(mdir, "presentation", "index.html"),
+        '<html><body><section class="slide" id="s01" data-kind="Theory"><h2>A%d</h2></section></body></html>' % module)
+    put(os.path.join(course, "working_claude", "_build", "M%02d_last.json" % module),
+        {"inputs": "x", "fails": [], "whole_inputs": build_module.inputs_key(course, module), "factory": {"commit": "a" * 40}})
+    if sign:
+        d = walk_review.Deck(course, module)
+        put(walk_review.review_file(course, module), {"rounds": rounds, "reviewed_by": "visual:1", "builders": ["build:1"],
+            "slides": {s: {"ok": not fails, "fails": list(fails), "fingerprint": d.now(s), "round": rounds} for s in d.slides()}})
+
+
+def course_in(tmp, name, modules=3):
+    course = os.path.join(tmp, name, "course")
+    put(os.path.join(course, "working_claude", "architecture.json"), {"modules": [
+        {"module": n, "minutes": 40, "main_ilos": [{"id": str(n), "text": "Explain it"}],
+         "sub_ilos": [{"id": "%d.1" % n, "text": "Name it", "main_ilo": str(n)}]} for n in range(1, modules + 1)]})
+    put(os.path.join(course, "working_claude", "intake.json"), {"course_name": "Test course",
+        "knowledge_base_decision": {"answer": "declined", "reason": "no source files", "decided": "2000-01-01"}})
+    arch = json.load(io.open(os.path.join(course, "working_claude", "architecture.json"), encoding="utf-8"))
+    arch["approved"] = {"by": "expert", "on": "2000-01-01", "ilo_map_hash": course_gate.current_hash(course)[0]}
+    put(os.path.join(course, "working_claude", "architecture.json"), arch)
+    return course
+
+
+def jobs_of(course, **change):
+    s = rs.refresh(course, 30, change=lambda s: s.update(change) if change else None)
+    return rs.plan(course, s)
+
+
+def age(course, seconds):
+    then = time.time() - seconds
+    for r, ds, fs in os.walk(course):
+        for f in fs:
+            os.utime(os.path.join(r, f), (then, then))
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    c = course_in(tmp, "stages", 1)
+    stage = lambda **kw: rs.state_of(c, 1, **kw)                                   # noqa: E731
+    check("no script: write it", stage()["jobs"] == ["script"], stage())
+    put(cs.paths(c, 1)["script"], {"screens": [{"id": "s01", "to_write": "the words"}]})
+    check("a skeleton with screens to write is still at the script", stage()["stage"] == "script", stage())
+    script_of(c, 1, approve=False)
+    check("a draft script goes to the cold trainee", stage()["jobs"] == ["cold"], stage())
+    script = cs.load(cs.paths(c, 1)["script"])
+    finding = {"id": "s01", "kind": "missing", "what": "no term", "fix": "teach it"}
+    put(cs.readiness_path(c, 1), {"script_hash": cs.content_hash(script), "findings": [finding]})
+    check("an open finding: the writer fixes it", stage()["jobs"] == ["script-fix"], stage())
+    put(cs.readiness_path(c, 1), {"script_hash": "older", "findings": [finding]})
+    check("the script changed since that finding: read again", stage()["jobs"] == ["cold"], stage())
+    put(cs.readiness_path(c, 1), {"script_hash": "older", "findings": []})
+    check("reviewed and clean: the expert approves, no job", stage()["jobs"] == [] and "expert" in stage()["waiting"], stage())
+    check("...the AI only when it was told to decide", stage(ai={"session": "x", "for": "y"})["jobs"] == ["approve"])
+    script_of(c, 1)
+    check("approved, nothing placed: pictures", stage()["jobs"] == ["pictures"], stage())
+    build = os.path.join(c, "working_claude", "script", "M01.build.json")
+    put(build, {"screens": {"s01": {"figure": "assets/img/a.jpg"}}})
+    check("a photo that is not there: pictures", stage()["jobs"] == ["pictures"] and "a.jpg" in stage()["note"], stage())
+    put(os.path.join(c, "modules", "module01", "assets", "img", "a.jpg"), "picture")
+    check("a photo with no verdict: the subject check", stage()["jobs"] == ["picture-check"], stage())
+    put(build, {"screens": {"s01": {"figure": "s01.n2d.json"}}})
+    check("placed and no build: build", stage()["jobs"] == ["build"], stage())
+    build_of(c, 1)
+    check("a whole build of these words and no review: review", stage()["jobs"] == ["review"], stage())
+    put(build, {"screens": {"s01": {"figure": "s01.n2d.json", "why": "changed"}}})
+    check("the build sheet changed since: build again", stage()["jobs"] == ["build"], stage())
+    build_of(c, 1, sign=True, fails=["stop 1: cut"])
+    check("a signed fail, first round: fix", stage()["jobs"] == ["fix"], stage())
+    build_of(c, 1, sign=True, rounds=2, fails=["stop 1: cut"])
+    check("a fail after two rounds is the operator's", stage()["jobs"] == [] and "operator" in stage()["waiting"], stage())
+    build_of(c, 1, sign=True)
+    check("signed with nothing open: complete", stage()["stage"] == "complete", stage())
+    os.remove(cs.paths(c, 1)["script"])
+    check("an emptied module shows its stage from the files, not from what was said", stage()["stage"] == "script")
+
+    # ---------------------------------------------------------------- the order rules
+    c = course_in(tmp, "order", 4)
+    jobs, why = jobs_of(c)
+    check("module 1 is built before any other starts", jobs == [(1, "script")] and "M01" in why[0], (jobs, why))
+    build_of(c, 1, sign=True)
+    script_of(c, 1)
+    build_of(c, 1, sign=True)
+    jobs, why = jobs_of(c)
+    check("module 1 signed: the others wait for the owner's look", jobs == [] and "--first-ok" in why[0], (jobs, why))
+    jobs, why = jobs_of(c, first_ok="owner", limits={"wave": 2, "builds": 1})
+    check("then at most --wave modules", jobs == [(2, "script"), (3, "script")], jobs)
+    for n in (2, 3, 4):
+        script_of(c, n)
+        build_of(c, n)
+        os.remove(os.path.join(c, "working_claude", "_build", "M%02d_last.json" % n))
+    put(os.path.join(c, "working_claude", "_build", "M02_last.json"), {"fails": ["compile"]})
+    jobs, why = jobs_of(c, limits={"wave": 4, "builds": 1})
+    check("at most --builds full builds, and the rest is said", jobs == [(2, "build")] and any("build(s) at once" in x for x in why),
+          (jobs, why))
+    check("claim", rs.claim(c, 2, "build", "b2")[0] == 0)
+    check("a claimed job is never listed again, and it holds the one build", jobs_of(c)[0] == [], jobs_of(c)[0])
+    check("another agent cannot claim it", rs.claim(c, 2, "build", "other")[0] == 1)
+    check("nor a second build past the limit", rs.claim(c, 3, "build", "b3")[0] == 1)
+    check("done is refused while the files do not show it", rs.done(c, 2, "build", "b2")[0] == 1
+          and "2:build" in rs.read_state(c)["claims"])
+    build_of(c, 2)
+    code, line = rs.done(c, 2, "build", "b2")
+    check("done once they do", code == 0 and not rs.read_state(c)["claims"], line)
+    jobs = jobs_of(c)[0]
+    check("the next jobs: module 2's look, module 3's build", jobs == [(2, "review"), (3, "build")], jobs)
+    rs.blocked(c, 3, "build", "b3", "no   Chrome\non this computer")
+    md = io.open(os.path.join(c, "working_claude", rs.MD_FILE), encoding="utf-8").read()
+    check("blocked is in the file, in one line, and the job is not offered", "no Chrome on this computer" in md
+          and (3, "build") not in jobs_of(c)[0] and (4, "build") in jobs_of(c)[0], jobs_of(c)[0])
+    check("RUN_STATUS.md names the command a fresh session runs", " next \"" in md and "run_status.py" in md, md[:600])
+    check("claiming it again clears the block", rs.claim(c, 3, "build", "b3")[0] == 0 and not rs.read_state(c)["blocked"])
+
+    # ---------------------------------------------------------------- stalls
+    s = rs.read_state(c)
+    s["claims"]["3:build"]["at"] -= 7200
+    rs.write_state(c, s)
+    age(c, 7200)
+    code, lines = rs.stalled(c, 30)
+    check("a claim with no file activity is given back and called stalled", code == 1 and any("M03 build" in x for x in lines)
+          and not rs.read_state(c)["claims"], lines)
+    check("...and offered again", (3, "build") in jobs_of(c)[0])
+    rs.claim(c, 3, "build", "b3")
+    age(c, 7200)
+    s = rs.read_state(c)
+    s["claims"]["3:build"]["at"] -= 7200
+    rs.write_state(c, s)
+    put(os.path.join(c, "working_claude", "_build", "M03_build.log"), "working")
+    check("a claim whose module is being written is not stalled", rs.stalled(c, 30)[0] == 0 and rs.read_state(c)["claims"])
+    rs.blocked(c, 3, "build", "b3", "stop")
+    age(c, 7200)
+    code, lines = rs.stalled(c, 30)
+    check("unfinished work, nothing claimed, nothing written: stalled", code == 1 and "no job is claimed" in lines[-1], lines)
+
+    # ---------------------------------------------------------------- many agents at once
+    c = course_in(tmp, "crowd", 12)
+    for n in range(1, 13):
+        script_of(c, n, approve=False)
+    me = os.path.join(HERE, "run_status.py")
+    ps = [subprocess.Popen([sys.executable, me, "claim", c, "--module", str(n), "--job", "cold", "--by", "a%d" % n],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) for n in range(1, 13)]
+    out = [p.communicate(timeout=180) for p in ps]
+    check("twelve claims at once: every one is kept", all(p.returncode == 0 for p in ps) and len(rs.read_state(c)["claims"]) == 12,
+          (out[:2], len(rs.read_state(c)["claims"])))
+    check("no lock or half file is left", not [f for f in os.listdir(os.path.join(c, "working_claude")) if f.endswith((".tmp", ".lock"))])
+
+    # ---------------------------------------------------------------- the briefs are the workflow's own
+    if shutil.which("node"):
+        c = course_in(tmp, "briefs", 2)
+        script_of(c, 1, approve=False)
+        for job, must in (("script", "Write module 1's content script"), ("facts", "fact-checker"),
+                          ("cold", "task-readiness"), ("script-fix", "Do NOT approve"), ("pictures", "Picture pass for module 1"),
+                          ("picture-check", "You did NOT pick them"), ("build", "BUILDER_CARD.md"), ("compose", "scene-composer"),
+                          ("review", "sign-visual"), ("fix", "fix exactly them"), ("intake", "course_memory.py"),
+                          ("outcomes", "Stage 2"), ("package", "compile_course.py")):
+            m = None if job in rs.COURSE_JOBS else 1
+            text = rs.brief(c, m, job)[0]
+            check("brief %s: the workflow's words, the commands to claim and report" % job,
+                  must in text and " claim " in text and "--job %s" % job in text and "@@" not in text, text[:400])
+        check("a reader's model is the workflow's", rs.brief(c, 1, "cold")[1] == "haiku" and rs.brief(c, 1, "build")[1] == "sonnet"
+              and rs.brief(c, 1, "script")[1] == "the session's model")
+        check("the approval is the AI's only with --ai", "approve \"" in rs.brief(c, 1, "approve", {"session": "x", "for": "y"})[0])
+        final = rs.brief(c, "final", "build")[0]
+        check("the final assessment's brief names FINAL", "--module final" in final and "987" not in final, final[:400])
+        r = subprocess.run([sys.executable, me, "next", c], capture_output=True, text=True, encoding="utf-8", timeout=180)
+        check("next prints each job with its module, model and brief", r.returncode == 0 and "1 job(s) can start now" in r.stdout
+              and "M01 | cold | model: haiku" in r.stdout, r.stdout[:600] + r.stderr[-600:])
+    else:
+        print("  skip  node is not installed - the briefs were not checked")
+
+print("\n%d failed" % len(FAILS) if FAILS else "\nall passed")
+sys.exit(1 if FAILS else 0)

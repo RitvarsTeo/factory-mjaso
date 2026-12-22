@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -87,6 +88,45 @@ with tempfile.TemporaryDirectory() as tmp:
     f.queue_add(course, "step numbers repeat", "task_pages.py")
     rows = f.queue_rows(course)
     check("the queue keeps finding, file, module and slide", len(rows) == 2 and "deck_render.py" in rows[0] and "M05 s12" in rows[0], rows)
+
+    # one fix window: the summary by file, the move with its time, reason and closed findings, refused while jobs are under way
+    run = os.path.join(tmp, "run")
+    os.makedirs(os.path.join(run, "working_claude", "_build"))
+    for n in range(1, 11):
+        f.queue_add(run, "case layout with a claim drops the script's reveal (M%02d s%02d, %d px)" % (n, n, n * 7),
+                    "deck_render.py" if n % 2 else "compile/scripts/deck_render.py", "M%02d" % n, "s%02d" % n)
+    f.queue_add(run, "step numbers repeat on the task page", "task_pages.py", "M02")
+    lines = f.summary(run)
+    check("the same fault from ten modules is one line with its count", any(x.startswith("  x10") for x in lines)
+          and sum(x.startswith("  x") for x in lines) == 2 and lines[0].startswith("deck_render.py - 10 finding(s), 1 fault(s)"), lines)
+    old = {"commit": c1, "pinned": "2000-01-01", "moves": [{"from": c2, "to": c1, "why": "moved by hand"}]}
+    io.open(os.path.join(run, "working_claude", f.PIN_FILE), "w").write(json.dumps(old))
+    check("an older pin file still loads, and builds gate on it", f.read_pin(run) == old and f.gate(run, state=(c1, False))[0])
+    code, line = f.move_pin(run, c2)
+    check("a move with no reason is refused", code == 1 and "--why" in line and f.read_pin(run)["commit"] == c1, line)
+    import run_status
+    run_status.write_state(run, {"claims": {"3:build": {"by": "b3", "at": time.time()}}, "blocked": {}, "stalled": {}})
+    code, line = f.move_pin(run, c2, "fix batch", "all")
+    check("a claimed job refuses the move", code == 1 and "M03 build claimed by b3" in line and f.read_pin(run)["commit"] == c1, line)
+    run_status.write_state(run, {"claims": {}, "blocked": {}, "stalled": {}})
+    running = os.path.join(run, "working_claude", "_build", "M04_running.json")
+    io.open(running, "w").write(json.dumps({"pid": os.getpid()}))
+    code, line = f.move_pin(run, c2, "fix batch", "all")
+    check("so does a running build", code == 1 and "M04 is building" in line, line)
+    code, line = f.move_pin(run, c2, "fix batch", "11", "the compiler stops every module")
+    pin = f.read_pin(run)
+    move = pin["moves"][-1]
+    check("--blocks-every-module moves it, and the move says when, why, what it closed and that it was forced",
+          code == 0 and pin["commit"] == c2 and move["why"] == "fix batch" and "T" in move["at"] and len(move["closed"]) == 1
+          and "step numbers" in move["closed"][0] and move["blocks_every_module"] == "the compiler stops every module", (line, move))
+    check("the earlier move is kept as it was", pin["moves"][0] == old["moves"][0], pin["moves"])
+    check("closed findings leave the queue for the applied file", len(f.queue_rows(run)) == 10 and "step numbers" in
+          io.open(os.path.join(run, "working_claude", f.DONE_FILE), encoding="utf-8").read(), f.queue_rows(run))
+    os.remove(running)
+    code, line = f.move_pin(run, c1, "back", "compile/scripts/deck_render.py")
+    check("--closes a file closes every finding against it, between jobs with no override", code == 0 and not f.queue_rows(run), line)
+    code, line = f.move_pin(run, c2, "x", "7")
+    check("a finding the queue does not hold refuses the move", code == 1 and f.read_pin(run)["commit"] == c1, line)
 
     # pin writes only <course>\working_claude\FACTORY_PIN.json, whatever it is given
     pcourse = os.path.join(tmp, "pcourse")
