@@ -207,7 +207,8 @@ Every slide but the recap has a picture slot: `"picture": {"kind": "photo|figure
 
 - **A camera first.** The order for every slot: a real photo from the web (any licence, credited in the full-screen
   view) - the course's own, the knowledge base, the old course and the libraries first; then a generated picture (a
-  person checks it); then a 2D / 3D figure; only then a photo to take at Novikontas. One photo shows one thing; several
+  person checks it); then a 2D figure (3D only where the lesson is a shape, an inside or a layout in space, never
+  because a photo is missing); only then a photo to take at Novikontas. One photo shows one thing; several
   of a sort go in `"items"`. A photo still to take is `photo_to_take` and goes on the photos-to-take list - never a stop.
 - **A drawing for what a camera cannot show:** a flow, an inside, a state, a cause, an order, numbers. Code builds it
   from words and data you write in its starter - never x/y or sizes:
@@ -224,6 +225,10 @@ Every slide but the recap has a picture slot: `"picture": {"kind": "photo|figure
   alarm sounds when a value crosses its limit, what stops when a part fails. A figure whose steps only light names is a
   list: make it a path or scene with go / fail / flow / esd, or drop it. Steps walk the figure in reading order with the
   slide's lines (step k names line k); motion only where a change is learned.
+- **Write on the photos that exist.** `python ../course-visuals/scripts/photo_shelf.py show <course> --module N` lists
+  the photographs already found and looked at, by point. A slide whose picture has `"shelf"` keeps that photo and its
+  `"shows"`: write the words on what is in it. A point with none is a drawing, a table, a number or a case - ask for a
+  photo beyond the shelf only for a thing you know is photographed.
 - **The right photo, said in one line.** Write `"shows"` as the exact thing on a ship ("butterfly valve with a pneumatic
   actuator, engine room"), not its family ("valve"), and search with those words. Before a photo goes on a slide, say in
   one line what it really shows; if that line does not match the slide's title, it is the wrong photo - a ball valve for
@@ -315,6 +320,9 @@ python scripts/content_script.py check  <course> --module N     the findings, no
 python scripts/content_script.py render <course> --module N     once, for the operator: to_review/MNN_SCRIPT_REVIEW.html + .docx
 python scripts/content_script.py preflight <course> --module N  every script rule, the words per slide and the fit check at four sizes: one green/red list
 ```
+
+`preflight` lays every slide out with stand-in pictures, so a slide too full for its layout is found now, while the words
+are still yours: shorten it or name another layout. `approve` refuses words that do not fit.
 
 Before any hand-over, run `preflight` and hand over only on all green (claims the fact-checker has not judged yet are noted, never red).
 

@@ -566,6 +566,21 @@ def main():
         cs.save(os.path.join(wt, "architecture.json"), arch_t)
         check("a Latvian course keeps the programme's own title", ms.build(ct, 2)["title"] == lv_t)
 
+        print("\n-- the photo shelf")
+        shelf_c = course(tmp, "shelf", [("1.1", "Pumps: starting the pump; stopping the pump; priming the pump")], 4, 0)
+        no = [s for s in ms.build(shelf_c, 3)["screens"] if s["kind"] == "slide" and s.get("sub_ilo") == "1.1" and not s.get("picture_from")
+              and not s.get("recap")]
+        os.makedirs(os.path.join(shelf_c, "working_claude", "visuals"))
+        cs.save(ms.photo_shelf.shelf_path(shelf_c, 3), {"photos": [
+            {"n": 4, "kept": True, "shows": "A cargo pump being stopped", "points": [["1.1", 1]]},
+            {"n": 5, "kept": False, "shows": "", "points": [["1.1", 0]]}]})
+        yes = [s for s in ms.build(shelf_c, 3)["screens"] if s["kind"] == "slide" and s.get("sub_ilo") == "1.1" and not s.get("picture_from")
+               and not s.get("recap")]
+        check("with no shelf the photo slots stand by position", [s["visual_kind"] for s in no].count("photo") >= 2, [s["visual_kind"] for s in no])
+        check("with a shelf only the point with a kept photograph is a photo slide, on what that photograph shows",
+              [(s["visual_kind"] == "photo", s["picture"].get("shelf"), s["picture"]["shows"]) for s in yes]
+              == [(False, None, ""), (True, 4, "A cargo pump being stopped"), (False, None, "")], [s["picture"] for s in yes])
+
         print("\n-- the command")
         code, out = quiet(ms.main, ["make", c, "--module", "3"])
         check("make refuses a script that is there", code == 2 and "--force" in out, out)

@@ -24,6 +24,8 @@ import shutil
 import sys
 import tempfile
 
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))

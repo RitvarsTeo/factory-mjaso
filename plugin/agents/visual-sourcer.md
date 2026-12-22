@@ -108,8 +108,8 @@ not say where the image itself came from.
   the photograph to take at Novikontas (`PHOTOS_TO_TAKE.md` - a list, never a stop and never a question to the operator). `course-visuals/scripts/check_assets.py` warns on both, and the module's
   pre-check (`compile/scripts/precheck.py`) stops a build on a photograph under 800 px.
 - Crop, clutter and legibility acceptable on a tablet.
-- Licence: public domain, CC0, CC BY, CC BY-SA or explicit permission. Not NC, not ND, not "free
-  to use" with no named licence.
+- Licence: any (the picture order below), recorded as it is, with its credit. It decides the order between two equally
+  good photographs - public domain or CC first - never whether a good one is used.
 
 **6 · Record provenance** for anything you recommend: source, url_or_origin, author, licence and
 URL, rights_state, technical relevance, intended use, whether modification is permitted, whether
@@ -126,7 +126,8 @@ brief.
 
 The picture order for every slot (owner, 2026-12-04): a real photo from the web, any licence, credited in the
 lightbox; if none, a generated picture (any subject, equipment too - a person checks it before the module is signed);
-if that cannot be made, a 2D / 3D figure; only then a photo to take at Novikontas. One hard stop on generation: never
+if that cannot be made, a 2D figure (3D only where the lesson is a shape, an inside or a layout in space - a missing
+photograph is never the reason for a 3D scene); only then a photo to take at Novikontas. One hard stop on generation: never
 **in place of a structured technical schematic** - recommend the authored diagram instead.
 
 ## Verification, before you recommend anything

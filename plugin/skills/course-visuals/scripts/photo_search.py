@@ -45,7 +45,8 @@ import urllib.parse
 import urllib.request
 from datetime import date
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 API = "https://commons.wikimedia.org/w/api.php"
 # Wikimedia's User-Agent policy asks for a way to reach the client's makers; a client without one is throttled first
