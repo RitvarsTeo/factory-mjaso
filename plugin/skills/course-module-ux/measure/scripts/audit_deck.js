@@ -664,6 +664,12 @@
                           clientPx: el.clientHeight });
       }
     });
+    /* words ended by a line limit ("...") are lost the same way: nobody can reach them */
+    [].forEach.call(body ? body.querySelectorAll("li, p, dd, div") : [], function (el) {
+      var lim = getComputedStyle(el).webkitLineClamp, over = el.scrollHeight - el.clientHeight;
+      if (!lim || lim === "none" || !el.clientHeight || over <= CONFIG.scrollTolPx) { return; }
+      out.scroll.push({ el: 'cut after ' + lim + ' lines: "' + el.textContent.trim().slice(0, 40) + '"', overflowPx: over, clientPx: el.clientHeight });
+    });
     return out;
   }
 

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Fixture - a step ended by a line limit: its last words are lost (audit_deck.js: a scroll)</title>
+<style>
+  html,body{margin:0;height:100%}
+  .slide{display:none;position:absolute;inset:0;overflow:hidden}
+  .slide.active{display:block}
+  .slide-body{position:absolute;left:64px;top:110px;width:420px;font:24px/1.3 sans-serif}
+  li{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+</style></head>
+<body>
+<main id="stage">
+  <section class="slide" id="s1"><div class="slide-body"><ol><li id="st"></li><li>A short step fits.</li></ol></div></section>
+</main>
+<pre id="out"></pre>
+<script src="../scripts/audit_deck.js"></script>
+<script>
+  /* ?short: the same step in fewer words fits its three lines */
+  document.getElementById("st").textContent = location.search.indexOf("short") >= 0 ? "Build the work breakdown of your project." :
+    "Build the work breakdown of your project in the template with every work package, its approvals, its procurement, its testing and its handover to the client.";
+  AuditDeck.all().then(function (res) {
+    document.getElementById("out").textContent = JSON.stringify({scroll: (res.totals || {}).scroll});
+  });
+</script>
+</body></html>
