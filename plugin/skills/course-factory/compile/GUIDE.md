@@ -734,12 +734,14 @@ final after it is built); **in a build by hand the lead session does:**
    what they show now - the ones the fix changed. The walk keeps each slide's fingerprint, the one the audits' cache uses: its
    markup (build timestamps and comments ignored), the module's stylesheet and scripts, the shell, the files it names - a changed
    `gb_*.js`, kit part or photo makes its slides stale, a slide nothing touched keeps its verdict, and a slide that failed and was
-   not changed keeps its fail and is not shown again. **Two rounds at most** - a third `sign` is refused, and a round is counted for
-   the module, so renaming a slide does not start it over. What still fails after the second is the operator's:
+   not changed keeps its fail and is not shown again. A change of the shared stylesheets or engines that changes nothing on
+   screen costs no review: the verdicts are carried over, and recorded, when the walked stops look as they did when signed.
+   **Two rounds at most a slide** - a round is counted for each slide and task-page screen on its own, and judging one a third
+   time while it still fails is refused. What still fails after the second is the operator's:
    `walk_review.py verify <course> --module N` lists each one with its slide and stop, and the operator either accepts it -
    `walk_review.py accept <course> --module N --by "<operator>" --why "<why it may ship>" [--slides s04]`, recorded in the signed
    file and shown by `verify`, in the draft's notes and at upload from then on - or has it fixed and opens one more pair of rounds
-   (`walk_review.py reopen <course> --module N --by "<operator>"`). After the second round a changed slide needs `reopen` first:
+   (`walk_review.py reopen <course> --module N --by "<operator>"`). A failing slide changed after its second round needs `reopen` first:
    `accept` is refused for a slide that is not the one reviewed. **`accept` and `reopen` are the operator's own**, typed by the
    operator - no agent runs them, and the file records how each was run (typed in a terminal, or not). An accepted slide that
    changes again is stale again. `--no-walk` leaves the walk pictures alone: the factory's own tests, and a check build that runs

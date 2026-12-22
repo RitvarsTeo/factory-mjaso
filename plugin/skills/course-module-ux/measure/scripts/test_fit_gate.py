@@ -262,6 +262,21 @@ def main():
         k1 = [n for sid, n in seen if sid == "k1"]
         check("the figure plays the step of each lit line (1, 2, 3), the question keeps it, the answer plays the reveal (4), "
               "and Next then leaves the slide - no second pass", k1 == ["1", "2", "3", "3", "4"] and seen[5][0] == "k2", seen)
+    print("-- a stop's picture holds still: the walk review compares it with the one a slide was signed on")
+    with browser_slot_page(KDECK) as page:
+        page.set_content("<style>@keyframes m{to{transform:translateX(300px)}}body{margin:0}#chrome{position:absolute;left:400px;top:200px;"
+                         "width:80px;height:40px;background:navy;transition:opacity 5s}#chrome.idle{opacity:.3}</style>"
+                         '<section id="z" style="position:relative;width:600px;height:400px"><div style="width:60px;height:60px;'
+                         'background:red;animation:m .7s linear infinite"></div><div id="chrome"></div></section>')
+        shots = Path(tempfile.mkdtemp(prefix="still_"))
+        fit_gate.save_shot(page, "z", shots / "a.png")
+        page.wait_for_timeout(330)
+        page.evaluate("() => document.getElementById('chrome').classList.add('idle')")
+        page.wait_for_timeout(400)
+        fit_gate.save_shot(page, "z", shots / "b.png")
+        check("a running animation and the control bar's idle fade do not show in it: the two shots are the same",
+              (shots / "a.png").read_bytes() == (shots / "b.png").read_bytes())
+        shutil.rmtree(shots, ignore_errors=True)
     print("-- the figure's box in each stop's record (the walk review's blank-figure check reads its pixels)")
     with browser_slot_page(KDECK) as page:
         page.set_content('<section id="z" style="position:relative;width:600px;height:400px"><div data-kit style="position:absolute;'

@@ -177,12 +177,16 @@ WALKINFO = """(id) => { const s = document.getElementById(id); if (!s) { return 
   return { lit: lit, ask: ask, reveal: rev, fig: sig, figbox: fb ? fb.map(v => Math.round(v * 1000) / 1000) : null,
            title: t(s.querySelector('h1, h2, .title') || s).slice(0, 80) }; }"""
 WALK_WIDTH = 1280
+# what would make two shots of one stop differ, held still for the picture: the control bar's idle fade (a matter of
+# timing), and its text's anti-aliasing (which changes with how the browser layered it). Running animations are stopped by
+# the screenshot itself. The walk review compares these pictures with the ones a slide was signed on
+SHOT_STYLE = "#chrome,#blockTag{opacity:1!important;transition:none!important;will-change:opacity}"
 
 
 def save_shot(page, sid, path):
     """the slide in front, clipped, as a PNG about WALK_WIDTH px wide (Pillow shrinks it when it is there)"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    page.locator("#" + sid).screenshot(path=str(path))
+    page.locator("#" + sid).screenshot(path=str(path), animations="disabled", style=SHOT_STYLE)
     try:
         from PIL import Image
         im = Image.open(path)
