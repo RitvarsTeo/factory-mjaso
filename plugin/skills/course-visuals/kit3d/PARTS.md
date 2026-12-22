@@ -203,3 +203,14 @@ their credits: Gas Basic `kit_refs\refs_batch4.md`.
 | `rescue_tripod` | manhole centre on the deck | `h` 2.3: 600 mm manhole with bolted flange and its cover swung open, telescopic legs with feet and chain, head pulley, winch with crank, wire into the hole | `hatch`, `tripod`, `winch`, `line` | Wikimedia Commons Extraction_Tripod_(33726654415).jpg (Georgia National Guard, CC BY 2.0) |
 | `flange_leak` | deck under the joint | `kind` liquid / gas, `h` 1.0, `r`, `color`: line on supports, bolted flange pair with a weeping gasket; drips into the tray and a pool; gas: frost crust, frozen drips, white vapour | `line`, `flange`, `drips`, `tray`; `on` | - |
 | `lifeboat` | deck under the boat's middle, side +z | `len` 7.5, `beam` 2.6: totally enclosed boat (hull, orange canopy, fendering, windows, hatch, steering position, rudder and shroud), release hooks, davit arms with sheaves, cradles, falls, winch | `boat`, `davit`, `falls`, `hooks` | Wikimedia Commons Le_tanker_Ametysth_(6).JPG (Jean-Pierre Bazard, CC BY-SA 3.0) |
+
+## A detailed tank in its hold, and an electrical object (look round)
+
+Each has `examples/kit_<part>.kit3d.json`. Sub-parts are tapped and labelled alone; states are 0..1.
+
+| type | at | settings | sub-parts / states | reference |
+|---|---|---|---|---|
+| `tank_c_hold` | the tank's axis centre; x along the ship, z towards the viewer | `r` 2.6, `len` 8.8, `level` 0.7: a Type C tank cut along its centre line in its hold - hull section with double bottom and frames, deck with a notch for the dome, saddles on laminated wood (one fixed, one sliding), the wall in three layers peeled back one after the other, dome, deepwell pump, sump, level gauge, spray line, two relief valves and the vent mast, three deck lines, the liquid | `shell`, `insulation`, `cladding`, `hull`, `saddles`, `dome`, `sump`, `pump`, `gauge`, `spray`, `relief`, `mast`, `lines`, `liquid`; `level` (0..1 of the diameter), `cool` (spray line and vapour return light up), `discharge` (pump line lights, the shaft turns), `relief` (relief line to the mast lights) | the hand-written type C tank model of the factory's preview folder (geometry and sizes; no sentences taken from it) |
+| `power_cable` | the cable's middle, axis along x | `len` 8, `strip` 0.8: copper conductor with its bare strands, insulation, metal screen and outer sheath, each peeled back a step further with its cut face drawn (`B.layers`, `section`, `peel`, `to`); drawn large | `core`, `insulation`, `screen`, `sheath` | the layered wall of `tank_c` applied to a cable |
+
+Labels with four or more names are numbered pins and a list (SPEC.md); the cut faces of `B.layers` have thin dark edges.

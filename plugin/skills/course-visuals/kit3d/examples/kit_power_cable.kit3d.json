@@ -1,0 +1,24 @@
+{
+  "_about": "A power cable with its layers peeled back (power_cable, B.layers): the copper conductor with its bare strands, the insulation, the metal screen and the outer sheath, each cut face drawn. The same wall-by-layer look as the tank, on an electrical object; drawn large.",
+  "label": "A power cable with its layers peeled back: the outer sheath, the metal screen, the insulation and the copper conductor with its bare strands.",
+  "units": "m",
+  "view": {"az": 6, "el": 22},
+  "fov": 20,
+  "parts": [
+    {"id": "cable", "type": "power_cable", "at": [0, 0.6, 0], "len": 9}
+  ],
+  "labels": [
+    {"part": "cable_sheath", "text": "Outer sheath"},
+    {"part": "cable_screen", "text": "Metal screen"},
+    {"part": "cable_insulation", "text": "Insulation"},
+    {"part": "cable_core", "text": "Copper conductor"}
+  ],
+  "steps": [
+    {},
+    {"select": "cable_sheath"},
+    {"select": "cable_screen"},
+    {"select": "cable_insulation"},
+    {"select": "cable_core"}
+  ],
+  "reset": true
+}

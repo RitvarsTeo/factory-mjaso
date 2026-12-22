@@ -181,6 +181,18 @@ plan("light", [
     {"url": STUDIO % ("m03_station", 900, 560), "wait": "window.k3ready", "settle": 800, "probe": LIGHT},
 ], "--w=900", "--h=640")
 
+# ---------------------------------------------------------------- steps 4 and 5: the detailed tank part and the cable part
+PART_PROBE = J % ("(function(){var i=k3.info(),S=k3.scene,e=0;S.root.traverse(function(o){if(o.isLineSegments&&o.userData.noPick)e++;});"
+                  "return {ok:i.ok,warn:i.warnings,parts:i.parts,tri:i.triangles,calls:i.calls,states:i.states,edges:e,labels:i.labels.map(function(l){return l.text}),"
+                  "pl:(function(){var p=S.placement();return {faults:p.labels.length,checked:p.checked.length,unsup:p.unsupported.length};})()}})()")
+STATES = "k3.step(1)"
+plan("parts", [
+    {"url": STUDIO % ("kit_tank_c_hold", 1100, 640), "wait": "window.k3ready", "settle": 1500, "probe": PART_PROBE},
+    {"do": "k3.step(2)", "settle": 1500, "probe": J % "(function(){return {s:k3.info().states}})()"},
+    {"do": "k3.step(3)", "settle": 1500, "probe": J % "(function(){return {s:k3.info().states}})()"},
+    {"url": STUDIO % ("kit_power_cable", 1100, 640), "wait": "window.k3ready", "settle": 1200, "probe": PART_PROBE},
+], "--w=1100", "--h=700")
+
 try:
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
@@ -225,6 +237,19 @@ check("step 3: the model stands on a soft ground picture drawn once (a texture, 
 check("step 3: the light comes from one side (the left), strong against a dim room", (a.get("sunX") or 0) < 0 and (a.get("sunI") or 0) >= 2, a)
 check("step 3: cut faces have thin dark edges", (a.get("edges") or 0) >= 4, a)
 check("step 3: a scene with a floor of its own gets no second ground", not b.get("art"), b)
+
+t, t2, t3, cb = [(x.get("probe") or {}) for x in R["parts"]]
+SUBS = ("shell", "insulation", "cladding", "hull", "saddles", "dome", "sump", "pump", "gauge", "spray", "relief", "mast", "lines", "liquid")
+check("step 4: the hold part builds with no warning, every piece is a part that can be picked", t.get("ok") and not t.get("warn")
+      and all("tc_" + s in (t.get("parts") or []) for s in SUBS), (t.get("warn"), t.get("parts")))
+check("step 4: the part stays inside the tablet budget (< 120,000 triangles, < 80 draw calls)", 0 < (t.get("tri") or 0) < 120000 and 0 < (t.get("calls") or 0) < 80, (t.get("tri"), t.get("calls")))
+check("step 4: the labels are plain part names - no sentence, no full stop", len(t.get("labels") or []) >= 10 and all(len(x.split()) <= 3 and "." not in x for x in t["labels"]), t.get("labels"))
+check("step 4: every label stands on its own part (no fault in placement)", (t.get("pl") or {}).get("faults", 9) == 0 and (t.get("pl") or {}).get("checked", 0) >= 8, t.get("pl"))
+check("step 4: the modes are steps: cool-down, discharge (level falls) and relief set their states",
+      (t2.get("s") or {}).get("tc.discharge") == 1 and (t2.get("s") or {}).get("tc.level", 1) < 0.3 and (t3.get("s") or {}).get("tc.relief") == 1, (t2, t3))
+check("step 5: the cable builds with its four layers as parts, thin dark edges on the cut faces, a few thousand triangles",
+      cb.get("ok") and not cb.get("warn") and all("cable_" + s in (cb.get("parts") or []) for s in ("core", "insulation", "screen", "sheath"))
+      and (cb.get("edges") or 0) >= 4 and 0 < (cb.get("tri") or 0) < 20000, cb)
 
 srv.shutdown()
 shutil.rmtree(TMP, ignore_errors=True)
