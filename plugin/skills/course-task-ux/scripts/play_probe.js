@@ -20,17 +20,26 @@ window.__play = (() => {
       const px = parseFloat(getComputedStyle(n).fontSize) * (n.closest('svg') ? r.height / Math.max(1, n.getBBox ? n.getBBox().height : r.height) / k : 1);
       if (px < 15) { say('small words (' + px.toFixed(0) + ' px)'); }
     });
+    /* a button is cut as soon as its box is, its words still whole */
+    tk.querySelectorAll('.stage button').forEach((n) => {
+      const st = n.closest('.stage'), S = st.getBoundingClientRect(), r = n.getBoundingClientRect();
+      if (r.width && !n.closest('.scroll,.mp-stage') && getComputedStyle(st).overflowY === 'hidden' && (r.bottom > S.bottom + 2 || r.right > S.right + 2 || r.left < S.left - 2 || r.top < S.top - 2)) { bad.push('a button cut at the edge of the stage: ' + n.textContent.trim().slice(0, 40)); }
+      if (r.width && n.scrollWidth > n.clientWidth + 2) { bad.push('words wider than their button: ' + n.textContent.trim().slice(0, 40)); }
+    });
     tk.querySelectorAll('.trail li').forEach((n) => { if (n.scrollHeight > n.clientHeight + 2) { bad.push('taller than its box: ' + n.textContent.trim().slice(0, 40)); } });
     const b = tk.querySelector('.brief'), h = tk.querySelector('.b-help');
     if (b && b.scrollHeight > b.clientHeight + 2) { bad.push('the brief is taller than the screen'); }
     return [...new Set(bad)].slice(0, 6);
   };
   async function answer(good, speed) {
-    const now = P.now, was = P.speed; let bad = ''; P.speed = speed || 40;
+    const now = P.now, was = P.speed, seen = []; let bad = ''; P.speed = speed || 40;
+    /* the page as it is filled, just before its button is pressed: an answer can push something out that was whole at the start */
+    const look = (e) => { if (e.composedPath().some((n) => n.classList && n.classList.contains('go'))) { seen.push(...spill()); } };
+    window.addEventListener('click', look, true);
     try { await Promise.race([now.engine.play(good), nap(20000)]); } catch (e) { bad = String(e.stack || e).slice(0, 300); }
     for (let i = 0; i < 200 && !now.ui.ended(); i++) { await nap(25); }
-    await nap(20); P.speed = was;
-    return now.ui.ended() ? { ok: P.last.ok, said: P.last.said, head: now.tk.querySelector('.r-head').textContent } : { error: bad || 'the question could not be finished' };
+    await nap(20); P.speed = was; window.removeEventListener('click', look, true);
+    return now.ui.ended() ? { ok: P.last.ok, said: P.last.said, head: now.tk.querySelector('.r-head').textContent, spill: [...new Set(seen)] } : { error: bad || 'the question could not be finished' };
   }
   return { spill, answer, next: () => { P.now.tk.querySelector('.go').click(); return true; } };
 })();

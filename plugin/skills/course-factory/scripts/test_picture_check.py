@@ -73,6 +73,11 @@ def main():
         print("\n-- the command line")
         code, out = run("queue", c, "--module", "1")
         q = json.load(io.open(os.path.join(c, "working_claude", pc.FOLDER, "M01.queue.json"), encoding="utf-8"))
+        ask = {"screens": [{"id": "q01", "kind": "self-check", "mechanic": "single_choice", "question": "Who signs?", "options": ["The buyer", "The sponsor"], "correct": "B"},
+                           {"id": "s01", "kind": "slide", "title": "Who signs", "text": "The sponsor signs."}]}
+        check("a question's slot tells the checker its answer, a slide's has none; a picture that says it fails",
+              pc.slot_text(ask, "q01")["answer"] == "The sponsor" and "answer" not in pc.slot_text(ask, "s01")
+              and "gives_answer" in pc.failing({"subject_match": "yes", "wrong_subject": ["gives_answer"], "subject_kind": "drawing", "checked_by": "B"}))
         check("queue lists the picture with its slot's words and who picked it",
               code == 0 and [x["file"] for x in q] == [rel] and q[0]["picker"] == "picker A" and q[0]["slots"] == ["s01"]
               and q[0]["slides"][0]["title"] == "Module 1 · Gas as fuel", out)

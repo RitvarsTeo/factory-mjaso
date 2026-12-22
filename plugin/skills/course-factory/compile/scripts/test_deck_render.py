@@ -73,7 +73,22 @@ def lines_part():
           r.stdout.split() == ["C---", "LC--", "LLC-", "LLLC", "LLCL", "LLCL"] * 2, r.stdout + r.stderr)
 
 
+def drill_part():
+    """a quick-fire drill opens with its prompts only; each Next shows one answer"""
+    ls = lines("Tank dry? | No", "Who is told? | The Master", "Gas in the mask? | Seal leaks")
+    look = lambda out: re.findall(r'data-i="(\d)".*?class="(?:lt-v )?reveal" data-k="(\d)">([^<]+)<', out)
+    want = [("1", "1", "No"), ("2", "2", "The Master"), ("3", "3", "Seal leaks")]
+    for lay, fig in (("steps", IMG), ("steps", None), ("table", IMG), ("table", None)):
+        out, drawn, _ = dr.render(slide(layout=lay, fig=fig, is_photo=bool(fig), aspect=1.5, lines=ls, drill="quick-fire"))
+        check("a quick-fire drill (%s, %s) hides each answer until its own Next, its prompts stand from the start" % (lay, "photo" if fig else "no picture"),
+              look(out) == want and 'data-drill="quick-fire"' in out and not re.search(r'<(?:li|p|tr)[^>]*data-k', out) and "<th>" not in out, out)
+    whole, _, _ = dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1.5, lines=ls))
+    check("the same lines without the drill open whole, and a drill with no answers says so", " data-k=" not in whole
+          and any("prompt | answer" in n for n in dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1.5, lines=lines("A", "B"), drill="quick-fire"))[2]))
+
+
 def main():
+    drill_part()
     lines_part()
     few = lines("Filled to the top less a margin", "Room to expand")
     lots = lines(*(["A line of about nine words that says one thing"] * 8))

@@ -9,7 +9,7 @@
  * running or it was not touched for 5 minutes. CF_BROWSER_SLOTS sets how many (default a quarter of the cores, 2-8),
  * CF_BROWSER_SLOT_DIR the folder.
  */
-import { closeSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, utimesSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, utimesSync, writeSync } from 'node:fs';
 import { availableParallelism, cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -76,6 +76,8 @@ export async function takeSlot(waitNote) {
     if (waitNote && !said && Date.now() - t0 > 10000) { said = true; waitNote((Date.now() - t0) / 1000); }
     path = take(d, n);
   }
+  const waited = Date.now() - t0;                    // the queue's time is given back to the tool's limit (browser_slots.py, run_tree)
+  if (process.env.CF_WAIT_LOG && waited > 1000) { try { appendFileSync(process.env.CF_WAIT_LOG, `${(t0 / 1000).toFixed(1)} ${(Date.now() / 1000).toFixed(1)}\n`); } catch {} }
   const beat = setInterval(() => { try { const t = new Date(); utimesSync(path, t, t); } catch {} }, HEARTBEAT);
   beat.unref();
   let done = false;

@@ -44,7 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "course-factory", "compile", "scripts"))
 
-WRONG = ("classroom", "studio", "trade_fair", "warehouse", "hobby_kit", "shore_plant", "other")
+WRONG = ("classroom", "studio", "trade_fair", "warehouse", "hobby_kit", "shore_plant", "gives_answer", "other")
 MATCH = ("yes", "partly", "no")
 CONTEXT = ("aboard", "ashore", "neutral", "no_ship")
 PLACES = "aboard|ashore|neutral, or no_ship when the slide is not about a ship"
@@ -204,6 +204,10 @@ def slot_text(script, sid):
     s = next((x for x in script.get("screens", []) if x.get("id") == sid), {})
     out = {"id": sid, "title": s.get("title") or "", "text": " ".join(cs.lines_of(s.get("text"))) if s.get("text") else "",
            "question": s.get("question") or "", "options": s.get("options") or []}
+    if s.get("kind") in cs.TASKS:                # what the trainee has to find out: the picture may not say it
+        right = cs.correct_letters(s)
+        out["answer"] = " / ".join([str(o) for L, o in zip(cs.letters(len(out["options"])), out["options"]) if L in right]
+                                   + cs.lines_of(s.get("answer")))
     try:
         out["picture_shows"] = cs.picture_of(s)["shows"]
     except Exception:

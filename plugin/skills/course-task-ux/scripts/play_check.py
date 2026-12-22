@@ -49,7 +49,7 @@ DRIVER = "<script>" + PROBE + "</script>" + r"""<script>(async () => {
     if (Q.shot === 'start') { document.title = 'ready'; return; }
     const did = await window.__play.answer(Q.right, Q.speed);
     if (did.error) { rec.bad = did.error; out.push(rec); break; }
-    rec.ok = P.last.ok; rec.said = P.last.said; rec.spill = rec.spill.concat(window.__play.spill().filter((x) => !rec.spill.includes(x))); out.push(rec);
+    rec.ok = P.last.ok; rec.said = P.last.said; rec.spill = [...new Set([...rec.spill, ...(did.spill || []), ...window.__play.spill()])]; out.push(rec);
     if (Q.shot) { document.title = 'ready'; return; }
     await nap(60); window.__play.next();
     await nap(40);

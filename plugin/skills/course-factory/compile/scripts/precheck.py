@@ -97,6 +97,17 @@ def svg_fit(body, kind, layout):
         pw / ph, -(-LABEL_MIN * w // pw)) if out else ""
 
 
+def unseen_pictures(script, build):
+    """the played questions whose build sheet names a picture the page never shows - said before anyone draws it"""
+    import content_script as cs
+    import play_pages
+    if not play_pages.on(build):
+        return []
+    sheets = build.get("screens") or {}
+    return ["%s (%s): %s" % (cs.place(script, q["id"]), q["id"], play_pages.unshown(q, sheets.get(q["id"])))
+            for q in script.get("screens", []) if q.get("kind") in cs.TASKS and play_pages.unshown(q, sheets.get(q["id"]))]
+
+
 def parked(mdir, rel):
     """a picture the build sheet names that waits in assets/img/_unused/ - the compile brings it back with its record
     (compile_module.restore), so it is there (2.66.0: the timed gas M02 build's run 5 was stopped for one)"""
@@ -281,6 +292,10 @@ def check(course, module, rebuild=False):
     twin_must, twin_notes = course_twins(course, module)
     kit_must, kit_notes = old_kit(script, build, figdir)
     refused = compile_rules(course, module, script, build, mdir, figdir)
+    unseen = unseen_pictures(script, build)
+    if unseen:
+        notes.append("%d question(s) name a picture the played page never shows - do not draw it: give a photograph (\"photo\") "
+                     "or take it out of the build sheet: %s" % (len(unseen), "; ".join(unseen)))
     if build.get("phase_a"):
         notes, refused = notes + refused, []
     return must + subj_must + twin_must + kit_must + refused, notes + subj_notes + twin_notes + kit_notes

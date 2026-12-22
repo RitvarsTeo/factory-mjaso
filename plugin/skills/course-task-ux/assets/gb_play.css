@@ -259,6 +259,7 @@ div.col{padding:0;font-size:19px;font-weight:650;color:var(--navy);border:2px so
 .grid th{padding:10px 12px;text-align:left;border:1px solid var(--line-l);color:var(--navy);font-size:17px}
 .grid td{border:1px solid var(--line-l);padding:0}.grid .cell{height:var(--cell,72px);color:var(--navy);font-size:24px}.grid .cell:empty::after,.grid .cell.at:empty::after{content:""}
 .pal{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:12px;margin-top:auto}
+.pal.two{grid-auto-flow:row}.pal.two .tap{min-height:64px;font-size:20px;line-height:1.2}
 .pal .tap{text-align:center;min-height:96px;padding:10px;font-size:26px}.pal small{display:block;font-size:16px;font-weight:500;line-height:1.25;margin-top:3px}
 .work{position:absolute;left:28px;top:28px;width:560px}.work .dev{margin:0 0 12px;padding:18px 20px;background:var(--deep);color:var(--screen-lit);font:700 24px/1.3 var(--mono)}
 .numout{position:absolute;left:628px;top:28px;width:296px;height:104px;border:2px solid var(--navy);border-radius:var(--r-s);display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:0 18px;color:var(--navy)}

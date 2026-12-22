@@ -32,11 +32,25 @@ ENGINE = {"single_choice": "ask", "multi_select": "ask", "choose_and_justify": "
           "operate_system": "system", "read_meter": "instrument", "find_the_limit": "probe", "predict_curve": "predict", "fill_form": "form", "radio_call": "radio",
           "tank_test": "tanktest", "radar_traffic": "radar", "clear_inbox": "inbox", "dock_plan": "plan", "open_phase": "probes"}
 SCENES = ("incident", "nextstep", "tape", "radio")          # played over a photograph of the place
+# what a played question shows of its build sheet's picture: only a photograph (under its words or beside them), or none
+PHOTO_ONLY = ("scenario", "order", "build_the_plan", "timeline", "radio_call", "categorise", "match", "true_false", "find_the_fault")
+NO_PICTURE = ("spot_the_error", "cloze", "fill_matrix", "compare")
 CLOCK = re.compile(r"^\s*(\d{1,2}[:.]\d{2}|(?:Day|Week|Hour|Minute|Step)\s+\d+[^|]{0,12})\s*\|\s*(.+)$", re.I)
 
 
 def on(build):
     return str((build or {}).get("task_frame") or "").lower() == "play"
+
+
+def unshown(q, b):
+    """why the picture the build sheet gives a played question is never seen, or \"\""""
+    rel, m = str((b or {}).get("photo") or (b or {}).get("figure") or "").replace("\\", "/"), q.get("mechanic")
+    if not rel or m not in PHOTO_ONLY + NO_PICTURE:
+        return ""
+    if m in NO_PICTURE:
+        return "'%s' is played without a picture" % m
+    photo = rel.lower().endswith((".jpg", ".jpeg", ".webp", ".png")) and "/fig/" not in rel and "still3d" not in rel
+    return "" if photo else "'%s' shows only a photograph, never a drawing or a 3D scene" % m
 
 
 def dashed(x):

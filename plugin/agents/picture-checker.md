@@ -31,8 +31,10 @@ You check pictures you did not pick. You are given the course folder, the module
      ashore or neutral. A component that looks the same at sea and ashore (a key switch, a relay)
      may be neutral. A room, a panel or a place must be aboard: a plant room, a control room or switchboard you cannot tell
      from a shore one is ashore
-   - `--wrong` any of classroom, studio, trade_fair, warehouse, hobby_kit, shore_plant, other - only where that is not what
-     the slot names
+   - `--wrong` any of classroom, studio, trade_fair, warehouse, hobby_kit, shore_plant, gives_answer, other - only where
+     that is not what the slot names. `gives_answer`: a question's slot has its `answer`; a label, a legend, a heading or a
+     number in the picture that says it, or that differs from the question's own words, fails. A place to tap or a meter to
+     read is what the question asks for, not given away
 4. Record it:
 
        python <course-factory>/scripts/picture_check.py record "<course>" --module N --file assets/img/<name> --checker "<your name>"

@@ -139,7 +139,24 @@ def found_late_part(tmp):
           "its drawing a01.svg: its smallest label comes out at about 11 px" in must and "is not on the slide" not in must and "no picture file" not in must, out)
 
 
+def unseen_part():
+    """a played question's drawing that its way of answering never shows"""
+    import inspect
+    import precheck
+    import play_pages as pp
+    q = lambda i, m: {"id": i, "kind": "self-check", "set": "SC1", "mechanic": m, "question": "?"}
+    s = {"screens": [q("q01", "order"), q("q02", "order"), q("q03", "fill_matrix"), q("q04", "single_choice")]}
+    b = {"task_frame": "play", "screens": {"q01": {"figure": "q01.n2d.json"}, "q02": {"figure": "assets/img/a.jpg"}, "q03": {"figure": "assets/img/a.jpg"}, "q04": {"figure": "q04.n2d.json"}}}
+    got = precheck.unseen_pictures(s, b)
+    check("a drawing under a scene and any picture of a table are said before they are drawn; a photograph and a choice's drawing are not",
+          len(got) == 2 and "(q01)" in got[0] and "(q03)" in got[1] and not precheck.unseen_pictures(s, dict(b, task_frame="")), got)
+    src = {m: inspect.getsource(getattr(pp, "_" + n)) for m, n in pp.ENGINE.items()}
+    check("... and the two lists say what the engines do", all("c.ground()" in src[m] and "c.picture(" not in src[m].replace("c.picture(rel", "") for m in pp.PHOTO_ONLY)
+          and not [m for m in ("spot_the_error", "fill_matrix") if "c.picture(" in src[m] or "c.ground(" in src[m]], [m for m in pp.PHOTO_ONLY if "c.ground()" not in src[m] or "c.picture(" in src[m]])
+
+
 def main():
+    unseen_part()
     tmp = tempfile.mkdtemp(prefix="pre_")
     try:
         print("-- the pre-check: seconds, from the files alone")

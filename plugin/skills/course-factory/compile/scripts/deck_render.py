@@ -419,6 +419,28 @@ def table_block(lines, field, step=False, header=None):
     return ['<table class="tbl"><tbody>'] + rows + ["</tbody></table>"]
 
 
+def is_drill(c):
+    """a quick-fire drill: its lines are "prompt | answer", two or more of them"""
+    return c.get("drill") == "quick-fire" and sum(" | " in x for _, x in c.get("lines") or []) >= 2
+
+
+def drill_answers(body, lines, field, header=False):
+    """the drawn lines of a quick-fire drill with each answer hidden, its room kept, until its own Next: the prompts stand
+    from the start, the answer of the first line comes at stop 1. Markup only, the approved words are unchanged"""
+    at = {i: k for k, i in enumerate([i for n, (i, x) in enumerate(lines) if " | " in x and not (header and n == 0)], 1)}
+    out = []
+    for x in body:
+        m = re.match(r'<(\w+)[^>]*\bdata-script-field="%s" data-i="(\d+)"' % re.escape(field), x)
+        k = at.get(int(m.group(2))) if m else None
+        if k and m.group(1) == "tr":
+            first, rest = x.split("</td>", 1)
+            x = first + "</td>" + re.sub(r"<td>(.*?)</td>", r'<td><span class="reveal" data-k="%d">\1</span></td>' % k, rest)
+        elif k:
+            x = x.replace('<span class="lt-v">', '<span class="lt-v reveal" data-k="%d">' % k)
+        out.append(x)
+    return out
+
+
 def standin(text):
     """the line under a photograph that stands in for one still to take at the school"""
     return '<p class="standin" data-script-ignore><b>Stand-in.</b> Photo to take: %s</p>' % e(text) if text else ""
@@ -555,6 +577,11 @@ def render(c):
     step = not c.get("static") and 2 <= len(lines) and (
         bool(c.get("build")) or
         bool(c.get("ask") and c.get("fig_walks") and len(lines) <= FIG_STOPS and figure_line_steps(c.get("fig")) >= 2))
+    drill = is_drill(c)
+    if drill:                             # its answers are its stops, and its first line is a prompt like the others
+        step, c = False, dict(c, header=bool(c.get("header")))
+    elif c.get("drill") == "quick-fire":
+        notes.append("a quick-fire drill's lines are \"prompt | answer\" - this one has none to hide, so it opens whole")
     words = c.get("words", 0)
     if lay == "task" and not words:       # a task slide counts its own words: few of them are set larger
         t = c.get("task") or {}
@@ -596,7 +623,7 @@ def render(c):
 
     # an ask and its reveal are approved words: every layout shows them with the lines, then one Next shows the answer
     stp = step
-    kq = len(lines) if stp else 0       # the stop the question is on: after the stepped lines, else the first
+    kq = len(lines) + 1 if drill else len(lines) if stp else 0       # the stop the question is on: after the stepped lines, else the first
     if lay == "photo-full":
         body = [pic(c), '<div class="cap">'] + head(c) + ['<div class="words">'] + words_block(lines, field, stp, lead=False) + \
             asked(c, kq) + ["</div>", "</div>"]
@@ -633,7 +660,7 @@ def render(c):
         body = head(c) + [pic(c, "" if c.get("is_photo") else "")] + (['<div class="words">'] + w + ["</div>"] if w else [])
     elif lay == "steps":
         q, ans = over_answer(c, kq)
-        body = head(c) + [pic(c, keep=True), '<div class="words">'] + words_block(lines, field, stp) + q + extra(c) + \
+        body = head(c) + [pic(c, keep=True), '<div class="words">'] + words_block(lines, field, stp, lead=not drill) + q + extra(c) + \
             ["</div>"] + ans
         if not c.get("fig"):
             notes.append("no visual - every layout carries a picture; give the slide one, or write it as a table, case or recap")
@@ -700,8 +727,11 @@ def render(c):
                 for j, r in enumerate(rows)]
         body = head(c) + ['<div class="words">', '<ol class="steps">'] + rows + ["</ol>", "</div>"]
 
+    if drill:
+        body = drill_answers(body, lines, field, c.get("header") and lay == "table")
+        data["drill"] = "quick-fire"
     stops = {k for x in body for k in re.findall(r'\bdata-k="(\d+)"', x)}
-    if len(stops) > MAX_STOPS + 1:
+    if len(stops) > MAX_STOPS + 1 and not drill:
         notes.append("%d stops on one slide (%d Nexts) - a slide needs about %d at most: let its lines show at once, or step "
                      "fewer of them" % (len(stops), len(stops) - 1, MAX_STOPS))
 

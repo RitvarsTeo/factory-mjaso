@@ -98,13 +98,13 @@ ALWAYS_SIZES = ("1024x768", "1280x720", "1920x1080")
 L54_TAIL =re.compile(r" \(L54: fix the drawing.*?\)$| \(try the figure in the studio:.*?\)$| \(see every step at once:.*?\)$")
 
 
-def run(cmd, timeout=900, started=None):
+def run(cmd, timeout=900, started=None, waits=False):
     """(exit code, output) of one tool, run as its own process (as the person would run it)"""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     try:
         import browser_slots              # 2.62.1: a tool that runs out of time is ended with every browser it started
         p = browser_slots.run_tree(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env,
-                                   started=started)
+                                   started=started, waits=waits)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except subprocess.TimeoutExpired:
         return 2, "timed out after %d s: %s" % (timeout, " ".join(cmd))
@@ -1169,7 +1169,7 @@ def build(argv=None):
     cmd += ["--draft"] if o.draft else []
     cmd += ["--force"] if o.force else []
     cmd += ["--full"] if o.full else []          # 2.57.0: the drawing check judges every slide and page, not only the changed
-    ccode, cout = run(cmd, timeout=compile_timeout(course, o.module))
+    ccode, cout = run(cmd, timeout=compile_timeout(course, o.module), waits=True)
     logged("compile_module.py", cout)
     t = timed("compile (compile_module.py, its drawing check)", t)
     cold.close()                                 # the next module's first build may start

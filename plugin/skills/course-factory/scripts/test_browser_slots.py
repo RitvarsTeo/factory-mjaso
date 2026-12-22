@@ -60,7 +60,27 @@ def most_at_once(spans):
     return top
 
 
+def queue_time_part():
+    """a tool that stood in the queue gets that time back; one that is only slow does not"""
+    import subprocess
+    import tempfile
+    d = tempfile.mkdtemp(prefix="queue_")
+    log = os.path.join(d, "w")
+    open(log, "w").write("10 20\n12 18\n19 25\n")
+    check("waits that overlap count once", browser_slots.waited(log) == 15 and browser_slots.waited(os.path.join(d, "none")) == 0, browser_slots.waited(log))
+    code = "import os,sys,time;t=time.time();time.sleep(2.5);open(os.environ['CF_WAIT_LOG'],'a').write('%f %f\\n'%(t,time.time())) if sys.argv[1]=='q' else 0;time.sleep(2.5);print('done')"
+    def go(kind, waits):
+        try:
+            return browser_slots.run_tree([sys.executable, "-c", code, kind], timeout=4, capture_output=True, text=True, waits=waits,
+                                          env=dict(os.environ, CF_WAIT_LOG=os.path.join(d, "x"))).stdout.strip()
+        except subprocess.TimeoutExpired:
+            return "ended"
+    got = [go("q", True), go("slow", True), go("q", False)]
+    check("a tool past its limit by its time in the queue goes on, one that is only slow is ended", got == ["done", "ended", "ended"], got)
+
+
 def main():
+    queue_time_part()
     pool = tempfile.mkdtemp(prefix="cf_slots_test_")
     env = dict(os.environ, CF_BROWSER_SLOTS="3", CF_BROWSER_SLOT_DIR=pool)
     os.environ["CF_BROWSER_SLOT_DIR"] = pool

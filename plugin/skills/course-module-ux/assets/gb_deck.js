@@ -644,6 +644,9 @@ var GBZoom = (function (w, d) {
     return Math.max(1, n);
   }
 
+  /* the line a slide opens on: 1, but none on a quick-fire drill - its line k has its answer at stop k, and a figure shows no step before it */
+  function first(s) { return s.getAttribute('data-drill') === 'quick-fire' ? 0 : 1; }
+
   /* what a slide's parts do at each stop */
   var PARTS = [
     /* pins: placed on the photograph's own pixels */
@@ -680,7 +683,7 @@ var GBZoom = (function (w, d) {
         if (!named) { return -1; }
         for (i = 0; i < st.length && !last; i++) {
           top = st[i].line == null ? 0 : Math.max.apply(Math, [].concat(st[i].line).map(Number));
-          if (st[i].reveal || top > Math.min(k + 1, seen)) { break; }
+          if (st[i].reveal || top > Math.min(k + first(s), seen)) { break; }
           c = d3 ? i : i + 1;
         }
         return last ? (d3 ? st.length - 1 : st.length) : c;
@@ -708,7 +711,7 @@ var GBZoom = (function (w, d) {
         if (!named) { return k; }
         for (j = 0; j < st.length; j++) {
           top = st[j].line == null ? 0 : Math.max.apply(Math, [].concat(st[j].line).map(Number));
-          if (st[j].reveal || top > Math.min(k + 1, seen)) { break; }
+          if (st[j].reveal || top > Math.min(k + first(s), seen)) { break; }
           c = j + 1;
         }
         return c;

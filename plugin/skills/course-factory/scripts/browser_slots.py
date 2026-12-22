@@ -167,6 +167,36 @@ class _Beat(threading.Thread):
                 pass
 
 
+# the time a tool only stood in the queue: run_tree(waits=True) gives the tool a file (CF_WAIT_LOG), every wait for a slot in
+# it is written there as "start end", and the tool's time limit is that much longer - a full build behind other browsers
+# is slow, not stuck. Overlapping waits count once; at most WAIT_MOST s, so a tool can never run for ever
+WAIT_MOST = 3600
+
+
+def log_wait(t0, t1):
+    p = os.environ.get("CF_WAIT_LOG")
+    if p and t1 - t0 > 1:
+        try:
+            with open(p, "a", encoding="ascii") as f:
+                f.write("%.1f %.1f\n" % (t0, t1))
+        except OSError:
+            pass
+
+
+def waited(path):
+    """the seconds a tool stood in the queue, from its wait file"""
+    try:
+        with open(path, encoding="ascii") as f:
+            rows = sorted(tuple(map(float, x.split())) for x in f if len(x.split()) == 2)
+    except (OSError, ValueError):
+        return 0.0
+    total, end = 0.0, 0.0
+    for a, b in rows:
+        total += max(0.0, b - max(a, end))
+        end = max(end, b)
+    return min(total, WAIT_MOST)
+
+
 @contextlib.contextmanager
 def slot(wait_note=None):
     """hold one slot of the computer's pool while the block runs (a hidden browser's life). wait_note(seconds) is called
@@ -180,6 +210,7 @@ def slot(wait_note=None):
         return
     d, n = folder(), count()
     t0, said, pause = time.time(), False, 0.05
+    since = t0
     path = _take(d, n)
     while path is None:
         time.sleep(pause + random.random() * pause)
@@ -187,7 +218,11 @@ def slot(wait_note=None):
         if wait_note and not said and time.time() - t0 > 10:
             said = True
             wait_note(time.time() - t0)
+        if time.time() - since > 5:                     # written as it goes: the limit may fall inside a long wait
+            log_wait(since, time.time())
+            since = time.time()
         path = _take(d, n)
+    log_wait(since, time.time())
     beat = _Beat(path)
     beat.start()
     _local.depth, _local.path = 1, path
@@ -284,10 +319,27 @@ def kill_tree(pid):
         pass
 
 
-def run_tree(cmd, timeout=None, input=None, capture_output=False, started=None, **kw):
+def run_tree(cmd, timeout=None, input=None, capture_output=False, started=None, waits=False, **kw):
     """subprocess.run with the same answer, except that on a timeout the whole process tree is ended before
     TimeoutExpired is raised. started(popen), when given, is told the process as it starts - so a caller can end its
-    tree early (kill_tree) when its answer is no longer wanted (build_module.py, a round that will be built again)"""
+    tree early (kill_tree) when its answer is no longer wanted (build_module.py, a round that will be built again).
+    waits=True: the time the tool stands in the queue for a browser slot does not count against its timeout"""
+    log = None
+    if waits and timeout:
+        fd, log = tempfile.mkstemp(prefix="cf_wait_")
+        os.close(fd)
+        kw["env"] = dict(kw.get("env") or os.environ, CF_WAIT_LOG=log)
+    try:
+        return _run_tree(cmd, timeout, input, capture_output, started, log, kw)
+    finally:
+        if log:
+            try:
+                os.remove(log)
+            except OSError:
+                pass
+
+
+def _run_tree(cmd, timeout, input, capture_output, started, log, kw):
     if capture_output:
         kw["stdout"], kw["stderr"] = subprocess.PIPE, subprocess.PIPE
     if os.name != "nt":
@@ -295,13 +347,20 @@ def run_tree(cmd, timeout=None, input=None, capture_output=False, started=None, 
     with subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else None, **kw) as p:
         if started:
             started(p)
-        try:
-            out, err = p.communicate(input, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            kill_tree(p.pid)
-            p.kill()
-            p.communicate()
-            raise
+        t0, limit = time.time(), timeout
+        while True:
+            try:
+                out, err = p.communicate(input, timeout=None if limit is None else max(0.01, limit - (time.time() - t0)))
+                break
+            except subprocess.TimeoutExpired:
+                more = timeout + waited(log) if log else timeout
+                if more > limit + 1:
+                    limit, input = more, None            # it stood in the queue meanwhile: that time is given back
+                    continue
+                kill_tree(p.pid)
+                p.kill()
+                p.communicate()
+                raise
         return subprocess.CompletedProcess(p.args, p.returncode, out, err)
 
 
