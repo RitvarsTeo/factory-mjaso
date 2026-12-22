@@ -389,7 +389,11 @@
           } else {
             var dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
             pts = [[a.x + ux * (r + ew * 1.2), a.y + uy * (r + ew * 1.2)], [b.x - ux * stop, b.y - uy * stop]];
-            if (uy > 0.3 && Math.abs(ux) > 0.2 && !vert) pts[0] = [a.x + (ux > 0 ? 1 : -1) * (r + ew * 1.2), a.y];      /* a link that heads down leaves by the side of its source, never across the name under it */
+            if (uy < -0.3 && !vert && x1 - x0 > ah * 1.5 + ew * 2) {      /* a link up to a thing comes in level from the left, never over the name under it */
+              var xe = Math.max(x0 + ew * 1.5, x1 - ah * 1.5); pts = [[x0, a.y], [xe, a.y], [xe, b.y], [x1, b.y]];
+            } else if (uy < -0.3 && !vert && x1 - a.x > ah * 1.2) {      /* no room to run level first: up from the source's top, then level into the target */
+              pts = [[a.x, a.y - r - ew * 1.2], [a.x, b.y], [x1, b.y]];
+            } else if (uy > 0.3 && Math.abs(ux) > 0.2 && !vert) pts[0] = [a.x + (ux > 0 ? 1 : -1) * (r + ew * 1.2), a.y];      /* a link that heads down leaves by the side of its source, never across the name under it */
             if (l.label && plen(pts) < tw(l.label, labSize, 800) + labSize * 1.2 + ew * 2) tight = 1;      /* the label must fit between the two things */
           }
           route[l.key] = pts;
@@ -1840,11 +1844,15 @@
     },
     build: function (cx, s) {
       var W = cx.W, H = cx.H, base = cx.base, svg = cx.svg, S = s.stages, n = S.length, pad = base * 0.8;
-      var labW = Math.min(W * 0.22, base * 7.5), labH = base * 1.9, k = Math.min(Math.sin(Math.PI / n) * 0.72, 0.34);
+      var labW = Math.min(W * 0.22, base * 7.5), labH = base * 1.6, k = Math.min(Math.sin(Math.PI / n) * 0.72, 0.34);
       // a narrow box: the side names keep their longest word whole inside the box - the ring grows smaller, never the type
       S.forEach(function (q, i) {
         if (Math.abs(Math.sin(2 * Math.PI * i / n)) < 0.35) return;
         String(q.name || '').split(/\s+/).forEach(function (w) { labW = Math.max(labW, Math.min(tw(w, Math.max(18, base * 0.8), 800) + 4, W * 0.34)); });
+      });
+      S.forEach(function (q, i) {      /* the names above and below the ring need the height of their own lines */
+        if (Math.abs(Math.sin(2 * Math.PI * i / n)) >= 0.35) return;
+        labH = Math.max(labH, fit(q.name, base, base * 0.8, labW * 1.3, 2, 800).lines.length * base * 1.13 + base * 0.5);
       });
       var R = Math.max(base * 1.8, Math.min(W / 2 - pad - labW - base * 0.5, H / 2 - pad - labH) / (1 + k)), r = R * k;
       var ccx = W / 2, ccy = H / 2, ew = Math.max(5, r * 0.1), ah = ew * 3, carry = tone(s.tone || 'teal'), idx = {};
@@ -1867,12 +1875,12 @@
         v.word = pictureOrWord(pos, q.is, tn, r * 2.1, q.name);
         var sx = Math.sin(ang[i]), cy = -Math.cos(ang[i]), f, x, y, anchor;
         if (Math.abs(sx) < 0.35) {
-          f = fit(q.name, base * 1.12, base * 0.8, labW * 1.3, 2, 800); anchor = 'middle'; x = p[0];
+          f = fit(q.name, base, base * 0.8, labW * 1.3, 2, 800); anchor = 'middle'; x = p[0];
           y = cy < 0 ? p[1] - r - ew * 1.5 - base * 0.4 - (f.lines.length - 1) * f.size * 1.13 : p[1] + r + ew * 1.5 + f.size * 1.05;
           if (!v.word) text(svg, x, y, f.lines, f.size, { fill: C.navy, wt: 800 });
         } else {
           anchor = sx > 0 ? 'start' : 'end'; x = p[0] + (sx > 0 ? 1 : -1) * (r + ew * 1.5 + base * 0.4);
-          f = fit(q.name, base * 1.12, base * 0.8, Math.min(labW, sx > 0 ? W - pad - x : x - pad), 2, 800);
+          f = fit(q.name, base, base * 0.8, Math.min(labW, sx > 0 ? W - pad - x : x - pad), 2, 800);
           y = p[1] - (f.lines.length - 1) * f.size * 0.565 + f.size * 0.36;
           if (!v.word) text(svg, x, y, f.lines, f.size, { fill: C.navy, wt: 800, anchor: anchor });
         }
@@ -1898,9 +1906,10 @@
           var taken = occ.slice();
           Object.keys(st.tag).forEach(function (id) {
             var v = SV[idx[id]]; if (!v) return;
-            var sz = chipSize(st.tag[id], base * 0.86, labW * 1.2), p = v.p, u = v.out, dIn = r + sz.h / 2 + base * 0.3;
-            var at = placeBox([[p[0] - u[0] * dIn * 1.2, p[1] - u[1] * dIn], [p[0], p[1] + (u[1] < 0 ? -1 : 1) * (r + sz.h / 2 + base * 2.6)], [p[0] + (u[0] < 0 ? -1 : 1) * (r + sz.w / 2 + base * 0.4), p[1] + r]], sz.w, sz.h, taken, W, H);
-            taken.push(at[2]); note(gTag, at[0], at[1], st.tag[id], base * 0.86, labW * 1.2, fwd, timers);
+            var p = v.p, occT = taken.slice();
+            [].forEach.call(gA.querySelectorAll('path'), function (ap) { var Ln = ap.getTotalLength(); for (var q = 0; q <= Ln; q += 5) { var pt = ap.getPointAtLength(q); occT.push(box(pt.x, pt.y, 16, 16)); } });
+            var fg = freeNote(gTag, st.tag[id], p[0], p[1], base * 0.86, occT, W, H, 'tz', { x0: p[0] - r - ew * 2, y0: p[1] - r - ew * 2, x1: p[0] + r + ew * 2, y1: p[1] + r + ew * 2 });
+            taken.push(fg.box); scaleShow(fg, false); timers.push(setTimeout(function () { scaleShow(fg, true); }, fwd ? 500 : 0));
           });
         },
         stop: function () { runs.forEach(function (q) { q.stop(); }); timers.forEach(clearTimeout); }
@@ -2329,6 +2338,7 @@
               T.forEach(function (t2, i2) { if (i2 < st.upto && t2 !== t) { var p2 = plan[t2.id], v2 = TV[t2.id]; lk.push({ x0: X(p2.s) - (t2.milestone ? bh * 0.55 : 0), y0: v2.y - bh / 2, x1: X(p2.s + p2.d) + (t2.milestone ? bh * 0.55 : 0), y1: v2.y + bh / 2 }); } });
               var gap = Math.max(8, hs * 0.5), cands = [[xb2 + gap + wT / 2, v.y], [xa - gap - wT / 2, v.y], [xb2 + gap + base * 1.4 + wT / 2, v.y], [xa - gap - base * 1.4 - wT / 2, v.y]];
               var at = placeBox(cands, wT, hs * 1.3, lk, W, H);
+              taken.push(at[2]);      /* the tag, placed next, knows this ground is taken */
               v.txt.setAttribute('x', at[0].toFixed(1)); v.txt.querySelector('tspan').setAttribute('x', at[0].toFixed(1)); v.txt.setAttribute('fill', C.navy); setText(v.txt, words);
             });
             T.forEach(function (t, i) {
@@ -2509,7 +2519,8 @@
             if (st.tag) {
               var m = S[Math.max(0, Math.min(st.show, S.length) - 1)], mx = m.pts.map(function (p) { return p[0]; }), ux = clamp(st.upto, Math.min.apply(null, mx), Math.max.apply(null, mx)), tx = px(ux), ty = py(yOf(m.pts, ux));
               // the tag stands beside its point; where a long one finds no clear spot that near, it wraps narrower
-              var pts2 = []; S.forEach(function (q2) { q2.pts.forEach(function (p2) { pts2.push(box(px(p2[0]), py(p2[1]), base * 1.2, base * 1.2)); }); });
+              var pts2 = []; S.slice(0, Math.max(1, Math.min(st.show, S.length))).forEach(function (q2) { q2.pts.forEach(function (p2) { pts2.push(box(px(p2[0]), py(p2[1]), base * 1.2, base * 1.2)); }); pts2 = pts2.concat(segBoxes(q2.pts.map(function (p2) { return [px(p2[0]), py(p2[1])]; }), 18)); });
+              if (s.limit) pts2 = pts2.concat(segBoxes([[left, py(s.limit.value)], [right, py(s.limit.value)]], 14));
               var fg = freeNote(gGap, st.tag, tx, ty, base * 0.86, taken.concat(pts2, [{ x0: 0, y0: 0, x1: left, y1: H }, { x0: right, y0: 0, x1: W, y1: H }, { x0: 0, y0: 0, x1: W, y1: top }, { x0: 0, y0: bottom, x1: W, y1: H }]), W, H, 'tz'); scaleShow(fg, false);
               timers.push(setTimeout(function () { scaleShow(fg, true); }, fwd ? 320 : 0));      /* plain words with a leader, in free space; never a pill over a line */
             }
@@ -2580,10 +2591,10 @@
         v.row = E('g', { 'class': 'tc' }, gL);
         v.bg = E('rect', { x: rx2, y: ry2 + 2, width: lw - base * 0.3, height: rowH - 4, rx: base * 0.4, fill: C.amberWash, 'class': 'tc' }, v.row);
         v.bg.style.opacity = 0;
-        var dn = Math.max(18, base * 0.6 * 1.15), dr = Math.max(base * 0.6, dn * 0.95), dcx = rx2 + base * 0.3 + dr, dcy = ry2 + rowH / 2;
+        var dn = Math.max(18, base * 0.6 * 1.15), dr = Math.max(base * 0.6, dn * 0.9), dcx = rx2 + base * 0.2 + dr, dcy = ry2 + rowH / 2;
         v.num = E('circle', { cx: dcx, cy: dcy, r: dr, fill: C.navy, 'class': 'tc' }, v.row);
         text(v.row, dcx, dcy + dn * 0.36, String(i + 1), dn, { fill: C.white, wt: 900, halo: false });
-        var tx = dcx + dr + base * 0.4, tw2 = rx2 + lw - base * 0.5 - tx, fn = fit(k.name, base * 0.9, base * 0.7, tw2, 1, 800);
+        var tx = dcx + dr + base * 0.3, tw2 = rx2 + lw - base * 0.4 - tx, fn = fit(k.name, base * 0.9, base * 0.7, tw2, 1, 800);
         if (k.note) {
           text(v.row, tx, dcy - base * 0.15, fn.lines, fn.size, { anchor: 'start', fill: C.navy, wt: 800, halo: false });
           var fo = fit(k.note, base * 0.72, base * 0.6, tw2, 1, 700); text(v.row, tx, dcy + base * 0.85, fo.lines, fo.size, { anchor: 'start', fill: C.sub, wt: 700, halo: false });
@@ -2881,7 +2892,15 @@
       var dy = h / 2 + f.size * d * 0.5, dx = w / 2 + f.size * d * 0.5;
       [[0, -dy], [0, dy], [-dx, 0], [dx, 0], [-w * 0.55, -dy], [w * 0.55, -dy], [-w * 0.55, dy], [w * 0.55, dy], [-dx, -dy], [dx, -dy], [-dx, dy], [dx, dy]].forEach(function (o) { cands.push([tx + o[0], ty + o[1]]); });
     });
-    var at = placeBox(cands, w, h, occ, W, H), g = E('g', { 'class': cls || 'tr', 'data-note': '', 'data-may-overlap': '' }, p), b = at[2];
+    var at = placeBox(cands, w, h, occ, W, H), clash0 = occ.reduce(function (t0, o) { return t0 + area(at[2], o); }, 0);
+    if (clash0 > 0) {      /* none of the near places is free: the free place nearest the target, anywhere in the figure */
+      var grid = [];
+      for (var gx = w / 2 + 16; gx <= W - w / 2 - 16; gx += Math.max(6, size * 0.4)) for (var gy = h / 2 + 6; gy <= H - h / 2 - 6; gy += Math.max(6, size * 0.4)) grid.push([gx, gy]);
+      grid.sort(function (p1, p2) { return Math.hypot(p1[0] - tx, p1[1] - ty) - Math.hypot(p2[0] - tx, p2[1] - ty); });
+      var at2 = grid.length ? placeBox(grid, w, h, occ, W, H) : null;
+      if (at2 && occ.reduce(function (t0, o) { return t0 + area(at2[2], o); }, 0) < clash0) at = at2;
+    }
+    var g = E('g', { 'class': cls || 'tr', 'data-note': '', 'data-may-overlap': '' }, p), b = at[2];
     var ex = clamp(tx, b.x0, b.x1), ey = clamp(ty, b.y0, b.y1);
     if (own) {      /* the leader starts where it leaves the thing's own box, not over it */
       var dx0 = ex - tx, dy0 = ey - ty, dl = Math.hypot(dx0, dy0) || 1;
