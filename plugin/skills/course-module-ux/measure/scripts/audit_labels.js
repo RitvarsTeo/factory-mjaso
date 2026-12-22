@@ -400,7 +400,7 @@ var AuditLabels = (function (w, d) {
       /* the point of any pin (the part it names) lies on no pill */
       labels.forEach(function (b) {
         if (a === b && round(a)) { return; }   /* a numbered pin stands on its own part: its name is in the list */
-        if (inside(b.at, a.pill)) { out.push({ check: "pin covers its part", where: where, part: b.l.key, text: b.text, other: a.text, detail: "the 3D label \"" + a.text + "\" covers the point where \"" + b.text + "\" names its part" }); }
+        if (round(a) ? Math.hypot(b.at.x - centre(a.pill).x, b.at.y - centre(a.pill).y) < (a.pill.x2 - a.pill.x) / 2 - 1 : inside(b.at, a.pill)) { out.push({ check: "pin covers its part", where: where, part: b.l.key, text: b.text, other: a.text, detail: "the 3D label \"" + a.text + "\" covers the point where \"" + b.text + "\" names its part" }); }
       });
       /* readable: against its plate, or against the pixels of the canvas when the plate lets them through */
       if (bg[3] >= 0.95) { res = ratio(over(fg, bg), bg); if (res < CONFIG.need) { out.push({ check: "pin unreadable", where: where, part: a.l.key, text: a.text, ratio: r1(res), need: CONFIG.need, detail: "the 3D label \"" + a.text + "\" is " + r1(res) + " : 1 on its own plate - needs " + CONFIG.need + " : 1" }); } }

@@ -237,9 +237,13 @@ plan("round2", [
                    "if(q.bottom>l.bottom+1||q.right>l.right+1)cut.push(t.textContent);"
                    "t.textContent.split(' ').forEach(function(w){var g=document.createRange();g.setStart(n,i);g.setEnd(n,i+w.length);if(g.getClientRects().length>1)broken.push(w);i+=w.length+1;});});"
                    "return {rows:rs.length,hit:hit,btnUnder:bs,low:low,cut:cut,broken:broken,chrome:Math.round(ch.width)};})()")},
-    {"do": ["document.getElementById('btnNext').click();setTimeout(function(){document.getElementById('btnNext').click();},300)"], "settle": 4000,
+    {"do": ["(function go(n){if(n&&document.querySelector('.slide.active').id!=='s2'){document.getElementById('btnNext').click();setTimeout(function(){go(n-1);},300);}})(9)"], "settle": 4000,
      "probe": J % ("(function(){var s=document.querySelector('.slide.active'),l=s.querySelector('.k3-list').getBoundingClientRect(),rs=[].slice.call(s.querySelectorAll('.k3-row'));"
                    "return {id:s.id,rows:rs.length,h:l.height,cut:rs.filter(function(r){return r.getBoundingClientRect().bottom>l.bottom+1;}).length};})()")},
+    {"do": ["(function go(n){if(n&&document.querySelector('.slide.active').id!=='s3'){document.getElementById('btnNext').click();setTimeout(function(){go(n-1);},300);}})(9)"], "settle": 5000,
+     "probe": J % ("(function(){var s=document.querySelector('.slide.active'),l=s.querySelector('.k3-list').getBoundingClientRect(),c=[document.getElementById('chrome'),s.querySelector('.cap')].map(function(e){return e.getBoundingClientRect();}),rs=[].slice.call(s.querySelectorAll('.k3-row'));"
+                   "return {id:s.id,rows:rs.length,cut:rs.filter(function(r){return r.getBoundingClientRect().bottom>l.bottom+1;}).length,"
+                   "over:rs.filter(function(r){var q=r.getBoundingClientRect();return c.some(function(b){return q.left<b.right&&q.right>b.left&&q.top<b.bottom&&q.bottom>b.top;});}).length};})()")},
     {"url": TSTUDIO % ("ownnum", 1100, 640), "wait": "window.k3ready", "settle": 1000,
      "probe": J % ("(function(){return {pins:k3.scene.labels.map(function(l){return l.num.textContent+' '+l.text;}),"
                    "rows:[].map.call(document.querySelectorAll('.k3-row'),function(r){return r.querySelector('.k3-rn').textContent+'|'+r.querySelector('.k3-rt').textContent;})};})()")},
@@ -336,13 +340,14 @@ check("step 5: the cable builds with its four layers as parts, thin dark edges o
       cb.get("ok") and not cb.get("warn") and all("cable_" + s in (cb.get("parts") or []) for s in ("core", "insulation", "screen", "sheath"))
       and (cb.get("edges") or 0) >= 40 and 5000 < (cb.get("tri") or 0) < 20000 and (cb.get("pl") or {}).get("faults", 9) == 0, cb)
 
-g2, f1, f2, f3, f4, fo1, fo2, sp, dp, dl, nn = [(x.get("probe") or {}) for x in R["round2"]]
+g2, f1, f2, f3, f4, fo1, fo2, sp, dp, dl, dc, nn = [(x.get("probe") or {}) for x in R["round2"]]
 check("round 2: a pin in a small box is still a 32 px round disc", sp.get("w") == 32 and sp.get("h") == 32 and sp.get("small") and sp.get("r") in ("50%", "16px"), sp)
 check("round 2: in a deck whose picture runs to the Back / Next corner, the list and the buttons are not under them",
       dp.get("rows", 0) >= 4 and dp.get("hit") == [] and dp.get("btnUnder") == 0, dp)
 check("in a deck's Navy panel beside a full row of controls every name is whole, no word is broken, and it reads at 4.5 : 1 or more",
       dp.get("chrome", 0) > 400 and dp.get("low", 0) >= 4.5 and dp.get("cut") == [] and dp.get("broken") == [], dp)
 check("a scene the deck built while its slide was hidden shows its whole list", dl.get("id") == "s2" and dl.get("rows", 0) >= 4 and dl.get("cut") == 0, dl)
+check("on an opening slide the list stands clear of the title card and the controls", dc.get("id") == "s3" and dc.get("rows", 0) >= 4 and dc.get("cut") == 0 and dc.get("over") == 0, dc)
 check("names with a number of their own keep it on the pin and once in the list, in order",
       nn.get("rows") == ["1|Bow", "2|Tank", "3|House", "4|Mast"] and all(p.split()[0] == p.split()[1] for p in nn.get("pins") or ["x y"]), nn)
 check("round 2: the canvas fades into the panel at every edge (a mask on all four sides), so the ground has no hard line where it ends",

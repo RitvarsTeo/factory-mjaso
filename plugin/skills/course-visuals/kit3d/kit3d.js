@@ -1503,29 +1503,34 @@
   /* where the list stands and how much of the box is left to the model: beside it in a wide box with room for every row,
      else under it in as many columns as fit */
   P.listLayout = function (WW, HH) {
-    var S = this, n = S.pinN, rowH = 44, ov = S.chromeOverlap();
+    var S = this, n = S.pinN, over = S.overPicture();
     if (!S.list || !n) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
-    var key = [WW, HH, S.listKey, ov.h, ov.w].join('|');
+    var key = [WW, HH, S.listKey, JSON.stringify(over)].join('|');
     if (S.listLayKey === key) { return S.listLayC; }
     if (!S.wrap.getClientRects().length) { return S.listLay; }                      /* not displayed: nothing to measure, nothing to keep */
-    var right = null, under = null, sz = new T.Vector3(), asp = 1.6, c, need, best = 1e9, lw = clamp(Math.round(WW * 0.22), 230, 300);
+    var right = null, under = null, sz = new T.Vector3(), asp = 1.6, c, need, lb, best = 1e9, lw = clamp(Math.round(WW * 0.22), 230, 300);
+    /* how far up a list between x1 and x2 must start to stand above what covers the picture there */
+    function foot(x1, x2) { return over.reduce(function (h, o) { return o.x2 > x1 && o.x1 < x2 ? Math.max(h, HH - o.y1 + 8) : h; }, 0); }
     /* every row is measured as it will stand: a name may take two lines, and none may be cut at the foot */
     if (WW >= 700) {
-      need = S.listMeasure(lw, 1, 0);
-      if (need + 60 + ov.h <= HH) { right = { lw: lw, lh: 0, mode: 'right', cols: 1, lb: ov.h, lr: 0 }; }
+      need = S.listMeasure(lw, 1, 0); lb = foot(WW - lw, WW);
+      if (need + 60 + lb <= HH) { right = { lw: lw, lh: 0, mode: 'right', cols: 1, lb: lb, ll: 0, lr: 0 }; }
     }
-    /* in a deck the controls may stand over the picture's foot: the list keeps to their left where that leaves it a real width,
-       else it stands above them */
-    var word = S.listWord();
-    function below(w, lb, lr) {
-      for (c = clamp(Math.floor((w - 16) / 170), 1, 4); c >= 1; c--) {
-        if (c > 1 && (w - 28 - 24 * (c - 1)) / c - 54 < word) { continue; }        /* a word would break in a column this narrow */
-        need = S.listMeasure(0, c, w) + lb;
-        if (need < best - 1) { best = need; under = { lw: 0, lh: Math.ceil(need) + 6, mode: 'under', cols: c, lb: lb, lr: lr }; }
+    /* under the model: across the whole picture, or beside what covers its foot (the deck's controls, the slide's title card),
+       where that leaves a real width */
+    var word = S.listWord(), spans = [[0, WW]];
+    over.forEach(function (o) { spans.push([0, o.x1 - 8], [o.x2 + 8, WW]); });
+    spans.forEach(function (sp) {
+      var wide = sp[1] - sp[0];
+      lb = foot(sp[0], sp[1]);
+      if ((wide < WW && wide < Math.max(240, word + 82)) || (lb && lb + 60 > HH * 0.6)) { return; }
+      for (c = clamp(Math.floor((wide - 16) / 170), 1, 4); c >= 1; c--) {
+        if (c > 1 && (wide - 28 - 24 * (c - 1)) / c - 54 < word) { continue; }        /* a word would break in a column this narrow */
+        need = S.listMeasure(0, c, wide) + lb;
+        if (need < best - 1) { best = need; under = { lw: 0, lh: Math.ceil(need) + 6, mode: 'under', cols: c, lb: lb, ll: sp[0], lr: WW - sp[1] }; }
       }
-    }
-    if (ov.h && ov.h + 60 < HH) { below(WW, ov.h, 0); }
-    if (!ov.h || !under || WW - ov.w >= Math.max(240, word + 82)) { below(WW - ov.w, 0, ov.w); }
+    });
+    if (!under) { under = { lw: 0, lh: Math.ceil(S.listMeasure(0, 1, WW)) + 6, mode: 'under', cols: 1, lb: 0, ll: 0, lr: 0 }; }
     if (S.box) { S.box.getSize(sz); asp = clamp((sz.x * 0.9 + sz.z * 0.5) / Math.max(0.01, sz.y + sz.z * 0.5), 0.4, 4); }
     /* the one that leaves the model the larger picture (a wide model keeps its width, a tall one its height) */
     function scale(l) { return Math.min((WW - l.lw) / asp, HH - l.lh); }
@@ -1553,14 +1558,18 @@
     st.cssText = old;
     return h;
   };
-  /* in a deck, a picture that runs to the screen's corner has Back and Next over it: how much of the box they cover */
-  P.chromeOverlap = function () {
-    var S = this, out = { w: 0, h: 0 }, sl = S.stage.closest ? S.stage.closest('.slide') : null, ch = sl && d.getElementById('chrome');
-    if (!ch || !ch.offsetWidth || !S.stage.offsetWidth) { return out; }
-    var a = S.stage.getBoundingClientRect(), b = ch.getBoundingClientRect();
-    if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) {
-      out.h = Math.max(0, Math.round(a.bottom - b.top) + 8); out.w = Math.max(0, Math.round(a.right - b.left) + 8);
-    }
+  /* in a deck: what stands over the picture (Back and Next at the screen's corner, the slide's title card), in the box's own px */
+  P.overPicture = function () {
+    var S = this, sl = S.stage.closest ? S.stage.closest('.slide') : null, out = [], a;
+    if (!sl || !S.stage.offsetWidth) { return out; }
+    a = S.stage.getBoundingClientRect();
+    [d.getElementById('chrome'), sl.querySelector('.cap')].forEach(function (e) {
+      if (!e || !e.offsetWidth || S.wrap.contains(e) || e.contains(S.wrap)) { return; }
+      var b = e.getBoundingClientRect();
+      if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) {
+        out.push({ x1: Math.round(b.left - a.left), x2: Math.round(b.right - a.left), y1: Math.round(b.top - a.top) });
+      }
+    });
     return out;
   };
   P.listApply = function (lay) {
@@ -1573,6 +1582,7 @@
     S.wrap.style.setProperty('--k3-lh', lay.lh + 'px');
     S.wrap.style.setProperty('--k3-lb', (lay.lb || 0) + 'px');
     S.wrap.style.setProperty('--k3-lr', (lay.lr || 0) + 'px');
+    S.wrap.style.setProperty('--k3-ll', (lay.ll || 0) + 'px');
     S.list.style.columnCount = lay.cols > 1 ? String(lay.cols) : '';
   };
   /* the size of the picture itself: the box less its list */

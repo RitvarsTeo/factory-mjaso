@@ -79,7 +79,7 @@
 .k3-lab.k3-moved .k3-lead,.k3-lab.k3-moved .k3-dot-sm{display:block}
 .k3-list{position:absolute;z-index:3;display:none;box-sizing:border-box;margin:0;padding:0;color:var(--k3-ink);font-size:18px}
 .k3-list-right .k3-list{display:block;right:0;top:60px;bottom:var(--k3-lb,0px);width:var(--k3-lw);padding:0 14px 8px 12px;overflow:hidden auto}
-.k3-list-under .k3-list{display:block;left:0;right:var(--k3-lr,0px);bottom:var(--k3-lb,0px);height:calc(var(--k3-lh) - var(--k3-lb,0px));padding:4px 14px 0;column-gap:24px;overflow:hidden}
+.k3-list-under .k3-list{display:block;left:var(--k3-ll,0px);right:var(--k3-lr,0px);bottom:var(--k3-lb,0px);height:calc(var(--k3-lh) - var(--k3-lb,0px));padding:4px 14px 0;column-gap:24px;overflow:hidden}
 .k3-list:empty{visibility:hidden}
 .k3-row{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;box-sizing:border-box;margin:0;padding:6px 6px;background:none;
   border:0;border-top:1px solid var(--k3-hair);border-radius:0;font:inherit;font-size:18px;line-height:1.2;color:inherit;text-align:left;
