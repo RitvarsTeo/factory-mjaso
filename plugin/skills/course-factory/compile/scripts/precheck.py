@@ -64,11 +64,37 @@ FORCED_RUN = 3
 SLIDE_RULES = re.compile(r'"layout": [\w-]+ needs |its (?:kit|kit3d|custom) figure .*\(L55, 2\.116\.0\)'
                          r"|its 2D figure (?:is refused|is still the starter|is not valid JSON)|its 2D figure and its words do not agree"
                          r"|its 3D kit scene (?:is not valid JSON|has no parts|is still the starter)"
-                         r'|has no "description" in its _photo_meta\.json')
+                         r'|has no "description" in its _photo_meta\.json|has no picture file in the build sheet')
 TASK_RULES = re.compile(r"has no alt text|has no place on the photograph|is not on the drawing|is not a part of the kit figure"
                         r"|its 2D figure (?:is refused|is still the starter|is not valid JSON)"
                         r"|'tap where it sits' is answered on a map figure|is not a map figure|is not a spot of its map"
                         r"|its map .*(?:is refused|is not valid JSON|is not there)")
+
+
+# the picture's panel at 1280 x 800, in px, and the smallest label the drawing check takes there
+SIDE_PANEL, TASK_PANEL, WIDE_PANEL, LABEL_MIN = (682.0, 416.0), (950.0, 310.0), (1180.0, 560.0), 18
+VIEWBOX = re.compile(r'<svg\b[^>]*\bviewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)', re.I)
+FONT_PX = re.compile(r'font-size\s*[:=]\s*"?\s*([\d.]+)(?:px)?\s*["; }]', re.I)
+
+
+def svg_fit(body, kind, layout):
+    """what is wrong with a hand-drawn SVG in its panel, worked out from its own numbers: labels too small to read there, or a
+    shape that leaves over half of the panel blank - "" when neither, or when its numbers do not say"""
+    import deck_render
+    m = VIEWBOX.search(body or "")
+    if not m or not float(m.group(1)) or not float(m.group(2)):
+        return ""
+    w, h = float(m.group(1)), float(m.group(2))
+    pw, ph = TASK_PANEL if kind == "activity" else SIDE_PANEL if layout in deck_render.SIDE_LAYOUTS else WIDE_PANEL
+    k = min(pw / w, ph / h)
+    out = []
+    small = min([float(x) for x in FONT_PX.findall(body)] or [0]) * k
+    if small and small < LABEL_MIN - 1 and not re.search(r"\bscale\(", body):
+        out.append("its smallest label comes out at about %.0f px, needs %d" % (small, LABEL_MIN))
+    if w * k * h * k < 0.5 * pw * ph:
+        out.append("it fills %d %% of its panel, needs 50" % (100 * w * k * h * k / (pw * ph)))
+    return " and ".join(out) + " - draw it about %.1f times as wide as high, with labels of %d or more in its own units" % (
+        pw / ph, -(-LABEL_MIN * w // pw)) if out else ""
 
 
 def parked(mdir, rel):
@@ -158,6 +184,10 @@ def check(course, module, rebuild=False):
                 must.append("%s: its %s %s %s" % (where, key, rel, err))
                 continue
             has_pic = has_pic or key in ("figure", "custom_figure")
+            if key == "figure" and rel.lower().endswith(".svg") and s["kind"] in ("slide", "activity"):
+                bad = svg_fit(body, s["kind"], cm.writer_layout(s, b).get("layout"))
+                if bad:
+                    must.append("%s: its drawing %s: %s (or draw it with n2d, which fits itself)" % (where, rel, bad))
             if rel.lower().endswith(PHOTO_EXT):
                 photos.setdefault(rel, []).append(sid)
             poster = bool(re.search(r"\bdata-(?:3d|model3d|model)\b", body or ""))   # a 3D scene's still: not judged
@@ -278,7 +308,11 @@ def compile_rules(course, module, script, build, mdir, figdir):
                 try:
                     section = cm.slide_html(script, s, n, len(screens), sheets.get(s["id"]) or {}, mdir, figdir, "", probs,
                                             build=build, follows=screens[n - 2]["id"] if n > 1 else None)
-                    cm.n2d_built(section, s, probs, "%s (%s)" % (cs.place(script, s["id"]), s["id"]))
+                    where = "%s (%s)" % (cs.place(script, s["id"]), s["id"])
+                    cm.n2d_built(section, s, probs, where)
+                    out += ["%s: its \"%s\" is not on the slide - the layout %s does not show it; a slide that asks takes the layout "
+                            "case, or none" % (where, f, cm.writer_layout(s, sheets.get(s["id"]) or {}).get("layout") or "chosen for it")
+                            for f in ("claim", "ask", "reveal") if s.get(f) and 'data-script-field="%s' % f not in section]
                 except Exception:                                # noqa: BLE001 - the compile says what is wrong
                     pass
                 out += [x for x in probs if SLIDE_RULES.search(x)]

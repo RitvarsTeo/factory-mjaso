@@ -107,6 +107,38 @@ def compile_rules_part(tmp):
           "compare needs" not in out.split("PRE-CHECK notes")[0] and "compare needs" in out, out)
 
 
+def found_late_part(tmp):
+    """three faults that cost a whole build before anybody heard of them"""
+    import precheck
+    print("\n-- what only the end of a build used to say")
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><text x="9" y="99" font-size="%d">Tank</text></svg>'
+    fit = precheck.svg_fit
+    check("a drawing 4 wide to 3 high on an activity: its labels at 11 px, under half of the panel filled",
+          "about 11 px" in fit(svg % (1280, 960, 34), "activity", None) and "43 %" in fit(svg % (1280, 960, 34), "activity", None), fit(svg % (1280, 960, 34), "activity", None))
+    check("... the same on a slide beside its words: the labels only", "about 12 px" in fit(svg % (1280, 960, 28), "slide", "steps")
+          and "fills" not in fit(svg % (1280, 960, 28), "slide", "steps"), fit(svg % (1280, 960, 28), "slide", "steps"))
+    check("... one in the panel's shape with large labels passes, and so does one whose size is not said",
+          fit(svg % (1280, 420, 30), "activity", None) == "" and fit("<svg><text>Tank</text></svg>", "activity", None) == "")
+    says = {"id": "s04", "kind": "slide", "title": "Is a shut valve enough", "claim": "Two shut valves are enough.", "claim_is": False, "ask": "True or false?",
+            "reveal": "False: a gap is needed.", "visual_kind": "photo", "visual": "A ship.", "minutes": 3, "sub_ilo": ["1.1"], "notes": "Say: look at it."}
+    act = {"id": "a01", "kind": "activity", "sub_ilo": ["1.1"], "title": "Read the plan", "text": "In pairs, read the plan.", "visual_kind": "schematic",
+           "visual": "The plan of the deck.", "notes": "- Pairs compare.", "minutes": 10}
+    c, _ = course(tmp, "late", screens=tc.SCREENS[:3] + [says, act] + tc.SCREENS[4:], sheet={
+        "s04": {"figure": "assets/img/ship.png", "layout": "steps"}, "a01": {}}, photos={"ship.png": (1700, 1200)})
+    code, out = run(PRE, c, "--module", "1")
+    must = out.split("PRE-CHECK notes")[0]
+    check("a claim on a layout that does not show it stops the build in the pre-check", code == 1 and 'its "claim" is not on the slide - the layout steps' in must, out)
+    check("an activity planned with a drawing and none in the build sheet does too", "(a01) has no picture file in the build sheet" in must, out)
+    figs = os.path.join(c, "working_claude", "figures", "M01")
+    os.makedirs(figs, exist_ok=True)
+    io.open(os.path.join(figs, "a01.svg"), "w", encoding="utf-8").write(svg % (1280, 960, 34))
+    tc.build_of(c, lambda b: b["screens"].update(a01={"figure": "a01.svg"}, s04={"figure": "assets/img/ship.png", "layout": "case"}))
+    code, out = run(PRE, c, "--module", "1")
+    must = out.split("PRE-CHECK notes")[0]
+    check("... with the drawing there its labels are judged, and the claim on a case slide is no finding",
+          "its drawing a01.svg: its smallest label comes out at about 11 px" in must and "is not on the slide" not in must and "no picture file" not in must, out)
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pre_")
     try:
@@ -118,6 +150,7 @@ def main():
         check("... and it answers in seconds - no browser, no build", time.time() - t < 20, time.time() - t)
 
         compile_rules_part(tmp)
+        found_late_part(tmp)
 
         print("\n-- photographs are found large enough (point 2)")
         c, md = course(tmp, "small", sheet={"s01": {"figure": "assets/img/tiny.png"}}, photos={"tiny.png": (400, 300)})
