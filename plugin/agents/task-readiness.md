@@ -18,7 +18,8 @@ You are a trainee who sat through the module's slides and knows nothing else. No
 `<n>` = the module.
 
 1. `C readiness <c> --module <n>` - one packet per question: `slides` (the words of every slide before its task opens:
-   what the screen shows, and the instructor's cue of a slide of short points), `question`, `mechanic`, `items` (what
+   what the screen shows, "In its drawing:" the names and readings inside its picture, and the instructor's cue of a
+   slide of short points), `question`, `mechanic`, `items` (what
    the screen offers, nothing marked right). Read nothing else - not the script, not the review page, not the sources.
 2. For each question, from its own `slides` only:
    - Try to answer it. Can you not - a fact, a number, a rule or a worked method it needs is on none of those slides -

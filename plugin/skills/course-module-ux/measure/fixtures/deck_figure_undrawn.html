@@ -19,6 +19,7 @@
 <section class="slide active" id="first"><h2>Plain words</h2></section>
 <section class="slide" id="late"><div class="stage" data-n2d="#spec-late"></div></section>
 <section class="slide" id="never"><div class="stage" data-n2d="#spec-never"></div></section>
+<section class="slide" id="slow"><div class="stage" data-n2d="#spec-slow"></div></section>
 <section class="slide" id="table"><div class="stage" data-n2d="#spec-table"></div></section>
 <script type="application/json" id="spec-table">{"form":"matrix","say":"Rank each task","x":"Importance","y":"Can wait?","cols":["High","Low"],"rows":["No","Yes"],"items":[{"id":"a","name":"Book the site","at":["High","No"]},{"id":"b","name":"Order the signs","at":["Low","Yes"]}],"steps":[{"show":["a"]},{"show":["a","b"]}]}</script>
 <script type="application/json" id="spec-late">{"form":"path","say":"A permit goes from the office to the site","things":[{"id":"a","name":"Office","is":"person"},{"id":"b","name":"Site","is":"person"}],"links":[{"from":"a","to":"b"}],"steps":[{"show":["a","b"]}]}</script>
@@ -28,6 +29,11 @@
 <script src="../../../course-visuals/n2d/n2d.js"></script>
 <script src="../scripts/audit_drawing.js"></script>
 <script>
+/* a figure whose engine gets to it a second and a half after its slide comes up */
+(function wait() {
+  if (!document.querySelector('#slow.active')) { setTimeout(wait, 50); return; }
+  setTimeout(function () { var s = document.createElement('div'); s.innerHTML = '<svg viewBox="0 0 900 600"><rect x="10" y="10" width="400" height="300"/></svg>'; document.querySelector('#slow .stage').appendChild(s.firstChild); }, 1500);
+}());
 setTimeout(function () { AuditDrawing.all().then(function (r) {
   document.getElementById('out').textContent = JSON.stringify({ drawings: r.drawings, svg: !!document.querySelector('#late svg'),
     late: document.querySelector('#late .stage').textContent.slice(0, 80), findings: r.findings });

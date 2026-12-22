@@ -3047,9 +3047,14 @@ def readiness_path(course, module):
 def cold_items(q):
     """what the trainee's screen offers: the options or the items, the right ones not marked and in no telling order"""
     if q.get("options"):
-        return [as_text(x) for x in q["options"]]
+        then = lines_of(as_text(q.get("answer"))) if mech(q) == "choose_and_justify" else []
+        return [as_text(x) for x in q["options"]] + ["Then the reason: %s" % x for x in sorted(x.replace("*", "").strip() for x in then)]
     if mech(q) in ("calculate", "set_value", "predict"):
         return []                                   # the trainee types or sets the value
+    if mech(q) == "fill_matrix":                    # the cells stand empty: the table's names, then the values to choose from
+        vals, head, rows = matrix_of(q)
+        return ["Columns: " + " | ".join(head), "Rows, their cells empty: " + "; ".join(r for r, _ in rows),
+                "Values to choose from: " + "; ".join(sorted(set(vals)))]
     out = []
     for x in lines_of(as_text(q.get("answer"))):
         x = x.replace("*", "").strip()
@@ -3066,15 +3071,49 @@ def cold_items(q):
     return sorted(set(o for o in out if o))
 
 
-def readiness_packets(script):
+# what a drawing's file says to the engine, not to the room
+FIGURE_HIDDEN = {"id", "is", "form", "why", "why_text", "say", "tone", "mark", "go", "links", "from", "to", "after", "fail", "gap",
+                 "scene", "at", "show", "pick", "critical", "kind", "color", "row", "col", "cell"}
+
+
+def figure_words(course, module, sid):
+    """the words a slide's drawing shows, each once: a 2D drawing's names and readings, a 3D scene's labels (the figure files
+    of the slide's own name, and the ones its build sheet names)"""
+    figdir, out = workspace.claude_path(course, "figures", mid(module)), []
+    try:
+        b = (load(os.path.join(paths(course, module)["dir"], mid(module) + ".build.json")).get("screens") or {}).get(sid) or {}
+    except (OSError, ValueError):
+        b = {}
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k not in FIGURE_HIDDEN and not k.startswith("_"):
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+        elif isinstance(x, str) and re.search(r"[^\W\d_]", x):
+            out.append(" ".join(x.split()))
+    for rel in dict.fromkeys(str(r).replace("\\", "/") for r in (b.get("figure"), sid + ".n2d.json", sid + ".kit3d.json") if r):
+        try:
+            spec = load(os.path.join(figdir, rel)) if rel.lower().endswith((".n2d.json", ".kit3d.json")) else {}
+        except (OSError, ValueError):
+            continue
+        walk(spec if rel.lower().endswith(".n2d.json") else [x.get("text") for x in spec.get("labels") or [] if isinstance(x, dict)])
+    return list(dict.fromkeys(out))
+
+
+def readiness_packets(script, course=None):
     """[{id, where, mechanic, slides, question, items}] - for each self-check and module-check question, the words of every
-    slide before its task opens (on screen, or the instructor's cue of a slide of short points) and the question as the
-    trainee sees it - never its answer"""
+    slide before its task opens (on screen, in its drawing, or the instructor's cue of a slide of short points) and the
+    question as the trainee sees it - never its answer"""
     slide_no, sets, set_of = plan_of(script)
     out, seen = [], []
     for s in script.get("screens", []):
         if s.get("kind") == "slide":
-            seen.append("Slide %d: %s" % (slide_no[s["id"]], slide_words(s)))
+            drawn = figure_words(course, script.get("module"), s["id"]) if course else []
+            seen.append("Slide %d: %s%s" % (slide_no[s["id"]], slide_words(s), "\nIn its drawing: " + "; ".join(drawn) if drawn else ""))
         elif s.get("kind") == "task-slide":
             st = set_of.get(s.get("opens"))
             for q in st["questions"] if st and st["kind"] in ("self-check", "module-check") else []:
@@ -3103,7 +3142,7 @@ def cmd_readiness(course, module, record=None):
     """no --record: the packets for the cold trainee, as JSON; --record <file>: its findings kept beside the script"""
     script = load(paths(course, module)["script"])
     if not record:
-        print(json.dumps(readiness_packets(script), ensure_ascii=False, indent=1))
+        print(json.dumps(readiness_packets(script, course), ensure_ascii=False, indent=1))
         return 0
     got = load(record)
     ids = {q["id"] for q in readiness_packets(script)}

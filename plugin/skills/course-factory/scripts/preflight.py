@@ -13,6 +13,7 @@ Claims the fact-checker has not judged yet are reported, never red. Exit 1 while
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 
@@ -57,8 +58,20 @@ def word_problems(script):
 
 
 def fit_problems(out):
-    """the lines of a fit check's answer that are problems"""
-    return [x.strip() for x in out.splitlines() if "DOES NOT FIT" in x or "compile:" in x or "same layout" in x]
+    """the lines of a fit check's answer that are problems, each with its slide: what does not fit, what the compile says,
+    every other finding on the slide, and last the slides that look like their neighbour (a note)"""
+    fit, other, alike, sid = [], [], [], ""
+    for x in out.splitlines():
+        head = re.match(r"  (\w+) - ", x)
+        sid = head.group(1) if head else sid
+        t = x.strip() if head or not sid else "%s: %s" % (sid, x.strip())
+        if "DOES NOT FIT" in x or "compile:" in x:
+            fit.append(t)
+        elif "same layout" in x:
+            alike.append(t)
+        elif re.match(r"    \d+x\d+ ", x):
+            other.append(t)
+    return fit + other + alike
 
 
 def sheet_path(course, module):
@@ -104,7 +117,7 @@ def fit_for_approval(course, module, script):
         keep_record(course, module, script, code, out)
         rec = fit_record(course, module, script)
     built = os.path.isfile(sheet_path(course, module))        # its pictures' own findings are the build's, not the words'
-    return [x for x in rec[1] if "DOES NOT FIT" in x or not built] if rec[0] == 1 else []
+    return [x for x in rec[1] if "DOES NOT FIT" in x or not built and ("compile:" in x or "same layout" in x)] if rec[0] == 1 else []
 
 
 def fit_run(course, module, sids):

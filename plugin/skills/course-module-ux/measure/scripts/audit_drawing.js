@@ -1258,6 +1258,14 @@
       });
   }
 
+  /* a busy computer draws a slide's figure later than the wait: the slide is judged once it is there, or after 3 s without it */
+  function drawn(root, left) {
+    var empty = qa(root, "[data-n2d]").some(function (h) { return h.clientWidth >= 40 && h.clientHeight >= 40 && !h.querySelector("svg"); });
+    if (!empty || !left) { return Promise.resolve(); }
+    try { window.dispatchEvent(new Event("resize")); } catch (e) { /* an old engine */ }
+    return sleep(150).then(function () { return drawn(root, left - 1); });
+  }
+
   function page() {
     var ab = guard();
     if (ab) { return verdict(ab); }
@@ -1290,7 +1298,7 @@
         /* 2.137.0 - say the slide changed, as the deck does (and audit_deck's fireResize): a 2D kit figure sizes itself to
            its box then - measured before, it was judged at a size the trainee never sees (IT course M03 s23, "64 % blank") */
         try { window.dispatchEvent(new Event("resize")); } catch (e) { /* an old engine */ }
-        return sleep(CONFIG.settleMs).then(function () {
+        return sleep(CONFIG.settleMs).then(function () { return drawn(slides[i], 20); }).then(function () {
           var s = slides[i], where = "slide " + (i + 1) + (s.id ? " (" + s.id + ")" : "");
           qa(s, "svg").filter(function (v) { return !v.ownerSVGElement && shown(v, v) && !v.closest("button, .mediabar, .slide-kind, .lt-timer"); })
             .forEach(function (v) {

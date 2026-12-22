@@ -363,6 +363,21 @@ def readiness_part():
         check("... never the answer: no feedback, no '*', a sort's groups and cargoes in no telling order, a value to set offers nothing",
               "feedback" not in out and "*" not in json.dumps(q02) and "Fully pressurised" in q02["items"]
               and next(x for x in packets if x["id"] == "q03")["items"] == [], q02)
+        two = cs.cold_items({"mechanic": "choose_and_justify", "options": ["Air first", "Inert gas first"], "correct": "B",
+                             "answer": "*It runs clear of the flammable zone\nIt is the faster way"})
+        check("... a choice with its reason offers the reasons too, none marked", two == ["Air first", "Inert gas first",
+              "Then the reason: It is the faster way", "Then the reason: It runs clear of the flammable zone"], two)
+        grid = cs.cold_items({"mechanic": "fill_matrix", "values": "LNG, LPG, -162, -0.5", "answer": "Cargo | Group | Boils at\nMethane | LNG | -162\nButane | LPG | -0.5"})
+        check("... a table to fill is given with its cells empty, no row with its answers", len(grid) == 3 and "Methane; Butane" in grid[1]
+              and "LNG" not in grid[1] and "-0.5; -162; LNG; LPG" in grid[2], grid)
+        figs = os.path.join(cs.workspace.claude_path(c, "figures"), "M01")
+        os.makedirs(figs, exist_ok=True)
+        cs.save(os.path.join(figs, "s01.n2d.json"), {"form": "tree", "say": "Not on the screen", "why": "comparison", "root": {"id": "r", "is": "tank",
+                "name": "Cargo terms", "parts": [{"id": "fp", "name": "Flashpoint", "read": "Lowest temperature"}]}, "steps": [{"mark": "fp"}]})
+        cs.save(os.path.join(figs, "s02.kit3d.json"), {"parts": [{"id": "t1", "type": "tank"}], "labels": [{"part": "t1", "text": "Tank dome"}]})
+        slides = json.loads(cs_run("readiness", c, "--module", "1")[1])[0]["slides"]
+        check("... the words inside a slide's drawing are given with the slide, not what its file says to the engine",
+              slides[0].endswith("In its drawing: Cargo terms; Flashpoint; Lowest temperature") and slides[1].endswith("In its drawing: Tank dome"), slides[:2])
         f = os.path.join(tmp, "cold.json")
         cs.save(f, [{"id": "m04", "kind": "unclear", "what": "the unit is not said", "fix": "say: in bar"}])
         code, out = cs_run("readiness", c, "--module", "1", "--record", f)
@@ -580,6 +595,10 @@ def main():
         check("... words changed since are checked again; nothing measured stops nothing", len(seen) == 1 and again == [] and blind == [],
               (seen, again, blind))
         io.open(os.path.join(cs.paths(cp, 1)["dir"], "M01.build.json"), "w", encoding="utf-8").write("{}")      # the picture stage made it
+        said = preflight.fit_problems("  s01 - steps: fits at 1024x768\n    the slide after it, s02, has the same layout\n    1024x768 the bottom half of this "
+                                      "screen holds under 8% of the content\n  s02 - steps: DOES NOT FIT - x\n  (3 s; nothing written)")
+        check("the fit check's red lines are all listed, each with its slide, the notes on layout last", [x[:12] for x in said] ==
+              ["s02 - steps:", "s01: 1024x76", "s01: the sli"], said)
         lines, red = preflight.run(cp, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (1, "  s01 - section: DOES NOT FIT - x"))
         txt = "\n".join(lines)
         check("preflight lists the shape rule check hides, the words on screen and the fit, red, in one list",
