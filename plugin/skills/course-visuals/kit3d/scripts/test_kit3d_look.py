@@ -219,6 +219,14 @@ plan("round2", [
     {"url": STUDIO % ("m02_tank", 1280, 720), "wait": "window.k3ready", "settle": 1200, "probe": FILL},
     {"url": STUDIO % ("kit_screw_compressor", 1280, 720), "wait": "window.k3ready", "do": LOADF, "settle": 1800, "probe": FONTS},
     {"url": DECK_FS, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()", "document.getElementById('btnNext').click()"], "settle": 3500, "probe": FONTS},
+    {"url": STUDIO % ("kit_screw_compressor", 800, 480), "wait": "window.k3ready", "settle": 1200,
+     "probe": J % ("(function(){var p=document.querySelector('.k3-pin'),c=getComputedStyle(p);return {w:p.offsetWidth,h:p.offsetHeight,r:c.borderTopLeftRadius,small:!!document.querySelector('.k3-small')};})()")},
+    {"url": BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_pins.html", "wait": "document.getElementById('startBtn')",
+     "do": ["document.getElementById('startBtn').click()"], "settle": 4000,
+     "probe": J % ("(function(){var ch=document.getElementById('chrome').getBoundingClientRect(),rs=[].slice.call(document.querySelectorAll('#s1 .k3-row')),hit=[];"
+                   "rs.forEach(function(r){var q=r.getBoundingClientRect();if(q.left<ch.right&&q.right>ch.left&&q.top<ch.bottom&&q.bottom>ch.top)hit.push(r.textContent);});"
+                   "var bs=[].slice.call(document.querySelectorAll('#s1 .k3-btn')).filter(function(b){var q=b.getBoundingClientRect();return q.left<ch.right&&q.right>ch.left&&q.top<ch.bottom&&q.bottom>ch.top;}).length;"
+                   "return {rows:rs.length,hit:hit,btnUnder:bs};})()")},
 ], "--w=1280", "--h=800")
 
 try:
@@ -279,7 +287,10 @@ check("step 5: the cable builds with its four layers as parts, thin dark edges o
       cb.get("ok") and not cb.get("warn") and all("cable_" + s in (cb.get("parts") or []) for s in ("core", "insulation", "screen", "sheath"))
       and (cb.get("edges") or 0) >= 40 and 5000 < (cb.get("tri") or 0) < 20000 and (cb.get("pl") or {}).get("faults", 9) == 0, cb)
 
-g2, f1, f2, f3, f4, fo1, fo2 = [(x.get("probe") or {}) for x in R["round2"]]
+g2, f1, f2, f3, f4, fo1, fo2, sp, dp = [(x.get("probe") or {}) for x in R["round2"]]
+check("round 2: a pin in a small box is still a 32 px round disc", sp.get("w") == 32 and sp.get("h") == 32 and sp.get("small") and sp.get("r") in ("50%", "16px"), sp)
+check("round 2: in a deck whose picture runs to the Back / Next corner, the list and the buttons are not under them",
+      dp.get("rows", 0) >= 4 and dp.get("hit") == [] and dp.get("btnUnder") == 0, dp)
 check("round 2: the canvas fades into the panel at every edge (a mask on all four sides), so the ground has no hard line where it ends",
       g2.get("mask") == 2, g2)
 check("round 2: the cast shadow fades with distance and a thin rail casts none, a crate does", g2.get("fade") and g2.get("rail") is False and g2.get("crate") is True, g2)

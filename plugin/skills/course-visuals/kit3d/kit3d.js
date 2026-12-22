@@ -1484,15 +1484,27 @@
   /* where the list stands and how much of the box is left to the model: beside it in a wide box with room for every row,
      else under it in as many columns as fit */
   P.listLayout = function (WW, HH) {
-    var S = this, n = S.pinN, rowH = 44, lay, cols;
+    var S = this, n = S.pinN, rowH = 44, lay, cols, ov = S.chromeOverlap();
     if (!S.list || !n) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
-    if (WW >= 860 && n * rowH + 64 <= HH) {
-      lay = { lw: clamp(Math.round(WW * 0.22), 230, 300), lh: 0, mode: 'right', cols: 1 };
-    } else {
-      cols = clamp(Math.floor((WW - 16) / 220), 1, 4);
-      lay = { lw: 0, lh: Math.ceil(n / cols) * rowH + 8, mode: 'under', cols: cols };
-    }
+    var right = null, under, sz = new T.Vector3(), asp = 1.6;
+    if (WW >= 700 && n * rowH + 64 + ov.h <= HH) { right = { lw: clamp(Math.round(WW * 0.22), 230, 300), lh: 0, mode: 'right', cols: 1, lb: ov.h, lr: 0 }; }
+    cols = clamp(Math.floor((WW - 16 - ov.w) / 190), 1, 4);
+    under = { lw: 0, lh: Math.ceil(n / cols) * rowH + 8, mode: 'under', cols: cols, lb: 0, lr: ov.w };
+    if (S.box) { S.box.getSize(sz); asp = clamp((sz.x * 0.9 + sz.z * 0.5) / Math.max(0.01, sz.y + sz.z * 0.5), 0.4, 4); }
+    /* the one that leaves the model the larger picture (a wide model keeps its width, a tall one its height) */
+    function scale(l) { return Math.min((WW - l.lw) / asp, HH - l.lh); }
+    lay = right && scale(right) >= scale(under) ? right : under;
     return lay;
+  };
+  /* in a deck, a picture that runs to the screen's corner has Back and Next over it: how much of the box they cover */
+  P.chromeOverlap = function () {
+    var S = this, out = { w: 0, h: 0 }, sl = S.stage.closest ? S.stage.closest('.slide') : null, ch = sl && d.getElementById('chrome');
+    if (!ch || !ch.offsetWidth || !S.stage.offsetWidth) { return out; }
+    var a = S.stage.getBoundingClientRect(), b = ch.getBoundingClientRect();
+    if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) {
+      out.h = Math.max(0, Math.round(a.bottom - b.top) + 8); out.w = Math.max(0, Math.round(a.right - b.left) + 8);
+    }
+    return out;
   };
   P.listApply = function (lay) {
     var S = this;
@@ -1502,6 +1514,8 @@
     setCls(S.wrap, 'k3-list-under', lay.mode === 'under');
     S.wrap.style.setProperty('--k3-lw', lay.lw + 'px');
     S.wrap.style.setProperty('--k3-lh', lay.lh + 'px');
+    S.wrap.style.setProperty('--k3-lb', (lay.lb || 0) + 'px');
+    S.wrap.style.setProperty('--k3-lr', (lay.lr || 0) + 'px');
     S.list.style.columnCount = lay.cols > 1 ? String(lay.cols) : '';
   };
   /* the size of the picture itself: the box less its list */
