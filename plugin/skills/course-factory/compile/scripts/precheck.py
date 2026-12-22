@@ -23,6 +23,10 @@ MUST (the build stops before its figures; build_module.py runs this first):
   * a drawing in the older figure kit (sNN.kit.json) - every new drawing is n2d (course-visuals/n2d/SPEC.md); an older
     course's figure kept as it is says why on its build-sheet entry, or once at the sheet's top: "legacy_kit": "<why>"
     (a note then) - a rebuild too
+  * what the compile would refuse that the files alone decide, in the compile's own words (compile_rules): a layout
+    without what it needs, a figure with no teaching reason, a refused 2D or 3D figure, a figure line the sources do not
+    prove, a photograph with no description or alt text, a task answer with no place on its picture, "where it sits" on
+    something that is no map (a sheet Phase A is filling: notes - it is built as it is)
 NOTE (said, never stops it):
   * a photograph this module places that a LATER module places too - the later module changes it
   * a teaching slide with more than 60 words and no picture - fine when its words read on their own (L61)
@@ -39,6 +43,7 @@ pictures under 800 px across 22 modules).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -55,6 +60,15 @@ from image_size import PHOTO_FLOOR, PHOTO_MIN_LONG, found_size, pixel_size  # no
 
 PHOTO_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 FORCED_RUN = 3
+# the compile's findings that nothing but the files decides - anything else it says stays the compile's alone
+SLIDE_RULES = re.compile(r'"layout": [\w-]+ needs |its (?:kit|kit3d|custom) figure .*\(L55, 2\.116\.0\)'
+                         r"|its 2D figure (?:is refused|is still the starter|is not valid JSON)|its 2D figure and its words do not agree"
+                         r"|its 3D kit scene (?:is not valid JSON|has no parts|is still the starter)"
+                         r'|has no "description" in its _photo_meta\.json')
+TASK_RULES = re.compile(r"has no alt text|has no place on the photograph|is not on the drawing|is not a part of the kit figure"
+                        r"|its 2D figure (?:is refused|is still the starter|is not valid JSON)"
+                        r"|'tap where it sits' is answered on a map figure|is not a map figure|is not a spot of its map"
+                        r"|its map .*(?:is refused|is not valid JSON|is not there)")
 
 
 def parked(mdir, rel):
@@ -236,7 +250,50 @@ def check(course, module, rebuild=False):
     subj_must, subj_notes = subject_checks(course, mdir, m, photos, take_ids, build)
     twin_must, twin_notes = course_twins(course, module)
     kit_must, kit_notes = old_kit(script, build, figdir)
-    return must + subj_must + twin_must + kit_must, notes + subj_notes + twin_notes + kit_notes
+    refused = compile_rules(course, module, script, build, mdir, figdir)
+    if build.get("phase_a"):
+        notes, refused = notes + refused, []
+    return must + subj_must + twin_must + kit_must + refused, notes + subj_notes + twin_notes + kit_notes
+
+
+def compile_rules(course, module, script, build, mdir, figdir):
+    """the compile's findings that the files alone decide: its own functions run on the same slides and task pages (nothing
+    written, no 3D still drawn), and of what they say only SLIDE_RULES / TASK_RULES and the figures' proof are kept"""
+    import compile_module as cm
+    import content_script as cs
+    import kit3d_still
+    out = []
+    if not os.path.isdir(mdir):
+        return out
+    # a picture the compile first takes back out of assets/img/_unused/: without that step its findings would not be the
+    # compile's, so this module's slides and pages are left to the compile
+    if not any(parked(mdir, "assets/img/" + n) and not os.path.isfile(os.path.join(mdir, "assets", "img", n))
+               for n in cm.named_again(mdir, build, figdir)):
+        sheets = build.get("screens") or {}
+        screens = cm.practical_before_recap([s for s in script.get("screens", []) if s.get("kind") in cs.INSTRUCTOR])
+        said = set(cm._SAID)
+        with contextlib.redirect_stdout(io.StringIO()):          # the compile's notes are its own to print
+            for n, s in enumerate(screens, 1):
+                probs = []
+                try:
+                    section = cm.slide_html(script, s, n, len(screens), sheets.get(s["id"]) or {}, mdir, figdir, "", probs,
+                                            build=build, follows=screens[n - 2]["id"] if n > 1 else None)
+                    cm.n2d_built(section, s, probs, "%s (%s)" % (cs.place(script, s["id"]), s["id"]))
+                except Exception:                                # noqa: BLE001 - the compile says what is wrong
+                    pass
+                out += [x for x in probs if SLIDE_RULES.search(x)]
+        cm._SAID.clear()
+        cm._SAID.update(said)
+        cm.CUE_FIXES.clear()
+        try:
+            out += [x for x in kit3d_still.dry_run(script, build, mdir, figdir)[1] if TASK_RULES.search(x)]
+        except Exception:                                        # noqa: BLE001 - the compile says what is wrong
+            pass
+    try:
+        out += cm.figure_proof_problems(course, module, script)
+    except Exception:                                            # noqa: BLE001
+        pass
+    return list(dict.fromkeys(out))
 
 
 def subject_checks(course, mdir, m, photos, take_ids, build):

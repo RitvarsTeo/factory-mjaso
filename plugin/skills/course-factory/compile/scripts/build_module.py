@@ -366,6 +366,22 @@ def workspace_figdir(course, module):
     return workspace.claude_path(course, "figures", cs.mid(module))
 
 
+def compile_timeout(course, module):
+    """the compile's limit in seconds: CF_COMPILE_TIMEOUT when set, else 900 and 60 more for each 3D still it has to draw"""
+    if os.environ.get("CF_COMPILE_TIMEOUT"):
+        return int(os.environ["CF_COMPILE_TIMEOUT"])
+    try:
+        import content_script as cs
+        import compile_module as cm
+        import kit3d_still
+        mdir = cm.module_folder(course, module)[0]
+        stills = len(kit3d_still.missing(cs.load(cs.paths(course, module)["script"]), cs.load(cm.build_path(course, module)),
+                                         mdir, workspace_figdir(course, module)))
+    except Exception:                        # noqa: BLE001 - the compile itself says what is wrong
+        stills = 0
+    return 900 + 60 * stills
+
+
 def inputs_key(course, module):
     """the words and the build sheet as they are now - what everything after the figures is built from"""
     import content_script as cs
@@ -1153,7 +1169,7 @@ def build(argv=None):
     cmd += ["--draft"] if o.draft else []
     cmd += ["--force"] if o.force else []
     cmd += ["--full"] if o.full else []          # 2.57.0: the drawing check judges every slide and page, not only the changed
-    ccode, cout = run(cmd, timeout=int(os.environ.get("CF_COMPILE_TIMEOUT") or 900))   # a module of 120 screens needs longer
+    ccode, cout = run(cmd, timeout=compile_timeout(course, o.module))
     logged("compile_module.py", cout)
     t = timed("compile (compile_module.py, its drawing check)", t)
     cold.close()                                 # the next module's first build may start
@@ -1560,9 +1576,10 @@ def current_record(rec, rec_path, course, module, check_age):
     """2.150.3 - the running file as far as it is a build of THIS course that still counts: (record or {}, the one-line note
     when it was dropped). Dropped and its file removed: a record that names another course folder (a course copied from
     another folder carries the source's _build\\MNN_running.json), and one whose process is gone with no exit written.
-    With check_age (--wait) also a build the script or build sheet was changed after: waiting would print the answer to
-    the old inputs as the fresh one (the IT test rebuild, twice). A running build is old when the change came after it
-    started; an ended one when it came after it ended - what the build itself wrote while it ran is its own."""
+    With check_age (--wait) also an ended build whose answer no longer belongs to what is there now: waiting would print
+    the answer to the old inputs as the fresh one (the IT test rebuild, twice). The script, build sheet, figures or
+    verdicts written after it ended, or its state key (state_key: the module's photos, the factory, the CF_ settings ...)
+    no longer the same; what the build itself wrote while it ran is its own."""
     import browser_slots
     if not rec:
         return {}, None
@@ -1573,6 +1590,9 @@ def current_record(rec, rec_path, course, module, check_age):
         why = "its process is gone and it never wrote an answer"
     elif check_age and rec.get("exit") is not None and last_change(course, module) > (rec.get("ended") or rec.get("started") or 0):
         why = "the script or build sheet changed after it ended"
+    elif check_age and rec.get("exit") is not None and rec.get("key") \
+            and state_key(course, module, rec.get("args") or []) != rec["key"]:
+        why = "something the build reads changed after it ended (a picture, a file, the factory or a CF_ setting)"
     if not why:
         return rec, None
     try:

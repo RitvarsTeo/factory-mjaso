@@ -66,6 +66,47 @@ def course(tmp, name, screens=None, sheet=None, photos=None):
     return c, md
 
 
+def compile_rules_part(tmp):
+    """what the compile would refuse that the files alone decide is said before anything is built, in the compile's words"""
+    print("\n-- the compile's file-only findings, before anything is built")
+    screens = tc.SCREENS[:5] + [
+        {"id": "q01", "kind": "self-check", "set": "SC1", "mechanic": "hotspot", "question": "Tap the vent mast.",
+         "answer": "Vent mast*\nFuel tank", "feedback": "High above the deck."},
+        tc.SCREENS[6],
+        {"id": "m01", "kind": "module-check", "set": "MC", "mechanic": "where_it_sits", "question": "Tap where the tank sits.",
+         "answer": "Fuel tank", "feedback": "On deck."}]
+    c, md = course(tmp, "rules", screens=screens, sheet={
+        "s01": {"figure": "assets/img/ship.png", "layout": "compare"}, "s02": {"figure": "s02.n2d.json"},
+        "s03": {"figure": "s03.kit3d.json"}, "s04": {"figure": "assets/img/bare.png", "declined_3d": "a photograph says it"},
+        "q01": {"figure": "assets/img/deck.png"}, "m01": {"figure": "assets/img/deck.png"}},
+        photos={"ship.png": (1700, 1200), "bare.png": (1700, 1100), "deck.png": (1700, 1000)})
+    meta = tc.cs.load(os.path.join(md, "assets", "img", "_photo_meta.json"))
+    del meta["bare.png"]["description"]
+    tc.cs.save(os.path.join(md, "assets", "img", "_photo_meta.json"), meta)
+    figs = os.path.join(c, "working_claude", "figures", "M01")
+    tc.cs.save(os.path.join(figs, "s02.n2d.json"), {"_todo": "the steps of the drawing"})
+    tc.cs.save(os.path.join(figs, "s03.kit3d.json"), {"parts": [{"id": "t", "type": "box"}]})
+    code, out = run(PRE, c, "--module", "1")
+    must = [x for x in out.split("PRE-CHECK notes")[0].splitlines() if x.startswith("  - ")]
+    wanted = {"a layout without its material": '"layout": compare needs "tiles"',
+              "a figure with no teaching reason": 'its kit3d figure has no "why"',
+              "a refused 2D figure": "its 2D figure is still the starter",
+              "a photograph with no description": 'has no "description" in its _photo_meta.json',
+              "a task answer with no place on its photograph": "has no place on the photograph",
+              "'where it sits' on something that is no map": "answered on a map figure"}
+    for name, words in wanted.items():
+        check("%s stops the build in the pre-check" % name, code == 1 and any(words in x for x in must), out)
+    check("... and no still is drawn for it", not os.path.isdir(os.path.join(md, "assets", "img", "still3d")))
+    _, built = run(tc.COMPILE, c, "--module", "1", "--no-drawing-check")
+    said = [x for x in must if any(w in x for w in wanted.values())]
+    check("... each is, word for word, a finding the compile prints",
+          said and all(x[4:] in built for x in said), [x for x in said if x[4:] not in built] or built[-900:])
+    tc.build_of(c, lambda b: b.update(phase_a=True))
+    code, out = run(PRE, c, "--module", "1")
+    check("... on a sheet Phase A is filling they are notes: it is built as it is",
+          "compare needs" not in out.split("PRE-CHECK notes")[0] and "compare needs" in out, out)
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pre_")
     try:
@@ -75,6 +116,8 @@ def main():
         code, out = run(PRE, c, "--module", "1")
         check("the sample module has nothing that stops its build", code == 0 and "nothing stops module 1" in out, out)
         check("... and it answers in seconds - no browser, no build", time.time() - t < 20, time.time() - t)
+
+        compile_rules_part(tmp)
 
         print("\n-- photographs are found large enough (point 2)")
         c, md = course(tmp, "small", sheet={"s01": {"figure": "assets/img/tiny.png"}}, photos={"tiny.png": (400, 300)})
