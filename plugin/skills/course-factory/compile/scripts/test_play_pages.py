@@ -129,7 +129,8 @@ try:
             again["script"]["screens"] = [s for s in fx["script"]["screens"] if s["kind"] not in cs.TASKS or s["id"] == "q01"]
             again["build"].setdefault("screens", {}).setdefault("t01", {})["try_tablet"] = True
             near = json.loads(json.dumps(fx))
-            near["script"]["screens"] = [s for s in fx["script"]["screens"] if s["kind"] not in cs.TASKS or s["id"] == "q23"]
+            near["script"]["screens"] = [s for s in near["script"]["screens"] if s["kind"] not in cs.TASKS or s["id"] in ("q23", "q24")]
+            next(s for s in near["script"]["screens"] if s["id"] == "q24")["answer"] += "\nVent valve = closed"        # four: two rows of controls
             got = {}
             for name, f, js in (("team", team, TEAM_JS), ("first", again, TRY_JS), ("near", near, NEAR_JS)):
                 out = os.path.join(tmp, name)
@@ -141,6 +142,12 @@ try:
                     os.remove(src)
                 path = next(p for p, h in built.items() if "data-play=" in h)
                 check("%s: built with no problem" % name, not p3, p3[:3])
+                if name == "team":
+                    bad, n = play_check.check(out)
+                    check("a team's page is played too: a role is tapped, then every question (%d plays)" % n, not bad and n == 6, bad[:4])
+                if name == "near":
+                    bad, n = play_check.check(out)
+                    check("a panel of four controls shows every position whole (%d plays)" % n, not bad and n == 6, bad[:4])
                 got[name] = in_page(path, js, os.path.join(tmp, "prof_" + name))
             g = got["team"]
             check("a team's bar stays in sight above the frame", g.get("bar", 0) > 30 and abs(g["bar"] - g["frame"]) < 2 and g["foot"] <= g["win"] + 1, g)

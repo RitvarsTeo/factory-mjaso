@@ -273,8 +273,8 @@ div.col{padding:0;font-size:19px;font-weight:650;color:var(--navy);border:2px so
 .wide .brief{padding:36px 40px 28px}.wide .b-job,.wide .r-head{font-size:32px}.wide .b-sit,.wide .r-what,.wide .r-why,.wide .r-list,.wide .b-steps li{font-size:19px}
 .stopb:disabled{background:transparent!important;border-color:var(--dim-d)!important;color:var(--dim-d)!important}
 .tip{position:absolute;left:50%;top:24px;transform:translateX(-50%);margin:0;background:var(--navy);color:var(--white);font-size:20px;font-weight:700;padding:12px 20px;pointer-events:none;white-space:nowrap}
-.panel{position:absolute;left:0;right:0;bottom:0;display:grid;gap:2px;background:var(--dim-l)}
-.ctl{background:var(--deep-2);color:var(--txt-d);padding:20px 22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+.panel{position:absolute;left:0;right:0;bottom:0;display:grid;grid-auto-rows:minmax(0,1fr);gap:2px;background:var(--dim-l)}
+.ctl{min-height:0;background:var(--deep-2);color:var(--txt-d);padding:20px 22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
 .ctl svg{width:100%;flex:0 1 230px;min-height:0}.ctl b{font-size:21px;line-height:1.2}
 .ctl .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;width:100%}.ctl .tap{text-align:center;min-height:64px;padding:10px 8px;background:transparent;border-color:var(--dim-d);color:var(--txt-d)}.ctl .tap.on{background:var(--white);border-color:var(--white);color:var(--navy)}
 .ctl.y{background:var(--good)}.ctl.n{background:var(--warn)}

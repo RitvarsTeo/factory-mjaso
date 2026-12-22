@@ -43,7 +43,7 @@ DRIVER = "<script>" + PROBE + "</script>" + r"""<script>(async () => {
   for (let n = 0; n < 400 && !report; n++) {
     await until(() => report || (P.now && P.now !== last) || (dock() && dock().offsetWidth && !P.now), 20);
     if (report) { break; }
-    if (!P.now || P.now === last) { if (dock()) { dock().click(); } await nap(60); continue; }
+    if (!P.now || P.now === last) { if (dock()) { const role = dock().disabled && document.querySelector('.roles [data-role]'); if (role) { role.click(); } dock().click(); } await nap(60); continue; }
     const now = last = P.now, id = now.task.id, rec = { id, engine: now.task.engine };
     rec.spill = window.__play.spill();
     if (Q.shot === 'start') { document.title = 'ready'; return; }

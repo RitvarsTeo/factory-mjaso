@@ -14,6 +14,8 @@ window.__play = (() => {
       if (!own || !r.width || getComputedStyle(n).visibility === 'hidden' || n.closest('.ring,.drawn,.mp-stage')) { return; }
       const say = (w) => bad.push(w + ': ' + n.textContent.trim().slice(0, 40));
       if (r.left < F.left - 2 || r.right > F.right + 2 || r.top < F.top - 2 || r.bottom > F.bottom + 2) { const s = n.closest('.scroll'); if (!s) { say('off the screen'); } }
+      const st = n.closest('.stage'), S = st && st.getBoundingClientRect();
+      if (S && getComputedStyle(st).overflowY === 'hidden' && !n.closest('.scroll') && (r.top < S.top - 2 || r.bottom > S.bottom + 2)) { say('cut at the edge of the stage'); }
       if (!n.closest('svg') && (n.scrollWidth > n.clientWidth + 2) && n.clientWidth && getComputedStyle(n).display !== 'inline') { say('too wide for its box'); }
       const px = parseFloat(getComputedStyle(n).fontSize) * (n.closest('svg') ? r.height / Math.max(1, n.getBBox ? n.getBBox().height : r.height) / k : 1);
       if (px < 15) { say('small words (' + px.toFixed(0) + ' px)'); }
