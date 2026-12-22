@@ -45,9 +45,10 @@
     document.head.appendChild(s);
   }) : Promise.resolve();
   parts.then(function () { return fetch(q.spec || 'examples/m01_hull.kit3d.json'); }).then(function (r) { return r.json(); }).then(function (spec) {
+    var t0 = performance.now();
     window.k3 = KIT3D.mount(document.getElementById('stage'), spec);
     if (q.step) { window.k3.step(+q.step); }
-    requestAnimationFrame(function () { requestAnimationFrame(function () { window.k3ready = true; }); });
+    requestAnimationFrame(function () { requestAnimationFrame(function () { window.k3ready = true; window.k3firstMs = Math.round(performance.now() - t0); }); });
     var w = window.k3.info().warnings;
     if (w && w.length) { document.getElementById('err').textContent = w.join('\n'); }
   })['catch'](function (e) { document.getElementById('err').textContent = String(e); });

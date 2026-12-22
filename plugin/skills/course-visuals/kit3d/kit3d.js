@@ -308,6 +308,91 @@
     this.S.disposeLater.push(im);
     return im;
   };
+  /* A profile turned round an axis. runs: smooth pieces of the profile, each point [along, radius, normal along, normal out];
+     the angles a0..a1 (radians, 0..2pi turns it fully). With a sector (less than a full turn) the profile's own area is
+     the cut face at each end of the sector. Returns {surface, ends: [geometry, geometry]}; the axis is x, y = r cos a, z = r sin a. */
+  function revolve(runs, a0, a1, seg) {
+    var Pp = [], Nn = [], Ii = [];
+    function tri(a, b, c, Q, M, I) {
+      var A = [Q[a * 3], Q[a * 3 + 1], Q[a * 3 + 2]], B2 = [Q[b * 3], Q[b * 3 + 1], Q[b * 3 + 2]], C = [Q[c * 3], Q[c * 3 + 1], Q[c * 3 + 2]];
+      var e = [B2[0] - A[0], B2[1] - A[1], B2[2] - A[2]], f = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      var nx = e[1] * f[2] - e[2] * f[1], ny = e[2] * f[0] - e[0] * f[2], nz = e[0] * f[1] - e[1] * f[0], d = 0, q;
+      if (Math.sqrt(nx * nx + ny * ny + nz * nz) < 1e-10) { return; }
+      for (q = 0; q < 3; q++) { var vi = [a, b, c][q]; d += nx * M[vi * 3] + ny * M[vi * 3 + 1] + nz * M[vi * 3 + 2]; }
+      if (d >= 0) { I.push(a, b, c); } else { I.push(a, c, b); }
+    }
+    function geo(Q, M, I) {
+      var g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(Q, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(M, 3)); g.setIndex(I);
+      return g;
+    }
+    runs.forEach(function (run) {
+      var base = Pp.length / 3, i, j, a, q;
+      for (i = 0; i < run.length; i++) {
+        q = run[i];
+        for (j = 0; j <= seg; j++) {
+          a = a0 + (a1 - a0) * j / seg;
+          Pp.push(q[0], q[1] * Math.cos(a), q[1] * Math.sin(a)); Nn.push(q[2], q[3] * Math.cos(a), q[3] * Math.sin(a));
+        }
+      }
+      for (i = 0; i < run.length - 1; i++) {
+        for (j = 0; j < seg; j++) { a = base + i * (seg + 1) + j; tri(a, a + seg + 1, a + 1, Pp, Nn, Ii); tri(a + 1, a + seg + 1, a + seg + 2, Pp, Nn, Ii); }
+      }
+    });
+    var out = { surface: geo(Pp, Nn, Ii), ends: [] };
+    if (a1 - a0 < Math.PI * 2 - 1e-6) {
+      var pts = [], faces, s, r2, l, i2;
+      runs.forEach(function (run) { run.forEach(function (q) { l = pts[pts.length - 1]; if (!l || Math.hypot(l.x - q[0], l.y - q[1]) > 1e-5) { pts.push(new T.Vector2(q[0], q[1])); } }); });
+      if (pts.length > 2 && pts[0].distanceTo(pts[pts.length - 1]) < 1e-5) { pts.pop(); }
+      faces = T.ShapeUtils.triangulateShape(pts, []);
+      [[a0, -1], [a1, 1]].forEach(function (e2) {
+        var Q = [], M = [], I = [], a = e2[0], d = [0, -Math.sin(a) * e2[1], Math.cos(a) * e2[1]];
+        for (i2 = 0; i2 < pts.length; i2++) { Q.push(pts[i2].x, pts[i2].y * Math.cos(a), pts[i2].y * Math.sin(a)); M.push(d[0], d[1], d[2]); }
+        faces.forEach(function (f2) { tri(f2[0], f2[1], f2[2], Q, M, I); });
+        out.ends.push(geo(Q, M, I));
+      });
+    }
+    return out;
+  }
+  /* A wall made of layers, turned round an axis: a tank wall (shell, insulation, cladding), a pipe, a cable, a cell.
+     o: axis 'x' | 'y' | 'z', from / to (the body along the axis), r (the inside radius), head (0 flat ends, 1 round ends,
+     between: flatter), layers [{mat, t, cut, from, to, peel}] from the inside out, section [from, to] degrees (the sector
+     that stays beyond a layer's peel), seg. A layer with "peel" is a whole ring up to that point and the sector beyond it,
+     its cut faces drawn in its "cut" colour; "from" / "to" end a layer short of the body (a stripped cable). */
+  B.layers = function (o) {
+    var k = this, ax = o.axis || 'x', seg = o.seg || 48, h = o.head == null ? 0 : o.head, ri = o.r || 1, n = 22, TAU = Math.PI * 2;
+    var sec = o.section || [180, 360], s0 = sec[0] * Math.PI / 180, s1 = sec[1] * Math.PI / 180;
+    function spin(g) { if (ax === 'y') { g.rotateZ(Math.PI / 2); } else if (ax === 'z') { g.rotateY(-Math.PI / 2); } return g; }
+    function line(r, flip, ua, ub, hA, hB) {                /* one wall of a piece, a -> b; a round end is a quarter turn of an ellipse */
+      var out = [], i, t, c, sn, l;
+      if (hA) { for (i = 0; i <= n; i++) { t = i / n * Math.PI / 2; c = Math.cos(t); sn = Math.sin(t); l = Math.hypot(c / h, sn) || 1; out.push([ua - h * r * c, r * sn, -c / h / l * flip, sn / l * flip]); } }
+      else { out.push([ua, r, 0, flip]); }
+      if (hB) { for (i = n; i >= 0; i--) { t = i / n * Math.PI / 2; c = Math.cos(t); sn = Math.sin(t); l = Math.hypot(c / h, sn) || 1; out.push([ub + h * r * c, r * sn, c / h / l * flip, sn / l * flip]); } }
+      else { out.push([ub, r, 0, flip]); }
+      return out;
+    }
+    function piece(r0, r1, ua, ub, hA, hB, mat, cutMat, a0, a1, cutA, cutB) {
+      var runs = [line(r1, 1, ua, ub, hA, hB)], rv = line(r0, -1, ua, ub, hA, hB).reverse();
+      if (!hB && !cutB) { runs.push([[ub, r1, 1, 0], [ub, r0, 1, 0]]); }
+      runs.push(rv);
+      if (!hA && !cutA) { runs.push([[ua, r0, -1, 0], [ua, r1, -1, 0]]); }
+      var rev = revolve(runs, a0, a1, seg);
+      k.add(spin(rev.surface), mat, 0, 0, 0);
+      rev.ends.forEach(function (g) { k.add(spin(g), cutMat, 0, 0, 0, { cast: false }); });
+      if (cutB) { k.add(spin(revolve([[[ub, r1, 1, 0], [ub, r0, 1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); }
+      if (cutA) { k.add(spin(revolve([[[ua, r0, -1, 0], [ua, r1, -1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); }
+    }
+    var r = ri;
+    (o.layers || []).forEach(function (L) {
+      var r0 = r, r1 = r + (L.t || 0.05), ua = L.from != null ? L.from : o.from, ub = L.to != null ? L.to : o.to;
+      var hA = h > 0 && L.from == null, hB = h > 0 && L.to == null, mat = k.mat(L.mat || 'steel'), cutMat = L.cut ? k.mat(L.cut) : mat;
+      r = r1;
+      if (L.peel == null || L.peel <= ua || L.peel >= ub) { piece(r0, r1, ua, ub, hA, hB, mat, cutMat, 0, TAU, false, false); return; }
+      piece(r0, r1, ua, L.peel, hA, false, mat, cutMat, 0, TAU, false, true);      /* the ring, up to where it is peeled back */
+      piece(r0, r1, L.peel, ub, false, hB, mat, cutMat, s0, s1, true, false);      /* beyond it, the sector that stays */
+    });
+    return r;
+  };
   /* a clipping plane: what lies on the side the normal points AWAY from is cut off. Given in the part's own
      coordinates; c.set(constant) moves it (a state can open a cut). */
   B.clip = function (normal, constant) {
@@ -600,7 +685,8 @@
 
   /* static meshes of one part and one material become ONE mesh (the hand-made M05's bake): fewer draw calls on a tablet */
   P.merge = function () {
-    var S = this, groups = {};
+    var S = this, groups = {}, baked = [];
+    S.shadeOn = S.spec.shade !== 'off' && S.spec.shade !== false;
     S.root.traverse(function (m) {
       if (!m.isMesh || m.isInstancedMesh || m.userData.keep || !m.geometry || !m.geometry.isBufferGeometry) { return; }
       if (m.material.transparent || Array.isArray(m.material) || m.geometry.morphAttributes.position) { return; }
@@ -610,35 +696,45 @@
     });
     var nm = new T.Matrix3();
     each(groups, function (ms) {
-      if (ms.length < 2) { return; }
-      var n = 0, i, j, gg = [], pos, nor, out, outN, o = 0, g, a, b, m0 = ms[0];
+      var bk = S.shadeOn && shadeable(ms[0].material);
+      if (ms.length < 2 && !bk) { return; }
+      var n = 0, ni = 0, i, j, gg = [], pos, nor, ix, out, outN, outI, o = 0, q = 0, g, a, b, m0 = ms[0];
       for (i = 0; i < ms.length; i++) {
-        g = ms[i].geometry.index ? ms[i].geometry.toNonIndexed() : ms[i].geometry;
-        if (!g.attributes.normal) { g.computeVertexNormals(); }
-        gg.push(g); n += g.attributes.position.count;
+        g = ms[i].geometry;
+        if (!g.attributes.normal) { g = g.clone(); g.computeVertexNormals(); }
+        gg.push(g); n += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count;
       }
-      out = new Float32Array(n * 3); outN = new Float32Array(n * 3);
+      out = new Float32Array(n * 3); outN = new Float32Array(n * 3); outI = n < 65536 ? new Uint16Array(ni) : new Uint32Array(ni);
       var v = new T.Vector3();
       for (i = 0; i < ms.length; i++) {
         ms[i].updateMatrixWorld(true);
         nm.getNormalMatrix(ms[i].matrixWorld);
-        pos = gg[i].attributes.position; nor = gg[i].attributes.normal;
+        pos = gg[i].attributes.position; nor = gg[i].attributes.normal; ix = gg[i].index;
         var flip = ms[i].matrixWorld.determinant() < 0;     /* a mirrored piece: each triangle turned back to face out */
         for (j = 0; j < pos.count; j++) {
-          a = flip ? (j % 3 === 1 ? j + 1 : j % 3 === 2 ? j - 1 : j) : j;
-          v.set(pos.getX(a), pos.getY(a), pos.getZ(a)).applyMatrix4(ms[i].matrixWorld);
-          out[o] = v.x; out[o + 1] = v.y; out[o + 2] = v.z;
-          v.set(nor.getX(a), nor.getY(a), nor.getZ(a)).applyMatrix3(nm).normalize();
-          outN[o] = v.x; outN[o + 1] = v.y; outN[o + 2] = v.z;
-          o += 3;
+          v.set(pos.getX(j), pos.getY(j), pos.getZ(j)).applyMatrix4(ms[i].matrixWorld);
+          out[(o + j) * 3] = v.x; out[(o + j) * 3 + 1] = v.y; out[(o + j) * 3 + 2] = v.z;
+          v.set(nor.getX(j), nor.getY(j), nor.getZ(j)).applyMatrix3(nm).normalize();
+          outN[(o + j) * 3] = v.x; outN[(o + j) * 3 + 1] = v.y; outN[(o + j) * 3 + 2] = v.z;
         }
-        if (gg[i] !== ms[i].geometry) { gg[i].dispose(); }
+        for (j = 0; j < (ix ? ix.count : pos.count); j += 3) {          /* the shared corners stay shared */
+          a = ix ? ix.getX(j) : j; b = ix ? ix.getX(j + 1) : j + 1; var c = ix ? ix.getX(j + 2) : j + 2;
+          outI[q++] = o + a; outI[q++] = o + (flip ? c : b); outI[q++] = o + (flip ? b : c);
+        }
+        o += pos.count;
+      }
+      if (bk) {                                  /* big flat faces get corners to carry a shade (the share of the sky each corner sees) */
+        var sp = splitLong(out, outN, outI, S.shadeEdge(), S.shadeRoom(outI.length / 3));
+        out = sp.p; outN = sp.n; outI = sp.i; n = out.length / 3;
       }
       g = new T.BufferGeometry();
       g.setAttribute('position', new T.BufferAttribute(out, 3));
       g.setAttribute('normal', new T.BufferAttribute(outN, 3));
+      g.setIndex(new T.BufferAttribute(outI, 1));
+      if (bk) { g.setAttribute('color', new T.BufferAttribute(new Float32Array(n * 3).fill(1), 3)); }
       S.geos.push(g);
       var mm = new T.Mesh(g, m0.material);
+      if (bk) { baked.push(mm); }
       mm.castShadow = m0.castShadow; mm.receiveShadow = m0.receiveShadow; mm.renderOrder = m0.renderOrder;
       mm.userData.part = m0.userData.part; mm.userData.noPick = m0.userData.noPick; mm.userData.merged = ms.length;
       S.root.add(mm);
@@ -649,7 +745,187 @@
       }
       if (part) { part.items.push(mm); }
     });
+    if (baked.length) { S.shadeSetup(baked); }
   };
+
+  /* ======================================================================== baked soft shading
+     The static, solid, uncut parts get a share of the sky each corner sees, worked out once after the first frame: the
+     solid model is drawn as depth from about twenty directions into one small target, read back, and every corner asks
+     which of those directions reach it. The result is a vertex colour (one number a corner, nothing per pixel); a shared
+     fade brings it in so the model does not jump. A cut-away part (clipping planes), a see-through part, a part that
+     moves and an instanced one are left alone, neither shaded nor in the way. "shade": "off" in the scene leaves it out. */
+  function shadeable(m) {
+    return !!m && !Array.isArray(m) && !m.transparent && !m.clippingPlanes && !m.isShaderMaterial &&
+      (m.isMeshStandardMaterial || m.isMeshLambertMaterial) && !m.userData.noShade;
+  }
+  /* triangles longer than maxEdge are split in four (the corners shared), longest first, while the budget of extra triangles lasts */
+  function splitLong(P, N, I, maxEdge, room) {
+    var p = Array.prototype.slice.call(P), nn = Array.prototype.slice.call(N), idx = Array.prototype.slice.call(I), pass, t, mid = {}, added = 0;
+    function len(a, b) { var dx = p[a * 3] - p[b * 3], dy = p[a * 3 + 1] - p[b * 3 + 1], dz = p[a * 3 + 2] - p[b * 3 + 2]; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
+    function middle(a, b) {
+      var k = a < b ? a + '_' + b : b + '_' + a, v = mid[k], x, y, z, l;
+      if (v !== undefined) { return v; }
+      v = p.length / 3; mid[k] = v;
+      p.push((p[a * 3] + p[b * 3]) / 2, (p[a * 3 + 1] + p[b * 3 + 1]) / 2, (p[a * 3 + 2] + p[b * 3 + 2]) / 2);
+      x = nn[a * 3] + nn[b * 3]; y = nn[a * 3 + 1] + nn[b * 3 + 1]; z = nn[a * 3 + 2] + nn[b * 3 + 2];
+      l = Math.sqrt(x * x + y * y + z * z) || 1;
+      nn.push(x / l, y / l, z / l);
+      return v;
+    }
+    for (pass = 0; pass < 4 && added < room; pass++) {
+      var big = [], out = [];
+      for (t = 0; t < idx.length; t += 3) {
+        var l0 = Math.max(len(idx[t], idx[t + 1]), len(idx[t + 1], idx[t + 2]), len(idx[t + 2], idx[t]));
+        if (l0 > maxEdge) { big.push([l0, t]); }
+      }
+      if (!big.length) { break; }
+      big.sort(function (x, y) { return y[0] - x[0]; });
+      var take = {}, cnt = 0, i;
+      for (i = 0; i < big.length && added + 3 <= room; i++) { take[big[i][1]] = true; added += 3; cnt++; }
+      if (!cnt) { break; }
+      mid = {};
+      for (t = 0; t < idx.length; t += 3) {
+        var a = idx[t], b = idx[t + 1], c = idx[t + 2];
+        if (!take[t]) { out.push(a, b, c); continue; }
+        var ab = middle(a, b), bc = middle(b, c), ca = middle(c, a);
+        out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+      }
+      idx = out;
+    }
+    var nv = p.length / 3;
+    return { p: new Float32Array(p), n: new Float32Array(nn), i: nv < 65536 ? new Uint16Array(idx) : new Uint32Array(idx) };
+  }
+  P.shadeEdge = function () { var s = this.box ? this.box.getSize(new T.Vector3()).length() : 10; return Math.max(0.05, s * 0.07); };
+  /* extra triangles allowed for one group: a share of what the group has, and a cap for the scene */
+  P.shadeRoom = function (tris) {
+    var S = this, left = 24000 - (S.shadeAdded || 0), r = Math.max(0, Math.min(left, Math.max(600, tris * 0.7)));
+    S.shadeAdded = (S.shadeAdded || 0) + r;
+    return r;
+  };
+  P.shadeSetup = function (baked) {
+    var S = this, mats = [], u = S.shadeU = { value: 0 }, white;
+    baked.forEach(function (m) { if (mats.indexOf(m.material) < 0) { mats.push(m.material); } });
+    mats.forEach(function (m) {
+      m.vertexColors = true;
+      m.onBeforeCompile = function (sh) {
+        sh.uniforms.uShade = u;
+        sh.fragmentShader = 'uniform float uShade;\n' + sh.fragmentShader.replace('#include <color_fragment>',
+          '#if defined( USE_COLOR )\n diffuseColor.rgb *= mix( vec3( 1.0 ), vColor, uShade );\n#endif');
+      };
+      m.customProgramCacheKey = function () { return 'k3shade'; };
+      m.needsUpdate = true;
+    });
+    /* another piece of the same material (one that moves, one instanced) has no shade of its own: plain white */
+    S.root.traverse(function (m) {
+      if (!m.isMesh || baked.indexOf(m) >= 0 || mats.indexOf(m.material) < 0 || !m.geometry.attributes.position || m.geometry.attributes.color) { return; }
+      white = new Float32Array(m.geometry.attributes.position.count * 3).fill(1);
+      m.geometry.setAttribute('color', new T.BufferAttribute(white, 3));
+    });
+    S.shadeMeshes = baked;
+  };
+  P.shadeStart = function () {
+    var S = this;
+    if (S.shadeBegun || !S.shadeMeshes || S.dead) { return; }
+    S.shadeBegun = true;
+    w.setTimeout(function () { try { S.shadeRun(); } catch (e8) { S.shadeState = 'failed'; S.warn('shade: ' + e8.message); } }, 150);
+  };
+  /* the work, in slices of about 5 ms: a direction's depth is drawn and read back, then the corners are asked, a few at a time */
+  P.shadeRun = function () {
+    var S = this, ms = S.shadeMeshes, SZ = 512, ND = 20, i, k, box = new T.Box3(), ctr = new T.Vector3(), R, texel, near, far, rng;
+    if (S.dead || !S.ok || !ms.length) { return; }
+    S.shadeState = 'working';
+    ms.forEach(function (m) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
+    box.getCenter(ctr);
+    R = Math.max(1e-3, box.getSize(new T.Vector3()).length() / 2); texel = 2 * R / SZ; near = 0.5 * R; far = 3.5 * R; rng = far - near;
+    var dirs = [];
+    for (i = 0; i < ND; i++) {                               /* spread over the sphere, the upper half weighing most */
+      var yy = 1 - 2 * (i + 0.5) / ND, rr = Math.sqrt(1 - yy * yy), ph = i * 2.399963;
+      var z0 = [Math.cos(ph) * rr, yy, Math.sin(ph) * rr], up0 = Math.abs(yy) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+      var xx = [up0[1] * z0[2] - up0[2] * z0[1], up0[2] * z0[0] - up0[0] * z0[2], up0[0] * z0[1] - up0[1] * z0[0]], xl = Math.hypot(xx[0], xx[1], xx[2]);
+      xx = [xx[0] / xl, xx[1] / xl, xx[2] / xl];
+      dirs.push({ z: z0, x: xx, y: [z0[1] * xx[2] - z0[2] * xx[1], z0[2] * xx[0] - z0[0] * xx[2], z0[0] * xx[1] - z0[1] * xx[0]], w: 0.3 + 0.7 * (0.5 + 0.5 * yy) });
+    }
+    var rt = new T.WebGLRenderTarget(SZ, SZ, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, format: T.RGBAFormat, type: T.UnsignedByteType });
+    var dm = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }); dm.toneMapped = false;
+    var cam = new T.OrthographicCamera(-R, R, R, -R, near, far), buf = new Uint8Array(SZ * SZ * 4);
+    var acc = ms.map(function (m) { var c = m.geometry.attributes.position.count; return { v: new Float32Array(c), w: new Float32Array(c) }; });
+    var dk = -1, mi = 0, vi = 0, stage = 'depth', t0 = 0, hidden = [], fade = 0;
+    function depth() {
+      var d = dirs[dk];
+      cam.position.set(ctr.x + d.z[0] * 2 * R, ctr.y + d.z[1] * 2 * R, ctr.z + d.z[2] * 2 * R);
+      cam.up.set(0, Math.abs(d.z[1]) > 0.99 ? 0 : 1, Math.abs(d.z[1]) > 0.99 ? 1 : 0);
+      cam.lookAt(ctr); cam.updateMatrixWorld();
+      var rtOld = S.r.getRenderTarget(), cc = new T.Color(), ca = S.r.getClearAlpha();
+      S.r.getClearColor(cc);
+      hidden.length = 0;
+      S.scene.traverse(function (o) { if ((o.isMesh || o.isPoints || o.isLine) && ms.indexOf(o) < 0 && o.visible) { o.visible = false; hidden.push(o); } });
+      var sh = S.r.shadowMap.enabled;
+      S.r.shadowMap.enabled = false; S.scene.overrideMaterial = dm;
+      S.r.setRenderTarget(rt); S.r.setClearColor(0xffffff, 1); S.r.clear(); S.r.render(S.scene, cam);
+      S.r.readRenderTargetPixels(rt, 0, 0, SZ, SZ, buf);
+      S.scene.overrideMaterial = null; S.r.shadowMap.enabled = sh; S.r.setRenderTarget(rtOld); S.r.setClearColor(cc, ca);
+      hidden.forEach(function (o) { o.visible = true; });
+    }
+    function verts(limit) {
+      var d = dirs[dk], zx = d.z[0], zy = d.z[1], zz = d.z[2], n = 0;
+      for (; mi < ms.length; mi++, vi = 0) {
+        var P = ms[mi].geometry.attributes.position.array, N = ms[mi].geometry.attributes.normal.array, A = acc[mi], cnt = A.v.length;
+        for (; vi < cnt; vi++) {
+          if ((++n & 255) === 0 && now() > limit) { return false; }
+          var nx = N[vi * 3], ny = N[vi * 3 + 1], nz = N[vi * 3 + 2], c0 = nx * zx + ny * zy + nz * zz;
+          if (c0 <= 0.02) { continue; }
+          var e = texel * 1.5, rx = P[vi * 3] + nx * e - ctr.x, ry = P[vi * 3 + 1] + ny * e - ctr.y, rz = P[vi * 3 + 2] + nz * e - ctr.z;
+          var ix = ((rx * d.x[0] + ry * d.x[1] + rz * d.x[2]) / R * 0.5 + 0.5) * SZ | 0, iy = ((rx * d.y[0] + ry * d.y[1] + rz * d.y[2]) / R * 0.5 + 0.5) * SZ | 0;
+          var wt = d.w * c0, vis = 1;
+          if (ix >= 0 && ix < SZ && iy >= 0 && iy < SZ) {
+            var o = (iy * SZ + ix) * 4, ds = (buf[o + 3] + buf[o + 2] / 256 + buf[o + 1] / 65536 + buf[o] / 16777216) / 255 * 0.99609375;
+            var nd = (2 * R - (rx * zx + ry * zy + rz * zz) - near) / rng, sl = Math.sqrt(Math.max(0, 1 - c0 * c0)) / Math.max(c0, 0.25);
+            vis = nd <= ds + texel * (1.2 + 1.5 * Math.min(sl, 4)) / rng ? 1 : 0;
+          }
+          if (zy < -0.2) { vis *= 0.3; }                 /* the ground the model stands on: what looks down sees it, lit softly */
+          A.v[vi] += wt * vis; A.w[vi] += wt;
+        }
+      }
+      return true;
+    }
+    function done() {
+      ms.forEach(function (m, a) {
+        var c = m.geometry.attributes.color, V = acc[a].v, Wt = acc[a].w, j, op, t;
+        for (j = 0; j < V.length; j++) {
+          op = Wt[j] > 0 ? V[j] / Wt[j] : 1;
+          t = 1 - SHADE_K * Math.pow(Math.max(0, 1 - op), 1.1);
+          c.array[j * 3] = c.array[j * 3 + 1] = c.array[j * 3 + 2] = t;
+        }
+        c.needsUpdate = true;
+      });
+      rt.dispose(); dm.dispose();
+      S.shadeState = 'done';
+      if (w.__scene3d && w.__scene3d.__k3 === S) { w.__scene3d.shade = 'done'; }
+      var reduce = w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches, f0 = now();
+      (function ramp() {
+        if (S.dead) { return; }
+        var u = reduce ? 1 : Math.min(1, (now() - f0) / 500);
+        S.shadeU.value = u * u * (3 - 2 * u);
+        S.schedule();
+        if (u < 1) { w.requestAnimationFrame(ramp); }
+      }());
+    }
+    function slice() {
+      if (S.dead) { rt.dispose(); dm.dispose(); return; }
+      var limit = now() + 5;
+      while (now() < limit) {
+        if (stage === 'depth') {
+          if (++dk >= ND) { done(); return; }
+          depth(); stage = 'verts'; mi = 0; vi = 0;
+          break;                                          /* the readback is a slice of its own */
+        }
+        if (verts(limit)) { stage = 'depth'; } else { break; }
+      }
+      w.requestAnimationFrame(slice);
+    }
+    w.requestAnimationFrame(slice);
+  };
+  var SHADE_K = 0.85;
 
   /* ======================================================================== camera: fit a box to the canvas */
   P.basis = function (az, el0) {
@@ -1107,6 +1383,9 @@
     if (S.sel && S.keysOf(S.sel).indexOf(l.key) >= 0) { return false; }          /* a tapped part is named whatever lies before it */
     if (l.occSig === sig && !S.tween) { return !!l.occ; }
     if (S.tween && !S.exact && S.frames % 4 !== 0 && l.occSig) { return !!l.occ; }
+    /* the camera is moving (a drag, a turn): each label is judged every third frame, in turn; the frame after it stops
+       judges every label (updateLabels asks for it), so a picture at rest is always exact */
+    if (S.labMoving && !S.exact && l.occSig && (S.frames + (l.idx || 0)) % 3 !== 0) { S.occSkipped = true; return !!l.occ; }
     l.occSig = sig;
     var ray = S.ray || (S.ray = new T.Raycaster()), cam = S.camera.position, dir = new T.Vector3(), own = S.keysOf(l.key), hits, i, h, k0, p, dist;
     S.camera.updateMatrixWorld();
@@ -1135,9 +1414,17 @@
   };
   var tmpV = null;
   P.updateLabels = function () {
-    var S = this, W = S.W, H = S.H;
+    var S = this, W = S.W, H = S.H, v = S.view, vsig = [v.az, v.el, v.zoom, v.tx, v.ty, v.tz, W, H].join(','), ssig = [];
     if (!tmpV) { tmpV = new T.Vector3(); }
-    S.labels.forEach(function (l) {
+    /* nothing the labels depend on changed since they were last settled (a flow or a pulse redrew the frame, the model
+       and the camera stand): no projection, no occlusion, no DOM work */
+    each(S.states, function (st, n) { ssig.push(n, st.v); });
+    S.labels.forEach(function (l) { ssig.push(l.v.x, l.v.y, l.v.z); });
+    ssig = vsig + '|' + S.step + '|' + (S.sel || '') + '|' + (S.labelsOff ? 1 : 0) + '|' + Object.keys(S.lit).join(',') + '|' + ssig.join(',');
+    if (ssig === S.labSig && S.setFull && !S.tween && !S.occSkipped) { return; }
+    S.labMoving = vsig !== S.labViewSig; S.labViewSig = vsig; S.occSkipped = false;
+    S.labels.forEach(function (l, li) {
+      l.idx = li;
       var s = S.labelShown(l);
       if (s) {
         tmpV.copy(l.v).project(S.camera);
@@ -1159,17 +1446,24 @@
       S.cap.style.display = cap ? '' : 'none';
     }
     S.settle();
+    S.labSig = S.occSkipped ? '' : ssig;
+    if (S.occSkipped) { S.schedule(); }
     if (W && H) { S.labelLayer.style.visibility = 'visible'; }
   };
   /* Every label that touches another pill, stem or dot, a control, the Full screen button, the top-right corner
      or the box edge tries other stem lengths, the other side of its point and a sideways shift, and takes the place
      where the least touches and the stem changes least (the hand-made settleLabels, IGF slide review 2026-10-22). */
   P.settle = function () {
-    var S = this, W = S.W, H = S.H, res = [], shown = [], lr = S.labelLayer.getBoundingClientRect(), i, k0, a, pass;
+    var S = this, W = S.W, H = S.H, res = [], shown = [], lr, i, k0, a, pass;
     function rectOf(e2, pad) {
       var r = e2.getBoundingClientRect();
       return { x1: r.left - lr.left - pad, y1: r.top - lr.top - pad, x2: r.right - lr.left + pad, y2: r.bottom - lr.top + pad };
     }
+    /* while the view moves, the boxes of the controls and the slide's own cards are those of the last settled picture */
+    var rkey = W + 'x' + H + '|' + S.step + '|' + (S.cap ? S.cap.textContent : '');
+    if (S.labMoving && S.resKey === rkey && S.resC) { res = S.resC; lr = S.resLr; }
+    else {
+    lr = S.labelLayer.getBoundingClientRect();
     if (S.ctl.offsetWidth) { res.push(rectOf(S.ctl, 8)); }
     if (S.cap && S.cap.offsetWidth) { res.push(rectOf(S.cap, 6)); }
     /* in a deck: the slide's own caption card and Back / Next lie over a picture that runs to the screen's edge (a pill or a
@@ -1181,6 +1475,8 @@
     var box = S.stage.closest ? S.stage.closest('.gb-fs3d') || S.stage.parentNode : S.stage.parentNode;
     var fb = box && box.querySelector ? box.querySelector('.gb-fs3d-btn') : null;
     if (fb && fb.offsetWidth) { res.push(rectOf(fb, 6)); } else { res.push({ x1: W - 60, y1: 0, x2: W, y2: 60 }); }
+    S.resC = res; S.resLr = lr; S.resKey = rkey;
+    }
     S.labels.forEach(function (l) {
       if (!l.shown) { return; }
       var j, r0;
@@ -1292,8 +1588,11 @@
     var orders = [shown, shown.slice().reverse(), shown.slice().sort(function (p, q) { return p.sx - q.sx; }),
                   shown.slice().sort(function (p, q) { return p.sy - q.sy; })], oi, bestN = 1e9, bestS = null, nNow;
     var calm = still && !S.tween && !hasCls(S.wrap, 'k3-drag');   /* while the view moves, one order: a turn stays smooth */
+    var prev = !calm && shown.length && shown.every(function (l) { return !!l.f; });
     for (oi = 0; oi < (calm ? orders.length : 1); oi++) {
-      reset();
+      if (prev) {                                       /* a turn goes on from where the pills stood: only those that now touch move */
+        shown.forEach(function (l) { l.up = l.f[0]; l.gap = l.f[1]; l.oy = l.f[3]; l.dx = place(l, l.f[2]); });
+      } else { reset(); }
       solve(orders[oi]);
       nNow = total();
       if (nNow < bestN) { bestN = nNow; bestS = snap(); }
@@ -1674,6 +1973,7 @@
     }
     if (!S.wired) { S.ownLabels(); S.ownFull(); }
     S.schedule();
+    S.shadeStart();
     return true;
   };
   P.hide = function () {
@@ -1736,6 +2036,7 @@
     var lr = S.labelLayer.getBoundingClientRect();
     return {
       ok: true, frames: S.frames, size: [S.W, S.H], pixelRatio: S.r.getPixelRatio(), light: S.lite ? 'lite' : 'full',
+      shade: S.shadeOn ? (S.shadeState || 'wait') : 'off',
       step: S.step, steps: S.steps().length,
       selected: S.sel, lit: Object.keys(S.lit), wired: !!S.wired,
       calls: S.r.info.render.calls, triangles: S.r.info.render.triangles, geometries: S.r.info.memory.geometries,
@@ -5775,21 +6076,27 @@
     var shell = M(k, p, p.cut ? 'shell' : 'tank', ex), ringM = k.mat('ring', ex);
     var SG = num(p.seg, 72), cyl = new T.CylinderGeometry(R, R, L, SG, 1, true);
     cyl.rotateZ(Math.PI / 2);
-    k.add(cyl, shell, 0, 0, 0);
+    /* "layers" (opt-in): the wall is built layer by layer with real cut faces (B.layers), "section" the sector that stays
+       where a layer is peeled back; the plain shell, insulation and cut rim below are then left out */
+    var lay = p.layers && p.layers.length ? p.layers : null, thick = 0;
+    if (lay) {
+      lay.forEach(function (L) { thick += L.t || 0.05; });
+      k.layers({ axis: 'x', from: X0, to: X1, r: R, head: A / R, layers: lay, section: p.section, seg: SG });
+    } else { k.add(cyl, shell, 0, 0, 0); }
     function head(sign, x, r, m) {
       var g = new T.SphereGeometry(r, SG, Math.max(8, Math.round(SG / 3)), 0, Math.PI * 2, 0, Math.PI / 2);
       g.scale(1, (A + r - R) / r, 1);
       g.rotateZ(sign * Math.PI / 2);
       return k.add(g, m, x, 0, 0);
     }
-    head(1, X0, R, shell); head(-1, X1, R, shell);
-    var rings = p.rings != null ? p.rings : 4;
+    if (!lay) { head(1, X0, R, shell); head(-1, X1, R, shell); }
+    var rings = p.rings != null ? p.rings : (lay ? 0 : 4);
     if (typeof rings === 'number') { var rr = []; for (i = 0; i < rings; i++) { rr.push(X0 + L * (i + 0.5) / rings); } rings = rr; }
     var rt = num(p.ring_t, Math.max(0.05, R * 0.027));  /* ring_t: a thicker band (IGF M02's insulation bands) */
     rings.forEach(function (x) { k.ring('x', R + 0.04 + (rt > 0.1 ? rt * 0.5 : 0), rt, ringM, x, 0, 0, { seg: SG }); });
     var base = num(p.base, -R - 0.6), zw = num(p.saddle_w, R * 0.88);
     (p.saddles || [X0 + L * 0.2, X1 - L * 0.2]).forEach(function (sx) {
-      var Rr = R + (p.insulation || 0) + 0.03, yt = -Math.sqrt(Math.max(0.01, Rr * Rr - zw * zw)), a0 = Math.atan2(yt, zw);
+      var Rr = R + (lay ? thick : (p.insulation || 0)) + 0.03, yt = -Math.sqrt(Math.max(0.01, Rr * Rr - zw * zw)), a0 = Math.atan2(yt, zw);
       var sh = new T.Shape();
       sh.moveTo(-zw, base); sh.lineTo(zw, base); sh.lineTo(zw, yt);
       sh.absarc(0, 0, Rr, a0, -Math.PI - a0, true);
@@ -5798,7 +6105,7 @@
       g.rotateY(Math.PI / 2);
       k.add(g, k.mat('saddle'), sx - dep / 2, 0, 0);
     });
-    if (p.insulation) {
+    if (p.insulation && !lay) {
       var ti = p.insulation, im = k.mat('insulation', ex);
       var ic = new T.CylinderGeometry(R + ti, R + ti, L, 72, 1, true); ic.rotateZ(Math.PI / 2);
       k.add(ic, im, 0, 0, 0);
@@ -5812,7 +6119,7 @@
       var dm = k.mat(p.cut ? 'shell' : 'tank');
       k.cyl('y', R * 0.18, R * 0.35, dm, X1 - L * 0.25, R + R * 0.12, -(p.cut ? R * 0.3 : 0), { seg: 32 });
     }
-    if (p.cut) {                                        /* the cut rim: thin lines where the shell is cut */
+    if (p.cut && !lay) {                                /* the cut rim: thin lines where the shell is cut */
       var lp = [X0, R, 0, X1, R, 0, X0, -R, 0, X1, -R, 0], n = 20, j, side, u, ra, rb;
       for (side = 0; side < 2; side++) {
         for (j = 0; j < n; j++) {
@@ -5823,7 +6130,7 @@
       }
       k.lines(lp, '#3f4a54');
     }
-    k.anchor('label', [0, R + (p.insulation || 0), 0]);
+    k.anchor('label', [0, R + (lay ? thick : (p.insulation || 0)), 0]);
     if (p.fill > 0) {
       k.sub(subId(k, p, 'liquid'), { pick: true });
       liquidC(k, R * 0.985, A * 0.985, X0, X1, p.fill, clip, p.liquid_color);
