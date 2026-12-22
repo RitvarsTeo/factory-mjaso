@@ -94,7 +94,7 @@ RECORD = "additional_materials.json"
 COURSE_PLAN = os.path.join("_course_shell", "advanced_course_plan.html")
 MODULE_PLAN = os.path.join("instructor", "advanced_module_plan.html")
 SIM_WORDS = re.compile(r"simulat|симулят|тренаж", re.I)
-EQUIPMENT_WORDS = re.compile(r"\b(?:rig|bench|detectors?|meters?|apparatus|instruments?|equipment|facility|monitor|"
+EQUIPMENT_WORDS = re.compile(r"\b(?:rig|bench|detectors?|meters?|apparatus|instruments?|facility|monitor|"
                              r"tripod|stretcher|resuscitator|extinguisher|hoses?|iekārt\w*|aprīkojum\w*|mērinstrument\w*|"
                              r"оборудован\w*|прибор\w*|стенд\w*)\b", re.I)
 OPTION_MECHS = ("single_choice", "multi_select", "read_instrument", "choose_and_justify", "investigate")
