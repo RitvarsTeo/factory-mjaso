@@ -127,7 +127,7 @@ def main():
               all(a >= 0 for a in at) and at == sorted(at), list(zip(order, at)))
         check("the briefing slide and the recap make no row", "Practical block 1" not in d1 and "What to take away" not in d1, d1[:900])
         check("no clock time, no break, no lunch on any sheet",
-              not any(CLOCK.search(text(os.path.join(root, f))) for f in files if f.endswith(".html")))
+              not any(CLOCK.search(re.sub(r"course-factory [\d.]+\d", "", text(os.path.join(root, f)))) for f in files if f.endswith(".html")))
         check("no day_sheets.json: the activity is the task, its own lines the requirements",
               "| Tasks |" in d1 and "Task 1: draw the bunker plan alone." in d1 and "Before you leave" not in d1, d1[-900:])
         one = text(os.path.join(root, "Course_on_one_page.html"))

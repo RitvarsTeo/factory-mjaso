@@ -605,7 +605,7 @@ CSS = ("*{box-sizing:border-box}body{margin:0;background:#fff;color:#011111;font
        "padding:10px 14px;margin:0 0 12px}.card.task{border-color:#E9A51E}.card.room{border-color:#12805A}"
        ".card h3{margin-top:0}.newpage{break-after:page}.pic{display:block;max-width:100%;max-height:120mm;margin:0 0 10px}"
        ".line{display:flex;margin:0 0 6px;min-height:26px;align-items:flex-end}.line::after{content:'';flex:1;border-bottom:1px solid #7A8794}"
-       ".line span:not(:empty){margin-right:8px}.cut{display:grid;grid-template-columns:1fr 1fr}"
+       ".line span:not(:empty){margin-right:8px}.cut{display:grid;grid-template-columns:1fr 1fr;padding-right:1px}"
        ".piece{border:1px dashed #7A8794;margin:0 -1px -1px 0;padding:12px 14px;min-height:62mm;break-inside:avoid;display:flex;"
        "flex-direction:column}.piece h3{margin-top:0}.piece .pic{max-height:60mm}.piece>.small{margin:auto 0 0}")
 SCREEN_CSS = "body{font-size:17px}th,td{font-size:16px}"
