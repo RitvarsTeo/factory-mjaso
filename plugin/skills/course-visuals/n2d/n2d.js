@@ -97,7 +97,7 @@
   function pictureOrWord(p, is, t, size, label) {
     if (!noPic(is)) { picture(p, is, t, size); return false; }
     var f = fit(label || '', size * (String(label || '').length <= 2 ? 0.8 : 0.36), 18, size * 1.3, 3, 800), g = E('g', null, p);
-    text(g, 0, f.size * 0.36 - (f.lines.length - 1) * f.size * 0.565, f.lines, f.size, { fill: inkTone(t), wt: 800 });
+    text(g, 0, f.size * 0.36 - (f.lines.length - 1) * f.size * 0.565, f.lines, f.size, { fill: C.navy, wt: 800 });
     return true;
   }
   /* the drawing check's blank count (audit_drawing.js): an n2d figure lays itself out across its box, so the area it
@@ -173,9 +173,23 @@
     var f = fit(s, size, size * 0.78, Math.max(20, maxW - size), 2, 800);
     return { w: Math.max.apply(null, f.lines.map(function (l) { return tw(l, f.size, 800); })) + f.size, h: f.lines.length * f.size * 1.13 + f.size * 0.55 };
   }
-  // an amber note for this step only: it comes on with its motion and goes with the step
+  /* a step's words: plain, in amber ink, never a pill; with a thin leader to what they are about when they stand apart from it.
+     `own` is the target's own box: the leader starts where it leaves it */
+  function tagWords(p, x, y, s, size, cls, target, own, maxW) {
+    size = Math.max(size, 18);
+    var f = fit(s, size, 18, maxW || Math.min(420, 9999), 2, 800), pos = E('g', { transform: 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')' }, p), g = E('g', { 'class': cls || '', 'data-note': '', 'data-may-overlap': '' }, pos);
+    var w = Math.max.apply(null, f.lines.map(function (l) { return tw(l, f.size, 800); })) + 8, h = f.lines.length * f.size * 1.13 + 4;
+    if (target) {      /* local coordinates: the words sit at 0, 0 */
+      var b = { x0: -w / 2, y0: -h / 2, x1: w / 2, y1: h / 2 }, t0x = target[0] - x, t0y = target[1] - y, ex = clamp(t0x, b.x0, b.x1), ey = clamp(t0y, b.y0, b.y1), tx = t0x, ty = t0y;
+      if (own) { var o = { x0: own.x0 - x, y0: own.y0 - y, x1: own.x1 - x, y1: own.y1 - y }, dl = Math.hypot(ex - t0x, ey - t0y) || 1; for (var q = 0; q < 600 && tx >= o.x0 && tx <= o.x1 && ty >= o.y0 && ty <= o.y1; q++) { tx += (ex - t0x) / dl * 2; ty += (ey - t0y) / dl * 2; } }
+      if (Math.hypot(ex - tx, ey - ty) > 7) E('path', { d: 'M' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ' L' + ex.toFixed(1) + ' ' + ey.toFixed(1), fill: 'none', stroke: C.ring, 'stroke-width': 2, 'stroke-linecap': 'round', 'data-may-cross': '', 'data-no-contain': '' }, g);
+    }
+    text(g, 0, -(f.lines.length - 1) * f.size * 0.565 + f.size * 0.36, f.lines, f.size, { fill: C.amberInk, wt: 800 });
+    g.w = w; g.h = h; g.pos = pos; return g;
+  }
+  // a note for this step only: it comes on with its motion and goes with the step
   function note(p, x, y, s, size, maxW, fwd, timers) {
-    var c = chip(p, x, y, s, size, maxW, C.amber, C.amberInk, 'tz');
+    var c = tagWords(p, x, y, s, size, 'tz', null, null, maxW);
     scaleShow(c, false);
     var t = setTimeout(function () { scaleShow(c, true); }, fwd ? 320 : 0);
     if (timers) timers.push(t);
@@ -301,7 +315,7 @@
       var hasDown = Object.keys(down).length > 0;
       if (hasDown) nR = Math.max(nR, 2);
       var pad = base * 0.9, lab = th.some(function (t) { return /\s/.test(t.name || ''); }) ? base * 3.05 : base * 2.5, tagRoom = base * 1.6;
-      function sizeFor(nc, nr) { var cw = (W - 2 * pad) / nc, ch = (H - 2 * pad - tagRoom) / nr; return { cw: cw, ch: ch, g: Math.min(cw * 0.64, (ch - lab - base * 0.4) / (nr > 1 ? 1.3 : 1), H * 0.36, nc <= 4 && nr === 1 ? 250 : 190) }; }      /* a sparse row grows its pictures to fill the box */
+      function sizeFor(nc, nr) { var cw = (W - 2 * pad) / nc, ch = (H - 2 * pad - tagRoom) / nr; return { cw: cw, ch: ch, g: Math.min(cw * 0.56, (ch - lab - base * 0.4) / (nr > 1 ? 1.3 : 1), H * 0.36, nc <= 4 && nr === 1 ? 250 : 190) }; }      /* a sparse row grows its pictures to fill the box */
       var crowded = function (cw) { var wd = cols.map(function (cc) { return Math.max.apply(null, cc.map(function (id) { var f = fit(byId[id].name || '', base, 18, cw * 0.9, 2, 800); return Math.max.apply(null, f.lines.map(function (q) { return tw(q, f.size, 800); })); })); }); return wd.some(function (w, i2) { return i2 && (w + wd[i2 - 1]) / 2 > cw - 4; }); };
       var one = sizeFor(nC, nR), use = one, snake = false, k = nC;
       if (nR === 1 && nC >= 5) { k = Math.ceil(nC / 2); var two = sizeFor(k, 2); if (two.g > one.g * 1.2 || (crowded(one.cw) && two.cw > one.cw)) { use = two; snake = true; } }
@@ -327,7 +341,7 @@
           pos[id] = { x: pad + use.cw * (col + 0.5), y: top + (ch - (g + lab)) / 2 + g / 2, row: row };
         });
       });
-      ew = Math.max(5, g * 0.06); r = g * 0.56; ah = ew * 3; stop = r + ah * 0.95;      /* an arrowhead's point touches its target's circle */
+      ew = Math.max(5, g * 0.06); r = g * 0.56; ah = ew * 3; stop = r + ew * 1.9 + ah * 0.95;      /* an arrowhead's point stops short of its target's ring */
       }
       // what a line must not cross: each thing's circle and name (as laid out, before the things are drawn)
       function blocks(skip) {
@@ -357,7 +371,7 @@
       function routeAll() {
         var tight = 0; route = {};
         L.forEach(function (l) {
-          var a = pos[l.a], b = pos[l.b], pts, xm, x0 = a.x + r, x1 = b.x - stop;
+          var a = pos[l.a], b = pos[l.b], pts, xm, x0 = a.x + r + ew * 1.2, x1 = b.x - stop;
           if (snake && a.row === 0 && b.row === 1) {
             var yA = a.y + g / 2 + lab * 0.8, yM = (yA + b.y - r) / 2;
             pts = [[a.x, yA], [a.x, yM], [b.x, yM], [b.x, b.y - stop]];
@@ -374,7 +388,7 @@
             if (yc !== a.y) { var xa = a.x + use.cw * 0.5; pts = [[x0, a.y], [xa, a.y], [xa, yc], [xm, yc], [xm, b.y], [x1, b.y]]; }
           } else {
             var dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
-            pts = [[a.x + ux * r, a.y + uy * r], [b.x - ux * stop, b.y - uy * stop]];
+            pts = [[a.x + ux * (r + ew * 1.2), a.y + uy * (r + ew * 1.2)], [b.x - ux * stop, b.y - uy * stop]];
             if (l.label && plen(pts) < tw(l.label, labSize, 800) + labSize * 1.2 + ew * 2) tight = 1;      /* the label must fit between the two things */
           }
           route[l.key] = pts;
@@ -448,10 +462,10 @@
         if (vert) {                       /* beside the ring, the lines centred on the picture, no taller than the row */
           f = fit(t.name || '', base, base * 0.82, W - pad - p.x - lx - base * 0.3, 2, 800);
           while (f.size > 18 && f.lines.length * f.size * 1.13 > use.ch * 0.92) f = fit(t.name || '', f.size - 1, 18, W - pad - p.x - lx - base * 0.3, 2, 800);
-          if (!v.word) text(v.inner, lx, f.size * 0.36 - (f.lines.length - 1) * f.size * 0.565, f.lines, f.size, { fill: inkTone(tn), wt: 800, anchor: 'start' });
+          if (!v.word) text(v.inner, lx, f.size * 0.36 - (f.lines.length - 1) * f.size * 0.565, f.lines, f.size, { fill: C.navy, wt: 800, anchor: 'start' });
         } else {
-          f = fit(t.name || '', base, base * 0.82, Math.min(use.cw * 0.86, g * 2.2), 2, 800);
-          if (!v.word) text(v.inner, 0, r + ew * 1.5 + f.size * 0.95, f.lines, f.size, { fill: inkTone(tn), wt: 800 });      /* below the ring's outer edge */
+          f = fit(t.name || '', base * (nC <= 5 && nR === 1 ? 1.22 : 1), base * 0.82, Math.min(use.cw * 0.86, g * 2.2), 2, 800);
+          if (!v.word) text(v.inner, 0, r + ew * 1.5 + f.size * 0.95, f.lines, f.size, { fill: C.navy, wt: 800 });      /* below the ring's outer edge */
         }
         var br = Math.max(base * 0.66, g * 0.15);
         v.b = { alarm: badge(v.inner, r * 0.92, -r * 0.3, br, 'alarm'), fail: badge(v.inner, r * 0.92, -r * 0.3, br, 'fail'), bug: badge(v.inner, -r * 0.92, -r * 0.3, br, 'bug') };
@@ -506,14 +520,14 @@
         occCut.push(at[2]);
       });
       function placeTag(id, s2, size, taken) {
-        var v = TV[id], p = v.p, w = tw(s2, size, 800) + size * 1.2, h = size * 1.6;
-        var cand = [[p.x, p.y - r - h * 0.7], [p.x + r + w / 2 + base * 0.2, p.y - r * 0.55], [p.x - r - w / 2 - base * 0.2, p.y - r * 0.55], [p.x, p.y + r + v.labH + h * 0.6], [p.x + r + w / 2 + base * 0.2, p.y + r * 0.6]];
+        var v = TV[id], p = v.p, w = tw(s2, size, 800) + 10, h = size * 1.3, rr = r + ew * 3;      /* clear of the ring, the arrowheads and the words */
+        var cand = [[p.x, p.y - rr - h * 0.7], [p.x + rr + w / 2 + base * 0.2, p.y - rr * 0.55], [p.x - rr - w / 2 - base * 0.2, p.y - rr * 0.55], [p.x, p.y + rr + v.labH + h * 0.6], [p.x + rr + w / 2 + base * 0.2, p.y + rr * 0.6]];
         var occ = taken.slice();
         L.forEach(function (l) {                 /* the links too: a tag never lies on a line */
           var P2 = LV[l.key].pts;
-          for (var k2 = 1; k2 < P2.length; k2++) occ.push({ x0: Math.min(P2[k2 - 1][0], P2[k2][0]) - ew, y0: Math.min(P2[k2 - 1][1], P2[k2][1]) - ew, x1: Math.max(P2[k2 - 1][0], P2[k2][0]) + ew, y1: Math.max(P2[k2 - 1][1], P2[k2][1]) + ew });
+          for (var k2 = 1; k2 < P2.length; k2++) occ.push({ x0: Math.min(P2[k2 - 1][0], P2[k2][0]) - ew * 2.4, y0: Math.min(P2[k2 - 1][1], P2[k2][1]) - ew * 2.4, x1: Math.max(P2[k2 - 1][0], P2[k2][0]) + ew * 2.4, y1: Math.max(P2[k2 - 1][1], P2[k2][1]) + ew * 2.4 });
         });
-        ids.forEach(function (q) { var u = TV[q]; occ.push({ x0: u.p.x - r, y0: u.p.y - r, x1: u.p.x + r, y1: u.p.y + r }, u.labBox); });
+        ids.forEach(function (q) { var u = TV[q]; occ.push({ x0: u.p.x - r - ew * 2.2, y0: u.p.y - r - ew * 2.2, x1: u.p.x + r + ew * 2.2, y1: u.p.y + r + ew * 2.2 }, u.labBox); });
         var best = null;
         for (var i = 0; i < cand.length; i++) {
           var cx2 = clamp(cand[i][0], w / 2 + 4, W - w / 2 - 4), cy2 = clamp(cand[i][1], h / 2 + 2, H - h / 2 - 2);
@@ -609,7 +623,7 @@
           Object.keys(st.tag).forEach(function (id) {
             var v = TV[id]; if (!v) return;
             var at = placeTag(id, st.tag[id], Math.max(18, base * 0.86), taken);
-            var pg = pill(gtag, at[0], at[1], st.tag[id], base * 0.86, C.amber, C.amberInk, 'tz');
+            var pg = tagWords(gtag, at[0], at[1], st.tag[id], base * 0.86, 'tz', [v.p.x, v.p.y], { x0: v.p.x - r - ew * 2.2, y0: v.p.y - r - ew * 2.2, x1: v.p.x + r + ew * 2.2, y1: v.p.y + r + ew * 2.2 });
             scaleShow(pg, false); tags.push(pg);
             setTimeout(function () { scaleShow(pg, true); }, fwd ? 350 : 0);
           });
@@ -660,15 +674,16 @@
       Z.forEach(function (q, i) {
         var tn = tone(q.tone, i), zx = xi0 + i * (zw + gap), v = { tone: tn, x: zx, w: zw };
         v.panel = E('rect', { x: zx + (hull ? ww * 0.6 : 0), y: y0 + (hull ? base * 0.4 : 0), width: zw - (hull ? ww * 1.2 : 0), height: yb - y0 - (hull ? base * 0.4 : 0), rx: hull ? base * 0.3 : base * 0.6, fill: pale(tn, 0.86), stroke: hull ? 'none' : tn, 'stroke-width': hull ? 0 : 3, 'class': 'tc' }, gBack);
-        v.ring = E('rect', { x: zx + ww * 0.6 - 4, y: y0 + base * 0.4 - 4, width: zw - ww * 1.2 + 8, height: yb - y0 - base * 0.4 + 8, rx: base * 0.4, fill: 'none', stroke: C.ring, 'stroke-width': 0, 'class': 'tc' }, gBack);
+        v.ring = hull ? E('rect', { x: zx + ww * 0.6 - 4, y: y0 + base * 0.4 - 4, width: zw - ww * 1.2 + 8, height: yb - y0 - base * 0.4 + 8, rx: base * 0.4, fill: 'none', stroke: C.ring, 'stroke-width': 0, 'class': 'tc' }, gBack)
+          : E('rect', { x: zx, y: y0, width: zw, height: yb - y0, rx: base * 0.6, fill: 'none', stroke: C.ring, 'stroke-width': 0, 'class': 'tc' }, gBack);      /* a lit zone has one border: the ring lies on the zone's own */
         var nameY = y0 + base * 1.55;
-        pill(gBack, zx + zw / 2, nameY, q.name, Math.min(base * 0.92, fit(q.name, base * 0.92, base * 0.7, zw * 0.8, 1, 800).size), tn, C.white);
+        var zf = fit(q.name, base * 1.15, base * 0.8, zw * 0.84, 1, 800); text(gBack, zx + zw / 2, nameY + zf.size * 0.36, zf.lines, zf.size, { fill: inkTone(tn), wt: 800 });      /* the zone's name is a heading in its colour: the colour means the zone */
         var T = q.things || [], nt = Math.max(1, T.length), lab = base * 2.4;
         var areaTop = nameY + base * 1.2, areaH = yb - areaTop - base * 2.0;
         // side by side, or one above the other when the zone is narrow: whichever gives the larger pictures and names that fit
         var inner = zw - ww * 1.6, across = { cw: inner / nt, ch: areaH }, down = { cw: inner, ch: areaH / nt };
         [across, down].forEach(function (o) {
-          o.gz = Math.min(o.cw * 0.82, o.ch - lab, H * 0.36);
+          o.gz = Math.min(o.cw * 0.9, o.ch - lab, H * 0.44);
           o.fits = T.every(function (t) { return !fit(t.name || '', base * 0.9, base * 0.75, o.cw * 0.84, 2, 800).over; });
         });
         var lay = nt > 1 && (!across.fits || (down.fits && down.gz > across.gz * 1.15)) ? down : across, gz = Math.max(lay.gz, base * 1.6);
@@ -678,7 +693,7 @@
           var pg = E('g', { transform: 'translate(' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ')' }, gBack);
           var wd = pictureOrWord(pg, t.is, tn, gz, t.name);
           var f = fit(t.name || '', base * 0.9, base * 0.75, lay.cw * 0.84, 2, 800);
-          if (!wd) text(pg, 0, gz / 2 + f.size * 1.1, f.lines, f.size, { fill: inkTone(tn), wt: 800 });
+          if (!wd) text(pg, 0, gz / 2 + f.size * 1.1, f.lines, f.size, { fill: C.navy, wt: 800 });
         });
         v.bugB = badge(gTag, zx + zw - ww - base * 0.9, y0 + base * 1.55, base * 0.85, 'bug');
         ZV[q.id] = v; v.i = i;
@@ -721,7 +736,7 @@
           }
           Object.keys(st.tag).forEach(function (id) {
             var v = ZV[id]; if (!v) return;
-            var pg = pill(gTag, v.x + v.w / 2, yb - base * 1.25, st.tag[id], Math.min(base * 0.82, fit(st.tag[id], base * 0.82, base * 0.62, v.w * 0.86, 1, 800).size), C.amber, C.amberInk, 'tz n2-ztag');
+            var pg = tagWords(gTag, v.x + v.w / 2, yb - base * 1.25, st.tag[id], Math.min(base * 0.82, fit(st.tag[id], base * 0.82, base * 0.62, v.w * 0.86, 1, 800).size), 'tz n2-ztag');
             scaleShow(pg, false); timers.push(setTimeout(function () { scaleShow(pg, true); }, fwd ? 300 : 0));
           });
         },
@@ -875,7 +890,7 @@
       O.forEach(function (o, i) {
         var tn = tone(o.tone, i), pos = E('g', { transform: 'translate(' + colX[i].toFixed(1) + ' ' + (pad + gh / 2).toFixed(1) + ')' }, svg);
         var wd = pictureOrWord(pos, o.is, tn, gh * 1.04, o.name);
-        if (!wd) text(svg, colX[i], nameY, nf[i].lines, nf[i].size, { fill: inkTone(tn), wt: 800 });
+        if (!wd) text(svg, colX[i], nameY, nf[i].lines, nf[i].size, { fill: C.navy, wt: 800 });
         PK.push(E('rect', { x: colX[i] - colW * 0.47, y: pad - base * 0.3, width: colW * 0.94, height: H - pad * 2 + base * 0.6, rx: base * 0.6, fill: 'none', stroke: C.ring, 'stroke-width': 0, 'class': 'tc' }, svg));
       });
       var rows = Q.map(function (q, qi) {
@@ -928,7 +943,7 @@
           PK.forEach(function (r2, i) { ring(r2, st.pick === i ? 6 : 0); });
           Object.keys(st.tag).forEach(function (k) {
             var i = +k; if (!(i >= 0 && i < nO)) return;
-            var pg = pill(tagG, colX[i], H - pad - base * 0.2, st.tag[k], base * 0.82, C.amber, C.amberInk, 'tz');
+            var pg = tagWords(tagG, colX[i], H - pad - base * 0.2, st.tag[k], base * 0.82, 'tz');
             scaleShow(pg, false); setTimeout(function () { scaleShow(pg, true); }, fwd ? 300 : 0);
           });
         },
@@ -989,7 +1004,7 @@
       var pad = base * 0.8, tick = Math.max(18, base * 0.82), dec = stepDec(Y.step, s.y && s.y.decimals), rdec = readDec(ys, dec);
       var yl = Math.max.apply(null, Y.ticks.map(function (v) { return tw(v.toFixed(dec), tick, 700); }));
       var twoLines = W < 460, spanRoom = s.steps.some(function (x) { return x.span; }) ? (twoLines ? Math.max(tw('−00 ' + ((s.y && s.y.unit) || ''), base * 1.15, 900), tw('in 00 ' + ((s.x && s.x.unit) || ''), base * 1.15, 900)) : tw('−00 ' + ((s.y && s.y.unit) || '') + ' in 00 ' + ((s.x && s.x.unit) || ''), base * 1.15, 900)) + base * 1.2 : base * 0.6;
-      var top = pad + base * 4.1, left = pad + yl + base * 1.3, right = W - pad - spanRoom, bottom = H - pad - base * 2.5;
+      var top = pad + base * 4.1, left = pad + yl + base * 1.3, right = W - pad - spanRoom, onAx = ys.some(function (y0) { return y0 <= Y.lo + 1e-9; }) ? base * 0.6 : 0, bottom = H - pad - base * 2.5 - onAx;      /* a point on the axis has room: the x numbers stay clear of its dot */
       function px(x) { return left + (x - X.lo) / (X.hi - X.lo) * (right - left); }
       function py(y) { return bottom - (y - Y.lo) / (Y.hi - Y.lo) * (bottom - top); }
       var gGrid = E('g', null, svg);
@@ -999,7 +1014,7 @@
       Y.ticks.forEach(function (v) { gridP.push([py(v), E('path', { d: 'M' + left + ' ' + py(v).toFixed(1) + ' H' + right, stroke: C.ghost, 'stroke-width': 2 }, gGrid)]); text(gGrid, left - base * 1.0, py(v) + tick * 0.35, v.toFixed(dec), tick, { anchor: 'end', fill: C.sub, wt: 700 }); });
       var xt = nice(X.lo, X.hi, 6, wx).ticks.filter(function (v) { return v >= X.lo && v <= X.hi; }), xEnd = -1e9;
       xt = xt.filter(function (v) { var w = tw(String(v), tick, 700), x0 = px(v) - w / 2; if (x0 < xEnd + tick * 0.6) return false; xEnd = px(v) + w / 2; return true; });
-      xt.forEach(function (v) { text(gGrid, px(v), bottom + tick * 1.35, String(v), tick, { fill: C.sub, wt: 700 }); });
+      xt.forEach(function (v) { text(gGrid, px(v), bottom + tick * 1.35 + onAx, String(v), tick, { fill: C.sub, wt: 700 }); });
       E('path', { d: 'M' + left + ' ' + top + ' V' + bottom + ' H' + right, stroke: C.navy, 'stroke-width': 3, fill: 'none' }, gGrid);
       var xnTxt = s.x && s.x.name ? s.x.name + (s.x.unit ? ' (' + s.x.unit + ')' : '') : '', xnSz = Math.max(18, base * 0.82), xn = xnTxt ? text(gGrid, (left + right) / 2, H - pad, xnTxt, xnSz, { fill: C.sub, wt: 700 }) : null;
       if (s.limit && Y.lo > 0) text(gGrid, W - pad, pad + tick * 0.9, 'Axis starts at ' + fmtVal(Y.lo, dec) + (s.y && s.y.unit ? ' ' + s.y.unit : ''), tick, { fill: C.sub, anchor: 'end', wt: 800 });      /* a line keeps its own scale; with a limit drawn the axis says it does not start at zero */
@@ -1099,7 +1114,7 @@
             } else if (sc) sc.g.style.opacity = 0.35;
             if (st.tag) {
               var occ = [], ty0 = py(yAt(st.upto));
-              S.forEach(function (q) { occ = occ.concat(segBoxes(q.pts.map(function (p) { return [px(p[0]), py(p[1])]; }), 14)); });
+              S.forEach(function (q) { occ = occ.concat(segBoxes(q.pts.map(function (p) { return [px(p[0]), py(p[1])]; }), 20)); });
               if (s.limit) occ = occ.concat(segBoxes([[left, py(s.limit.value)], [right, py(s.limit.value)]], 14), [box(right - lw / 2, py(s.limit.value) - lsz, lw + 8, lsz * 1.5), box(left + lw / 2, py(s.limit.value) - lsz, lw + 8, lsz * 1.5)]);
               occ.push({ x0: left - yl - base, y0: top - base, x1: left, y1: bottom + base * 0.5 }, { x0: left, y0: bottom, x1: right, y1: H - pad }, { x0: pad, y0: pad, x1: pad + base * 9, y1: top - base * 0.5 }, { x0: W - pad - base * 14, y0: pad, x1: W - pad, y1: pad + tick * 1.3 });
               if (spanBox) occ.push({ x0: spanBox.x0 - 6, y0: spanBox.y0 - 6, x1: spanBox.x1 + 6, y1: spanBox.y1 + 6 });
@@ -1236,7 +1251,7 @@
             if (!at[k]) return;
             var tsz = base * 0.84, tgw = tw(st.tag[k], tsz, 800) + tsz * 1.2, ty = pad + tsz * 0.9, tx = clamp(at[k][0], tgw / 2 + 4, W - tgw / 2 - 4);
             E('path', { d: 'M' + at[k][0].toFixed(1) + ' ' + (ty + tsz * 0.8).toFixed(1) + ' V' + at[k][1].toFixed(1), stroke: C.ring, 'stroke-width': 3, 'stroke-dasharray': '5 5' }, tagG);
-            var pg = pill(tagG, tx, ty, st.tag[k], tsz, C.amber, C.amberInk, 'tz');
+            var pg = tagWords(tagG, tx, ty, st.tag[k], tsz, 'tz');
             scaleShow(pg, false); setTimeout(function () { scaleShow(pg, true); }, fwd ? 500 : 0);
           });
         },
@@ -1444,7 +1459,7 @@
             if (!at[k]) return;
             var tsz = base * 0.8, tgw = tw(st.tag[k], tsz, 800) + tsz * 1.2, ty = pad + tsz * 0.9, tx = clamp(at[k][0], tgw / 2 + 4, W - tgw / 2 - 4);
             E('path', { d: 'M' + at[k][0].toFixed(1) + ' ' + (ty + tsz * 0.8).toFixed(1) + ' V' + at[k][1].toFixed(1), stroke: C.ring, 'stroke-width': 3, 'stroke-dasharray': '5 5' }, tagG);
-            var pg = pill(tagG, tx, ty, st.tag[k], tsz, C.amber, C.amberInk, 'tz');
+            var pg = tagWords(tagG, tx, ty, st.tag[k], tsz, 'tz');
             scaleShow(pg, false); setTimeout(function () { scaleShow(pg, true); }, fwd ? 500 : 0);
           });
         },
@@ -1510,7 +1525,7 @@
           if (t < 0.42) { E('circle', { cx: a[0], cy: a[1], r: bm * 0.5, fill: 'none', stroke: tone('blue'), 'stroke-width': 3 }, gBear); E('circle', { cx: b[0], cy: b[1], r: bm * 0.5, fill: 'none', stroke: tone('slate'), 'stroke-width': 3 }, gBear); }
         });
       }
-      function tag(x, y, s2, bg, fg, delay) { var pg = pill(gTag, clamp(x, base * 5, W - base * 5), clamp(y, base, H - base), s2, base * 0.86, bg, fg, 'tz'); scaleShow(pg, false); tags.push(setTimeout(function () { scaleShow(pg, true); }, delay)); }
+      function tag(x, y, s2, bg, fg, delay) { var pg = tagWords(gTag, clamp(x, base * 5, W - base * 5), clamp(y, base, H - base), s2, base * 0.86, 'tz'); scaleShow(pg, false); tags.push(setTimeout(function () { scaleShow(pg, true); }, delay)); }
       return {
         show: function (st, fwd) {
           if (run) run.stop(); tags.forEach(clearTimeout); tags = []; gTag.innerHTML = ''; gSect.innerHTML = '';
@@ -1616,15 +1631,16 @@
       var tags = []; s.steps.forEach(function (x) { if (x.tag) Object.keys(x.tag).forEach(function (k) { tags.push(x.tag[k]); }); });
       var tagW = tags.length ? Math.min(W * 0.28, Math.max.apply(null, tags.map(function (t) { return tw(t, base * 0.86, 800); })) + base * 1.2) : 0;
       var goes = s.steps.some(function (x) { return x.go; }), railW = goes ? base * 1.6 : 0;
-      var x0 = pad + railW, x1 = W - pad - (tagW ? tagW + base * 0.5 : 0), bh = (H - 2 * pad) / n, gapB = Math.min(base * 0.4, bh * 0.12), hb = bh - gapB;
+      var x0 = pad + railW, x1 = W - pad - (tagW ? tagW + base * 0.5 : 0), bh = (H - 2 * pad) / n, gapB = 0, hb = bh - gapB;      /* the bands meet: one rule between them, not outlined cards */
       var carry = tone(s.tone || 'blue'), gz = Math.min(hb * 0.8, (x1 - x0) * 0.18);
       fills(svg, pad, pad, W - 2 * pad, H - 2 * pad);
       var gRail = E('g', null, svg), gB = E('g', null, svg), gTop = E('g', null, svg), LV = {};
       Ls.forEach(function (q, i) {
         var tn = tone(q.tone, i), yT = H - pad - (i + 1) * bh + gapB / 2, yc = yT + hb / 2, v = { tone: tn, yc: yc, yT: yT };
         v.g = E('g', { 'class': 'tr' }, gB);
-        v.band = E('rect', { x: x0, y: yT, width: x1 - x0, height: hb, rx: base * 0.45, fill: pale(tn, 0.86), stroke: tn, 'stroke-width': 3, 'class': 'tc' }, v.g);
-        v.stripe = E('rect', { x: x0, y: yT, width: base * 0.42, height: hb, rx: base * 0.2, fill: carry, 'class': 'tc' }, v.g);
+        v.band = E('rect', { x: x0, y: yT, width: x1 - x0, height: hb, fill: pale(tn, 0.86), 'class': 'tc' }, v.g);
+        v.stripe = E('rect', { x: x0, y: yT, width: x1 - x0, height: hb, fill: C.amberWash, 'class': 'tc', 'data-no-contain': '' }, v.g);      /* the sweep lights the whole band */
+        if (i > 0) E('path', { d: 'M' + x0 + ' ' + (yT + hb).toFixed(1) + ' H' + x1, stroke: C.white, 'stroke-width': 4, 'data-no-contain': '' }, v.g);
         v.stripe.style.opacity = 0;
         var px0 = x0 + base * 0.75, tx = px0;
         if (q.is && !noPic(q.is)) {
@@ -1731,8 +1747,9 @@
         xs[n - 1] = Math.min(xs[n - 1], ax1);
         for (i = n - 2; i >= 0; i--) xs[i] = Math.min(xs[i], xs[i + 1] - dmin);
       }
-      var pics = Ev.some(function (e) { return e.is; }), gd = pics ? Math.min(avg * 0.66, H * 0.19, 130) : base * 0.84;
-      var ay = H / 2, tsz = base * 0.8, nsz = base * 0.95, carry = tone(s.tone || 'blue');
+      var sp = n <= 4 ? 1.7 : n <= 6 ? 1.5 : n <= 8 ? 1.2 : 1;      /* a sparse timeline grows its pictures, dots and words to fill the box */
+      var pics = Ev.some(function (e) { return e.is; }), gd = pics ? Math.min(avg * 0.66, H * 0.19 * sp, 130 * sp) : base * 0.84 * sp;
+      var ay = H / 2, tsz = base * 0.8 * sp, nsz = base * 0.95 * sp, carry = tone(s.tone || 'blue');
       fills(svg, pad, pad, W - 2 * pad, H - 2 * pad);
       var gAx = E('g', null, svg), gGap = E('g', null, svg), gE = E('g', null, svg), gTag = E('g', null, svg);     /* a measured gap runs behind the pictures */
       E('path', { d: 'M' + pad + ' ' + ay + ' H' + (W - pad - base * 0.6), stroke: C.navy, 'stroke-width': 4, 'stroke-linecap': 'round' }, gAx);
@@ -1747,9 +1764,9 @@
         v.ring = E('circle', { r: gd / 2 + 7, fill: 'none', stroke: C.ring, 'stroke-width': 0, 'class': 'tc' }, pos);
         v.lab = E('g', { 'class': 'tc' }, gE);
         var at = typeof e.at === 'number' ? e.at + (s.unit ? ' ' + s.unit : '') : ws[i] && ws[i].date ? dateWords(ws[i].v) : String(e.at);
-        var ft = fit(at, tsz, base * 0.62, labW * 0.96, 1, 800), ty = up ? ay - gd / 2 - base * 0.55 : ay + gd / 2 + base * 1.3;
+        var ft = fit(at, tsz, base * 0.62, labW * 0.96, 1, 800), ty = up ? ay - gd / 2 - tsz * 0.69 : ay + gd / 2 + tsz * 1.62;
         text(v.lab, x, ty, ft.lines, ft.size, { fill: C.sub, wt: 800 }); v.boxes.push(textBox(x, ty, ft.lines, ft.size, 'middle'));
-        var fn = fit(e.name, nsz, base * 0.72, labW * 0.96, 3, 800), ny = up ? ay - gd / 2 - base * 1.8 - (fn.lines.length - 1) * fn.size * 1.13 : ay + gd / 2 + base * 2.6;
+        var fn = fit(e.name, nsz, base * 0.72, labW * 0.96, 3, 800), ny = up ? ty - nsz * 1.32 - (fn.lines.length - 1) * fn.size * 1.13 : ty + nsz * 1.38;
         text(v.lab, x, ny, fn.lines, fn.size, { fill: C.navy, wt: 800 }); v.boxes.push(textBox(x, ny, fn.lines, fn.size, 'middle'));
         v.out = up ? ny - fn.size * 0.85 : ny - fn.size * 0.85 + fn.lines.length * fn.size * 1.13;
         v.up = up; v.disc = box(x, ay, gd, gd);
@@ -1815,7 +1832,7 @@
     },
     build: function (cx, s) {
       var W = cx.W, H = cx.H, base = cx.base, svg = cx.svg, S = s.stages, n = S.length, pad = base * 0.8;
-      var labW = Math.min(W * 0.22, base * 7.5), labH = base * 3.1, k = Math.min(Math.sin(Math.PI / n) * 0.72, 0.3);
+      var labW = Math.min(W * 0.22, base * 7.5), labH = base * 1.9, k = Math.min(Math.sin(Math.PI / n) * 0.72, 0.34);
       // a narrow box: the side names keep their longest word whole inside the box - the ring grows smaller, never the type
       S.forEach(function (q, i) {
         if (Math.abs(Math.sin(2 * Math.PI * i / n)) < 0.35) return;
@@ -1842,14 +1859,14 @@
         v.word = pictureOrWord(pos, q.is, tn, r * 2.1, q.name);
         var sx = Math.sin(ang[i]), cy = -Math.cos(ang[i]), f, x, y, anchor;
         if (Math.abs(sx) < 0.35) {
-          f = fit(q.name, base, base * 0.8, labW * 1.3, 2, 800); anchor = 'middle'; x = p[0];
+          f = fit(q.name, base * 1.12, base * 0.8, labW * 1.3, 2, 800); anchor = 'middle'; x = p[0];
           y = cy < 0 ? p[1] - r - ew * 1.5 - base * 0.4 - (f.lines.length - 1) * f.size * 1.13 : p[1] + r + ew * 1.5 + f.size * 1.05;
-          if (!v.word) text(svg, x, y, f.lines, f.size, { fill: inkTone(tn), wt: 800 });
+          if (!v.word) text(svg, x, y, f.lines, f.size, { fill: C.navy, wt: 800 });
         } else {
           anchor = sx > 0 ? 'start' : 'end'; x = p[0] + (sx > 0 ? 1 : -1) * (r + ew * 1.5 + base * 0.4);
-          f = fit(q.name, base, base * 0.8, Math.min(labW, sx > 0 ? W - pad - x : x - pad), 2, 800);
+          f = fit(q.name, base * 1.12, base * 0.8, Math.min(labW, sx > 0 ? W - pad - x : x - pad), 2, 800);
           y = p[1] - (f.lines.length - 1) * f.size * 0.565 + f.size * 0.36;
-          if (!v.word) text(svg, x, y, f.lines, f.size, { fill: inkTone(tn), wt: 800, anchor: anchor });
+          if (!v.word) text(svg, x, y, f.lines, f.size, { fill: C.navy, wt: 800, anchor: anchor });
         }
         v.lab = textBox(x, y, f.lines, f.size, anchor); v.out = [sx, cy];
         occ.push(box(p[0], p[1], 2 * r, 2 * r), v.lab);
@@ -1941,8 +1958,8 @@
       // the parts: a row of pictures (or named cards) on a bus line under the whole
       var busY = pad + gR + base * 0.6, anyPic = top.some(function (o) { return o.nd.is; });
       var g1 = anyPic ? Math.min(colW * 0.5, H * 0.13, 110) : base * 2.2, y1 = busY + base * 0.6 + g1 / 2, nameH = 0;
-      var fx = top.map(function (o) { return anyPic ? fit(o.nd.name, base * 0.95, base * 0.75, colW * 0.92, 2, 800) : null; });
-      fx.forEach(function (f) { if (f) nameH = Math.max(nameH, f.lines.length * f.size * 1.13); });
+      var fx = top.map(function (o) { return anyPic ? fit(o.nd.name, base * (noPic(o.nd.is) ? 1.35 : 0.95), base * 0.75, colW * 0.92, 2, 800) : null; });      /* a name with no picture is larger; every name of the row starts on one baseline */
+      var nameSz = 0; fx.forEach(function (f) { if (f) { nameH = Math.max(nameH, f.lines.length * f.size * 1.13); nameSz = Math.max(nameSz, f.size); } });
       var sumY = y1 + g1 / 2 + nameH + base * 0.85, spineTop = sumY + (hasVal ? base * 1.0 : -base * 0.5) + base * 0.4;
       var busG = E('g', { 'class': 'tr' }, gL), x1s = top.map(function (o, i) { return pad + colW * (i + 0.5); });
       lines(busG, 'M' + W / 2 + ' ' + (pad + gR) + ' V' + busY + (n1 > 1 ? ' M' + x1s[0] + ' ' + busY + ' H' + x1s[n1 - 1] : '') + x1s.map(function (x) { return ' M' + x + ' ' + busY + ' V' + (y1 - g1 / 2); }).join(''));
@@ -1951,8 +1968,8 @@
         var x = x1s[i], tn = tone(o.nd.tone, i), v = NV[o.id] = { g: E('g', { 'class': 'tr' }, gN), o: o, tone: tn };
         if (anyPic) {
           var pp = E('g', { transform: 'translate(' + x.toFixed(1) + ' ' + y1.toFixed(1) + ')' }, v.g);
-          var wd = pictureOrWord(pp, o.nd.is, tn, g1 * 1.04, o.nd.name);
-          if (!wd) text(v.g, x, y1 + g1 / 2 + fx[i].size * 1.05, fx[i].lines, fx[i].size, { fill: inkTone(tn), wt: 800 });
+          if (!noPic(o.nd.is)) picture(pp, o.nd.is, tn, g1 * 1.04);
+          text(v.g, x, y1 + g1 / 2 + nameSz * 1.05, fx[i].lines, fx[i].size, { fill: C.navy, wt: 800 });
           v.box = { x0: x - g1 / 2, y0: y1 - g1 / 2, x1: x + g1 / 2, y1: y1 + g1 / 2 + nameH + base * 0.2 };
           var nw = Math.max.apply(null, fx[i].lines.map(function (l) { return tw(l, fx[i].size, 800); }));
           v.box.x0 = Math.min(v.box.x0, x - nw / 2); v.box.x1 = Math.max(v.box.x1, x + nw / 2);
@@ -2316,6 +2333,9 @@
               var v = TV[id]; if (!v || T.indexOf(v.t) >= st.upto) return;
               var p = plan[id], xr = X(p.s + p.d + (st.crit ? p.f : 0)), xl = X(p.s);
               var occ = taken.concat([{ x0: 0, y0: 0, x1: gx0, y1: H }, { x0: 0, y0: rowsEnd, x1: W, y1: H }]);
+              [].forEach.call(gLinks.querySelectorAll('path'), function (lp) {      /* the dependency lines too, and their heads */
+                var Ln = lp.getTotalLength(); for (var q = 0; q <= Ln; q += 5) { var pt = lp.getPointAtLength(q); occ.push(box(pt.x, pt.y, 14, 14)); }
+              });
               var fg = freeNote(gTag, st.tag[id], (xl + xr) / 2, v.y, base * 0.82, occ, W, H, 'tz', { x0: xl, y0: v.y - bh / 2, x1: xr, y1: v.y + bh / 2 }); taken.push(fg.box); scaleShow(fg, false);
               timers.push(setTimeout(function () { scaleShow(fg, true); }, fwd ? 320 : 0));
             });
@@ -2382,14 +2402,14 @@
       // the limit's name stands past the line's right end, where no measured line runs; a long name goes on the line
       var lim0 = s.limit ? tw(s.limit.name, f78, 800) : 0, outside = s.limit && lim0 < W * 0.2;
       // the y axis's title sits above the top tick's number, clear of it (900 x 540: "(bar abs)" ran into the "15")
-      var top = s.y && s.y.name ? Math.max(ly + base * 2.0, ly + base * 1.3 + f78 * 0.3 + tick * 0.72 + base * 0.3) : ly + base * 2.0, left = pad + yl + base * 0.9, right = W - pad - (outside ? lim0 + base * 0.7 : base * 1.3), bottom = H - pad - base * 2.5;
+      var top = s.y && s.y.name ? Math.max(ly + base * 2.0, ly + base * 1.3 + f78 * 0.3 + tick * 0.72 + base * 0.3) : ly + base * 2.0, left = pad + yl + base * 0.9, right = W - pad - (outside ? lim0 + base * 0.7 : base * 1.3), onAx = ys.some(function (y0) { return y0 <= Y.lo + 1e-9; }) ? base * 0.6 : 0, bottom = H - pad - base * 2.5 - onAx;
       function px(x) { return left + (x - X0) / (X1 - X0 || 1) * (right - left); }
       function py(y) { return bottom - (y - Y.lo) / (Y.hi - Y.lo || 1) * (bottom - top); }
       var gGrid = E('g', null, svg);
       if (s.y && s.y.name) { text(gGrid, pad, ly + base * 1.3, s.y.name + (s.y.unit ? ' (' + s.y.unit + ')' : ''), f78, { anchor: 'start', fill: C.sub }); occ.push(textBox(pad, ly + base * 1.3, [s.y.name + (s.y.unit ? ' (' + s.y.unit + ')' : '')], f78, 'start')); }
       Y.ticks.forEach(function (v) { E('path', { d: 'M' + left + ' ' + py(v).toFixed(1) + ' H' + right, stroke: C.ghost, 'stroke-width': 2 }, gGrid); text(gGrid, left - base * 0.65, py(v) + tick * 0.35, v.toFixed(dec), tick, { anchor: 'end', fill: C.sub, wt: 700 }); });
       var cEnd = -1e9;
-      nice(X0, X1, 6, whole(xs)).ticks.filter(function (v) { return v >= X0 && v <= X1; }).filter(function (v) { var w = tw(String(v), tick, 700), x0 = px(v) - w / 2; if (x0 < cEnd + tick * 0.6) return false; cEnd = px(v) + w / 2; return true; }).forEach(function (v) { text(gGrid, px(v), bottom + tick * 1.35, String(v), tick, { fill: C.sub, wt: 700 }); });
+      nice(X0, X1, 6, whole(xs)).ticks.filter(function (v) { return v >= X0 && v <= X1; }).filter(function (v) { var w = tw(String(v), tick, 700), x0 = px(v) - w / 2; if (x0 < cEnd + tick * 0.6) return false; cEnd = px(v) + w / 2; return true; }).forEach(function (v) { text(gGrid, px(v), bottom + tick * 1.35 + onAx, String(v), tick, { fill: C.sub, wt: 700 }); });
       E('path', { d: 'M' + left + ' ' + top + ' V' + bottom + ' H' + right, stroke: C.navy, 'stroke-width': 3, fill: 'none' }, gGrid);
       if (s.x && s.x.name) text(gGrid, (left + right) / 2, H - pad, s.x.name + (s.x.unit ? ' (' + s.x.unit + ')' : ''), f8, { fill: C.sub, wt: 700 });
       occ.push({ x0: left - yl - base, y0: top - base, x1: left, y1: bottom + base * 0.5 }, { x0: left, y0: bottom, x1: right, y1: H - pad });
@@ -2895,16 +2915,30 @@
         });
       }
       if (s.x && s.x.name) text(gGrid, (left + right) / 2, H - pad - tick * 0.2, s.x.name, tick, { fill: C.sub, wt: 800 });
+      var defs = E('defs', null, svg), hatchN = 0;
+      function hatch(tn, j) {
+        var id = 'n2h' + Math.random().toString(36).slice(2, 7) + j, pt = E('pattern', { id: id, width: 9, height: 9, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+        E('rect', { width: 9, height: 9, fill: inkTone(tn) }, pt); E('path', { d: 'M0 0 V9', stroke: C.white, 'stroke-width': 3, opacity: 0.5 }, pt); return id;
+      }
       var occ = [], bw = Math.min(gw * 0.74 / ns, base * 6.5), gap = ns > 1 ? Math.min(6, bw * 0.08) : 0, BV = [];
       B.forEach(function (b, i) {
         var gx = left + gw * (i + 0.5), v = { g: E('g', null, svg), bars: [], lab: [] }, x0 = gx - (ns * bw + (ns - 1) * gap) / 2;
         for (var j = 0; j < ns; j++) {
           var val = vals[i][j], x = x0 + j * (bw + gap), y = py(val), over = s.limit && val > s.limit.value, tn = tone(SR[j].tone, j * 3);
-          var r = E('rect', { x: x.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: Math.max(0, bottom - y).toFixed(1), rx: 3, fill: over ? C.warn : tn, 'class': 'tb', 'data-bar': '' }, v.g);
-          var lab = text(v.g, x + bw / 2, y - base * 0.35, fmtVal(val, rdec), tick, { fill: over ? C.warn : C.ink, wt: 800, cls: 'tr' });
-          v.bars.push(r); v.lab.push(lab);
-          occ.push({ x0: x, y0: y - base * 0.35 - tick, x1: x + bw, y1: bottom }); v.top = [x + bw / 2, y - base * 0.35 - tick];
-          v.gt = Math.min(v.gt == null ? 1e9 : v.gt, y - base * 0.35 - tick);
+          var gb = E('g', { 'class': 'tb' }, v.g);
+          var r = E('rect', { x: x.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: Math.max(0, bottom - y).toFixed(1), rx: 3, fill: tn, 'data-bar': '' }, gb);
+          if (over) {      /* what is past the limit is the same colour, darker and hatched */
+            var hid = hatch(tn, j);
+            E('rect', { x: x.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: (py(s.limit.value) - y).toFixed(1), rx: 3, fill: 'url(#' + hid + ')', 'data-no-contain': '' }, gb);
+          }
+          var ly0 = s.limit ? py(s.limit.value) : null, yl0 = y - base * 0.35, inside = false;
+          if (ly0 != null && ly0 > yl0 - tick * 0.95 && ly0 < yl0 + tick * 0.35) {      /* the limit line would run through the number: it goes inside the bar, or just over the line */
+            if (bottom - y > tick * 1.9) { yl0 = y + tick * 1.25; inside = true; } else yl0 = ly0 - base * 0.4;
+          }
+          var lab = text(v.g, x + bw / 2, yl0, fmtVal(val, rdec), tick, { fill: inside ? inkOn(tn) : C.ink, wt: 800, cls: 'tr', halo: inside ? false : undefined });
+          v.bars.push(gb); v.lab.push(lab);
+          occ.push({ x0: x, y0: yl0 - tick, x1: x + bw, y1: bottom }); v.top = [x + bw / 2, Math.min(y, yl0 - tick)];
+          v.gt = Math.min(v.gt == null ? 1e9 : v.gt, Math.min(y - base * 0.35, yl0) - tick);
         }
         v.gx0 = x0 - 8; v.gw = ns * bw + (ns - 1) * gap + 16;
         v.ring = E('rect', { x: v.gx0, y: v.gt - 8, width: v.gw, height: bottom - v.gt + 16, rx: base * 0.4, fill: 'none', stroke: C.ring, 'stroke-width': 0, 'class': 'tc' }, v.g);
@@ -2925,7 +2959,7 @@
           tags.forEach(function (t) { t.parentNode.removeChild(t); }); tags = [];
           BV.forEach(function (v, i) {
             var on = i < st.show, id = B[i].id || B[i].name;
-            v.bars.forEach(function (r) { if (on) r.style.transform = 'scaleY(1)'; else instant(r, function () { r.style.transform = 'scaleY(0)'; }); });
+            v.bars.forEach(function (r) { if (on && fwd) r.style.transform = 'scaleY(1)'; else instant(r, function () { r.style.transform = on ? 'scaleY(1)' : 'scaleY(0)'; }); });      /* a still lands at once; only a step walked forward grows */
             v.lab.forEach(function (l) { l.style.opacity = on ? 1 : 0; });
             ring(v.ring, st.mark[id] ? base * 0.22 : 0);
           });

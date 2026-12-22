@@ -1116,6 +1116,109 @@ BARS_AND_TAGS = """async () => { const out = [], sleep = ms => new Promise(r => 
   host.remove(); return out; }"""
 
 
+# the second round: bars exact at rest, the limit never through a number, a tag clear of link lines and rings, one ink for names, a tree
+# row on one baseline, one border on a lit zone, bands not cards, a sparse figure fills its panel, an excess shown in the bar's own colour
+ROUND2 = """async () => { const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  const mk = (w, h) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;width:' + w + 'px;height:' + h + 'px;background:#fff'; document.body.appendChild(d); return d; };
+  const hit = (a, b, m) => a.left < b.right + m && b.left < a.right + m && a.top < b.bottom + m && b.top < a.bottom + m;
+  const texts = h => [...h.querySelectorAll('text')];
+  // 1 and 2 and 10: bars
+  let h = mk(900, 560);
+  const bs = { form: 'bars', say: 'x', y: { name: 'Cost', unit: 'k' }, series: [{ name: 'Planned' }, { name: 'Actual', tone: 'orange' }], limit: { value: 60, name: 'Budget' },
+    bars: [{ name: 'A', value: [20, 24] }, { name: 'B', value: [55, 71] }, { name: 'C', value: [40, 38] }, { name: 'D', value: [8, 6] }], steps: [{ line: 1, show: 1 }, { line: 2, show: 4 }] };
+  const f = N2D.mount(h, bs); f.go(1, true);
+  const rects = () => [...h.querySelectorAll('rect[data-bar]')];
+  const grid = () => { const ps = [...h.querySelectorAll('path')].filter(p => p.getAttribute('stroke') && /^M[\\d.]+ [\\d.]+ H[\\d.]+$/.test(p.getAttribute('d')) && p.getAttribute('stroke-width') === '2');
+    const base = [...h.querySelectorAll('path')].find(p => p.getAttribute('stroke-width') === '4' && /^M[\\d.]+ [\\d.]+ H/.test(p.getAttribute('d')));
+    return { ys: ps.map(p => p.getBoundingClientRect().top), zero: base.getBoundingClientRect().top + 2 }; };
+  let g0 = grid(), vals = [20, 24, 55, 71, 40, 38, 8, 6], ticks = texts(h).filter(t => /^(0|20|40|60|80)$/.test(t.textContent.trim())).map(t => ({ v: +t.textContent, y: t.getBoundingClientRect().top + t.getBoundingClientRect().height * 0.62 }));
+  const t80 = ticks.find(t => t.v === 80), t0 = ticks.find(t => t.v === 0), per = (t0.y - t80.y) / 80;
+  const rs = rects(); if (rs.length !== 8) out.push('bars: ' + rs.length + ' bars, not 8');
+  rs.forEach((r, i) => { const b = r.getBoundingClientRect(); if (Math.abs(b.height - vals[i] * per) > 1.5) out.push('bar ' + i + ' is ' + b.height.toFixed(1) + ' px tall at rest, its value ' + vals[i] + ' is ' + (vals[i] * per).toFixed(1)); });
+  f.go(0, true); f.go(1, true); const r2 = rects()[2].getBoundingClientRect();      // no wait: a still lands at once
+  if (Math.abs(r2.height - 55 * per) > 1.5) out.push('go(step, true) does not land at once: ' + r2.height.toFixed(1) + ' px, not ' + (55 * per).toFixed(1));
+  const line = [...h.querySelectorAll('path')].find(p => p.getAttribute('stroke-dasharray') === '10 7').getBoundingClientRect();
+  const xr = rects().map(r => r.getBoundingClientRect()), xmin = Math.min(...xr.map(b => b.left)), xmax = Math.max(...xr.map(b => b.right));
+  texts(h).filter(t => /^(20|24|55|71|40|38|8|6)$/.test(t.textContent.trim())).forEach(t => { const b = t.getBoundingClientRect(), cx = (b.left + b.right) / 2; if (cx > xmin && cx < xmax && line.top > b.top + 2 && line.top < b.bottom - 2) out.push('the limit line runs through the number ' + t.textContent); });
+  const orange = rects().filter((r, i) => i % 2 === 1).map(r => r.getAttribute('fill')), over = [...h.querySelectorAll('g.tb rect:not([data-bar])')];
+  if (new Set(orange).size !== 1) out.push('the second series is not in one colour: ' + [...new Set(orange)]);
+  if (!over.length || !over.every(o => /^url\\(#/.test(o.getAttribute('fill')))) out.push('an excess past the limit is not shown hatched in the bar');
+  h.remove();
+  // 3: the gantt tag is clear of the link lines
+  h = mk(1100, 700);
+  const gs = { form: 'gantt', say: 'x', start: '2027-03-01', tasks: [{ id: 'dock', name: 'Docking', days: 1 }, { id: 'in', name: 'Ship in dock', milestone: true, after: 'dock' }, { id: 'blast', name: 'Hull blasting', days: 3, after: 'in' },
+    { id: 'paint', name: 'Hull painting', days: 5, after: 'blast' }, { id: 'valve', name: 'Sea valves', days: 5, after: 'in' }, { id: 'class', name: 'Class inspection', days: 1, after: ['paint', 'valve'] }, { id: 'undock', name: 'Undocking', days: 1, after: 'class' }, { id: 'ready', name: 'Ready for sea', milestone: true, after: 'undock' }],
+    steps: [{ line: 1, upto: 8 }, { line: 2, critical: true }, { line: 3, tag: { valve: 'Forward and backward pass' } }] };
+  const fg = N2D.mount(h, gs); fg.go(2, true); await sleep(900);
+  const tg = texts(h).find(t => /Forward and backward/.test(t.textContent)), tb = tg.getBoundingClientRect();
+  [...h.querySelectorAll('path')].filter(p => p.getAttribute('fill') === 'none' && p.getAttribute('stroke-linejoin') === 'round' && !p.closest('[data-note]')).forEach(p => {
+    const L = p.getTotalLength(), m = p.getScreenCTM(); for (let k = 0; k <= L; k += 3) { const q = p.getPointAtLength(k), x = m.a * q.x + m.e, y = m.d * q.y + m.f; if (x > tb.left - 1 && x < tb.right + 1 && y > tb.top && y < tb.bottom) { out.push('the gantt tag lies on a link line'); k = L + 1; } } });
+  h.remove();
+  // 4 and 5: a path tag clear of the ring, heads clear of the ring, names in one ink, no pill
+  h = mk(1200, 700);
+  const ps = { form: 'path', say: 'x', things: [{ id: 'a', is: 'sensor', name: 'Sensor' }, { id: 'b', is: 'screen', name: 'Alarm' }, { id: 'c', is: 'controller', name: 'Control' }, { id: 'd', is: 'office', name: 'Office ashore' }],
+    links: ['a>b>c>d'], steps: [{ line: 1, go: 'a>b>c>d', tag: { d: 'Reports to authorities' } }] };
+  const fp = N2D.mount(h, ps); fp.go(0, true); await sleep(1200);
+  const rings = [...h.querySelectorAll('circle.tc')].filter(c => c.getAttribute('fill') === 'none' && parseFloat(c.getAttribute('stroke-width')) > 0).map(c => { const b = c.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }; });
+  const nt = texts(h).find(t => /Reports/.test(t.textContent)), nb = nt.getBoundingClientRect();
+  if (!rings.length) out.push('the arrival ring is not drawn');
+  rings.forEach(r => { const dx = Math.max(nb.left - r.x, 0, r.x - nb.right), dy = Math.max(nb.top - r.y, 0, r.y - nb.bottom); if (Math.hypot(dx, dy) < r.r + 3) out.push('the path tag touches the ring'); });
+  [...h.querySelectorAll('.n2-head')].forEach(hd => { const [tx, ty] = hd.getAttribute('data-tip').split(' ').map(Number), m = hd.getScreenCTM(), x = m.a * tx + m.c * ty + m.e, y = m.b * tx + m.d * ty + m.f;
+    rings.forEach(r => { if (Math.hypot(x - r.x, y - r.y) < r.r + 2) out.push('an arrowhead touches a ring'); }); });
+  const inks = new Set(texts(h).filter(t => !t.closest('[data-note]') && +t.getAttribute('font-size') >= 18).map(t => t.getAttribute('fill')));
+  if (inks.size !== 1) out.push('names are in ' + inks.size + ' inks: ' + [...inks]);
+  if ([...h.querySelectorAll('[data-may-overlap] > rect[data-no-contain]')].some(r => r.getAttribute('fill') !== 'none' && /^#?(e9a51e|E9A51E)/.test(r.getAttribute('fill')))) out.push('a tag is an amber pill');
+  h.remove();
+  // 6: a tree row on one baseline
+  h = mk(1200, 700);
+  N2D.mount(h, { form: 'tree', say: 'x', root: { name: 'Dry dock', is: 'ship', parts: [{ name: 'Hull' }, { name: 'Engine', is: 'engine' }, { name: 'Safety systems' }, { name: 'Papers', is: 'document' }] }, steps: [{ line: 1, show: 2 }] }).go(0, true); await sleep(500);
+  const ys = texts(h).filter(t => /^(Hull|Engine|Safety systems|Papers)$/.test(t.textContent.trim().replace(/\\s+/g, ' ')) || /^(Safetysystems|Hull|Engine|Papers)$/.test(t.textContent.replace(/\\s/g, ''))).map(t => parseFloat(t.querySelector('tspan').getAttribute('y') || t.getAttribute('y')));
+  if (ys.length !== 4 || Math.max(...ys) - Math.min(...ys) > 1) out.push('the names of one tree row are not on one baseline: ' + ys.map(y => y.toFixed(1)));
+  h.remove();
+  // 7: a lit zone has one border and its name is a heading
+  h = mk(1000, 600);
+  N2D.mount(h, { form: 'zones', say: 'x', zones: [{ id: 'a', name: 'Ashore', tone: 'blue', things: [{ is: 'office', name: 'Office' }] }, { id: 'b', name: 'On board', tone: 'teal', things: [{ is: 'ship', name: 'Ship' }] }], steps: [{ line: 1, mark: 'b' }] }).go(0, true); await sleep(700);
+  const bordered = [...h.querySelectorAll('rect')].filter(r => r.getAttribute('fill') === 'none' && parseFloat(r.getAttribute('stroke-width')) > 0 || (r.getAttribute('stroke') && r.getAttribute('stroke') !== 'none' && parseFloat(r.getAttribute('stroke-width')) > 0));
+  const lit = bordered.filter(r => { const b = r.getBoundingClientRect(); return bordered.some(o => o !== r && o.getBoundingClientRect().left < b.left - 1.5 && o.getBoundingClientRect().right > b.right + 1.5 && Math.abs(o.getBoundingClientRect().top - b.top) < 12 + 6 && o.getBoundingClientRect().top < b.top - 1.5); });
+  if (lit.length) out.push('a lit zone shows a second border inside the first');
+  if ([...h.querySelectorAll('rect[data-no-contain]')].some(r => r.getAttribute('rx') && r.getAttribute('fill') !== 'none' && r.getAttribute('fill') !== '#FFFFFF' && r.getBoundingClientRect().height < 60)) out.push('a zone name is a pill');
+  h.remove();
+  // 9: layers are bands, not outlined cards
+  h = mk(1000, 600);
+  N2D.mount(h, { form: 'layers', say: 'x', layers: [{ id: 'a', name: 'Hardware', note: 'disks' }, { id: 'b', name: 'System' }, { id: 'c', name: 'Program' }], steps: [{ line: 1, show: 3 }] }).go(0, true); await sleep(500);
+  const bands = [...h.querySelectorAll('rect.tc')].filter(r => r.getAttribute('fill') && r.getAttribute('fill') !== 'none' && parseFloat(r.getBoundingClientRect().height) > 60);
+  if (bands.length < 3 || bands.some(r => r.getAttribute('stroke') || r.getAttribute('rx'))) out.push('layers are outlined or rounded cards');
+  h.remove();
+  // 8: a sparse figure fills its panel
+  const fill = async (spec, w, hh) => { const d = mk(w, hh), ff = N2D.mount(d, JSON.parse(JSON.stringify(spec))); ff.go(ff.count - 1, true); await sleep(900);
+    const hr = d.getBoundingClientRect(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    d.querySelectorAll('svg *').forEach(e => { if (e.closest('defs') || e.hasAttribute('data-kit-fills') || ['svg', 'g', 'tspan'].includes(e.tagName)) return; if (+getComputedStyle(e).opacity === 0) return;
+      const b = e.getBoundingClientRect(); if (!b.width && !b.height) return; if (b.width > hr.width * 0.97 && b.height > hr.height * 0.97) return; x0 = Math.min(x0, b.left); y0 = Math.min(y0, b.top); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom); });
+    d.remove(); return Math.max((x1 - x0) / hr.width, (y1 - y0) / hr.height); };
+  const cyc = { form: 'cycle', say: 'x', stages: [{ id: 'a', is: 'calendar', name: 'Preset time' }, { id: 'b', is: 'valve', name: 'Displacement water' }, { id: 'c', is: 'tank', name: 'Sludge discharge' }], centre: 'Every cycle', steps: [{ line: 1, at: 'a' }] };
+  const tl = { form: 'timeline', say: 'x', events: [{ id: 'a', at: -162, name: 'Methane' }, { id: 'b', at: -103.8, name: 'Ethylene' }, { id: 'c', at: -33.4, name: 'Ammonia' }, { id: 'd', at: -13.8, name: 'Vinyl chloride' }, { id: 'e', at: -0.5, name: 'Butane' }], steps: [{ line: 1, upto: 5 }] };
+  for (const [w, hh] of [[1200, 700], [900, 660]]) {
+    for (const [nm, sp] of [['cycle', cyc], ['timeline', tl]]) { const r = await fill(sp, w, hh); if (r < 0.75) out.push(nm + ' fills ' + Math.round(r * 100) + ' % of a ' + w + ' x ' + hh + ' panel, under 75 %'); }
+  }
+  return out; }"""
+
+
+# a point on the axis: its dot never covers an x number under the axis, at any size, in amounts and in chart
+ON_AXIS = """async () => { const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  const specs = [{ form: 'amounts', say: 'x', x: { name: 'Day' }, y: { name: 'Hours booked', unit: 'h' }, series: [{ name: 'Booked', pts: [[1, 8], [2, 16], [3, 16], [4, 8]] }], limit: { value: 8, name: 'Capacity' },
+      steps: [{ line: 1, upto: 1 }, { line: 2, upto: 3, tag: 'Task 1 days' }, { line: 3, upto: 4, tag: 'Task 2 days' }] },
+    { form: 'chart', say: 'x', x: { name: 'Day' }, y: { name: 'Hours', unit: 'h' }, series: [{ id: 'a', name: 'Planned', pts: [[1, 8], [2, 12], [3, 16], [4, 8]] }, { id: 'b', name: 'Actual', pts: [[1, 8], [2, 14], [3, 15], [4, 9]] }],
+      limit: { value: 12, name: 'Cap' }, steps: [{ line: 1, show: 2, upto: 1 }, { line: 2, show: 2, upto: 4 }] }];
+  for (const sp of specs) for (const [w, h] of [[527, 726], [900, 560], [1200, 700], [420, 700]]) {
+    const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;width:' + w + 'px;height:' + h + 'px;background:#fff'; document.body.appendChild(d);
+    const f = N2D.mount(d, JSON.parse(JSON.stringify(sp))); f.go(0, true); await sleep(300); f.go(f.count - 1, true); await sleep(1300);
+    const dots = [...d.querySelectorAll('circle')].map(c => c.getBoundingClientRect()).filter(b => b.width > 6 && b.width < 40);
+    [...d.querySelectorAll('text')].filter(t => /^\\d+$/.test(t.textContent.trim())).forEach(t => { const b = t.getBoundingClientRect();
+      dots.forEach(c => { if (b.left < c.right && c.left < b.right && b.top < c.bottom && c.top < b.bottom) out.push(sp.form + ' ' + w + 'x' + h + ': a dot covers the number ' + t.textContent); }); });
+    d.remove(); }
+  return out; }"""
+
+
 def test_round():
     print("the picture alone, bars, tags, flow, new things")
     P = n2d_check.nearest("Alarm panel")
@@ -1169,6 +1272,11 @@ def test_round():
             if (!n || per < 14 || per > 22) out.push('flow dashes move ' + (n ? per.toFixed(1) : 'smoothly') + ' positions a second, not 14 to 22'); });
           h.remove(); return out; }""")
         check("the flow dashes step 14 to 22 times a second, so a frame is painted only when they move", not found, found)
+        found = pg.evaluate(ON_AXIS)
+        check("a point on the axis never has its dot over an x number (527 x 726 and three other sizes, amounts and chart)", not found, found[:6])
+        found = pg.evaluate(ROUND2)
+        check("bars exact at rest and at once, the limit never through a number, an excess hatched in the series colour, a tag clear of link "
+              "lines and rings, names in one ink, a tree row on one baseline, one border on a lit zone, layers as bands, sparse figures filling the panel", not found, found)
         found = pg.evaluate(BARS_AND_TAGS)
         check("bars stand on zero in proportion; a step's tag stands clear of every bar, number and line, and a line that does not "
               "start at zero with a limit drawn says so", not found, found)
