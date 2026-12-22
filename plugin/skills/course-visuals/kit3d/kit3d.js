@@ -1074,7 +1074,7 @@
       for (i = 0; i < corners.length; i++) { lo0 = Math.min(lo0, corners[i][0]); hi0 = Math.max(hi0, corners[i][0]); }
       mid0 = (lo0 + hi0) / 2;
     }
-    for (it = 0; it < 6; it++) {
+    for (it = 0; it < 14; it++) {
       D = 0;                                             /* the closest distance where every corner fits the half-sizes */
       for (i = 0; i < corners.length; i++) {
         q = corners[i];
@@ -1089,6 +1089,13 @@
       /* move the target so the picture sits in the middle of the room it has */
       sx += ((minx + maxx) / 2 - cx) * D * th * asp * 0.9;
       sy += ((miny + maxy) / 2 - cy) * D * th * 0.9;
+    }
+    if (mid0 == null) {                                  /* the target moved after the last distance: the distance that fits from where it stands */
+      D = 0;
+      for (i = 0; i < corners.length; i++) {
+        q = corners[i];
+        D = Math.max(D, q[2] + Math.abs(q[0] - sx) / (hw * th * asp), q[2] + Math.abs(q[1] - sy) / (hh * th));
+      }
     }
     var t = c.clone().addScaledVector(bs.r, sx).addScaledVector(bs.u, sy);
     return { d: Math.max(D, 0.01), tx: t.x, ty: t.y, tz: t.z };

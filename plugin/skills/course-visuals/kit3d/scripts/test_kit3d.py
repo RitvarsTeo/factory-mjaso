@@ -279,8 +279,8 @@ FRAMED = os.path.join(TMP, "_t_framed.kit3d.json")
 FRAME_MIN = 0.45          # the share of the panel the model fills (kit3d.js FRAMING_MIN_SHARE)
 FRAMED_PROBE = (
     "(function(){var S=k3.scene,n=k3.steps(),o=[],p=new THREE.Vector3(),i;"
-    "function px(b){var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,j,x,y;for(j=0;j<8;j++){"
-    "p.set(j&1?b.max.x:b.min.x,j&2?b.max.y:b.min.y,j&4?b.max.z:b.min.z).project(S.camera);"
+    "function px(b){var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,j,x,y,cs=S.cornersOf(b);for(j=0;j<cs.length;j+=3){"
+    "p.set(cs[j],cs[j+1],cs[j+2]).project(S.camera);"
     "x=(p.x*0.5+0.5)*S.W;y=(-p.y*0.5+0.5)*S.H;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}"
     "return [x0,y0,x1,y1];}"
     "for(i=0;i<n;i++){k3.step(i);k3.hold(1);var st=S.steps()[i],f=st.view&&st.view.frame,b=(f&&S.boxOf(f))||S.box;"
@@ -409,7 +409,7 @@ check("back to step 1: the pipe closed, its inner labels gone", (c.get("states")
 d = r[3].get("probe") or {}
 check("a label selects its part (outside a deck: the kit's own button)", d.get("sel") == "tank" and "k3-hl" in (d.get("hl") or "")
       and d.get("pressed") == "true" and d.get("role") == "button", d)
-check("the selected part is framed (the camera moves in)", (d.get("view") or {}).get("zoom", 1) < 0.9, d.get("view"))
+check("the selected part is framed (the camera moves in)", (d.get("view") or {}).get("zoom", 1) < 0.95, d.get("view"))
 e = r[4].get("probe") or {}
 check("the label again lets it go", e.get("sel") is None and abs((e.get("view") or {}).get("zoom", 0) - 1) < 0.02, e)
 f = r[5].get("probe") or {}
