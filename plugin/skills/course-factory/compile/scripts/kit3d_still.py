@@ -6,11 +6,14 @@
 The picture is the scene itself - its own camera, frame and labels - drawn by the kit's still renderer
 (course-visuals/kit3d/scripts/shot3d.mjs) from studio3d.html with &still=1, which leaves out the viewer's buttons and
 caption. It is kept in assets/img/still3d/ under the hash of the scene, the kit's files and the size, so a rebuild with
-nothing changed draws nothing.
+nothing changed draws nothing. prerender() draws a module's missing stills a few at a time before its task pages are
+built; missing() counts them.
 """
 from __future__ import annotations
 
 import base64
+import concurrent.futures
+import contextlib
 import hashlib
 import http.server
 import io
@@ -29,6 +32,8 @@ SHOT = os.path.join(KIT, "scripts", "shot3d.mjs")
 OUT_DIR = "assets/img/still3d"                  # the stills a page shows: no underscore - the classroom's importer skips a folder that starts with one
 CACHE_DIR = "assets/img/_still3d"               # what only the build reads: the tap boxes beside a still, and stills made before 3.4.15
 W, H = 1280, 720
+AT_ONCE = 3                                     # stills drawn at the same time: the machine-wide browser slots
+WANTED = None                                   # a list while dry_run is on: still_png notes what is asked for, draws nothing
 
 
 def _kit_hash(parts_text):
@@ -87,11 +92,15 @@ def still_png(spec_text, mdir, parts_path=None, tap=False):
     name = still_name(spec_text, parts_text, tap)
     rel = "%s/%s" % (OUT_DIR, name)
     out = os.path.join(mdir, rel.replace("/", os.sep))
+    if WANTED is not None:
+        WANTED.append((spec_text, parts_path, tap, name))
+        return rel, ""
     old = os.path.join(mdir, CACHE_DIR.replace("/", os.sep), name)             # a still made before 3.4.15 is moved, not drawn again
     if not os.path.isfile(out) and os.path.isfile(old):
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        shutil.copy2(old, out)
-    if os.path.isfile(out) and os.path.getsize(out) > 0 and (not tap or os.path.isfile(_sidecar(mdir, rel))):
+        shutil.copy2(old, _beside(out))
+        os.replace(_beside(out), out)
+    if _drawn(mdir, name, tap):
         return rel, ""
     try:
         json.loads(spec_text)
@@ -120,17 +129,82 @@ def still_png(spec_text, mdir, parts_path=None, tap=False):
         r = subprocess.run(["node", SHOT, plan, "--w=%d" % W, "--h=%d" % H], capture_output=True, text=True, timeout=300)
         if r.returncode != 0 or not os.path.isfile(part):
             return "", "the still picture of the 3D scene could not be drawn: %s" % ((r.stdout + r.stderr).strip()[-300:] or "no output")
+        # each file is written under a temporary name beside its place and then put there in one step, the tap boxes
+        # first: whoever reads never sees half a file, or a still without its boxes
+        places = []
         if tap:
             probe = json.loads(r.stdout.strip().splitlines()[-1]).get("probe")
             if not probe:
                 return "", "the 3D scene's tappable parts could not be measured on the still"
             os.makedirs(os.path.dirname(_sidecar(mdir, rel)), exist_ok=True)
-            with io.open(_sidecar(mdir, rel), "w", encoding="utf-8") as fh:
+            with io.open(_beside(_sidecar(mdir, rel)), "w", encoding="utf-8") as fh:
                 fh.write(probe)
-        shutil.move(part, out)
+            places.append(_sidecar(mdir, rel))
+        shutil.move(part, _beside(out))
+        for place in places + [out]:
+            os.replace(_beside(place), place)
         return rel, ""
     except (OSError, subprocess.SubprocessError) as e:
         return "", "the still picture of the 3D scene could not be drawn: %s" % e
     finally:
         srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
+        for place in (out, _sidecar(mdir, rel)):
+            with contextlib.suppress(OSError):
+                os.remove(_beside(place))
+
+
+def _beside(path):
+    """this writer's own temporary name for `path`, in the same folder"""
+    return "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
+
+
+def _drawn(mdir, name, tap):
+    """the still `name` is on disk (a tap still with its boxes)"""
+    out = os.path.join(mdir, OUT_DIR.replace("/", os.sep), name)
+    return os.path.isfile(out) and os.path.getsize(out) > 0 and (not tap or os.path.isfile(_sidecar(mdir, name)))
+
+
+def dry_run(script, build, mdir, figdir, version="", approved=True):
+    """the module's task pages built by task_pages' own code with nothing drawn and nothing written:
+    (the stills they ask for, the problems they say)"""
+    global WANTED
+    import compile_module as cm
+    import content_script as cs
+    import task_pages as tp
+    wanted, probs, said = [], [], set(cm._SAID)
+    WANTED = wanted
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):          # its notes are the real build's to say
+            for slide, code, qs in tp.sets(script):
+                if {cs.mech(q) for q in qs} - tp.BUILT:
+                    continue
+                try:
+                    tp.page_html(script, slide, code, qs, build, mdir, figdir, version, approved, False, probs)
+                except Exception:                                # noqa: BLE001 - the real build says what is wrong
+                    continue
+    finally:
+        WANTED = None
+        cm._SAID.clear()
+        cm._SAID.update(said)
+    return wanted, probs
+
+
+def missing(script, build, mdir, figdir):
+    """[(spec text, parts path, tap)] of the stills the module's task pages need and do not have, each once"""
+    if ".kit3d.json" not in json.dumps(build).lower():
+        return []
+    out = {}
+    for spec_text, parts_path, tap, name in dry_run(script, build, mdir, figdir)[0]:
+        old = os.path.join(mdir, CACHE_DIR.replace("/", os.sep), name)
+        if not _drawn(mdir, name, tap) and not (os.path.isfile(old) and (not tap or os.path.isfile(_sidecar(mdir, name)))):
+            out[name] = (spec_text, parts_path, tap)
+    return list(out.values())
+
+
+def prerender(script, build, mdir, figdir, at_once=AT_ONCE):
+    """draw the missing stills, `at_once` together; one that fails is tried and said again by its own page"""
+    need = missing(script, build, mdir, figdir)
+    if len(need) > 1:
+        with concurrent.futures.ThreadPoolExecutor(at_once) as pool:
+            list(pool.map(lambda x: still_png(x[0], mdir, x[1], tap=x[2]), need))

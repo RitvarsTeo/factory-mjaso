@@ -92,6 +92,7 @@ def main():
               and not os.listdir(os.path.join(tmp, "presentation")), (seen_pages, got))
     changed_part()
     stale_answer_part()
+    timeout_part()
     blanks_part()
     stages_part()
     quick_part()
@@ -355,6 +356,31 @@ def pull_part():
         check("a layout round of a build already pulled does not pull again", len(seen) == n, out)
     finally:
         course_portal.cmd_pull = real
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def timeout_part():
+    """the compile's time limit grows with the 3D stills it has to draw; CF_COMPILE_TIMEOUT still wins"""
+    import tempfile
+    import shutil
+    import test_compile_module as tcm
+    tmp = tempfile.mkdtemp(prefix="bm_limit_")
+    had = os.environ.pop("CF_COMPILE_TIMEOUT", None)
+    try:
+        q = {"id": "q01", "kind": "self-check", "set": "SC1", "mechanic": "single_choice", "question": "Which is it?",
+             "options": ["One", "Two"], "correct": "A", "feedback": "It is one.", "visual": "a scene"}
+        c, md = tcm.new_course(tmp, tcm.script(screens=[
+            {"id": "t01", "kind": "task-slide", "opens": "SC1", "title": "Self-check 1", "text": "Now.", "minutes": 4}, q]))
+        check("a module with no 3D still to draw: 900 s", b.compile_timeout(c, 1) == 900, b.compile_timeout(c, 1))
+        tcm.build_of(c, lambda s: s["screens"].update(q01={"figure": "q01.kit3d.json"}))
+        open(os.path.join(b.workspace_figdir(c, 1), "q01.kit3d.json"), "w", encoding="utf-8").write('{"parts": [{"type": "box"}]}')
+        check("... one still to draw: 60 s more", b.compile_timeout(c, 1) == 960, b.compile_timeout(c, 1))
+        os.environ["CF_COMPILE_TIMEOUT"] = "1234"
+        check("... CF_COMPILE_TIMEOUT wins when set", b.compile_timeout(c, 1) == 1234, b.compile_timeout(c, 1))
+    finally:
+        os.environ.pop("CF_COMPILE_TIMEOUT", None)
+        if had:
+            os.environ["CF_COMPILE_TIMEOUT"] = had
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -899,6 +925,17 @@ def wait_part(course, run, env):
     p = run(["--wait"])
     check("--wait after a build that ended since the last change prints that build's answer, builds nothing again",
           p.returncode == 2 and "Stopped" in p.stdout and "Ignored" not in p.stdout, (p.returncode, p.stdout))
+    # a change the script and build sheet do not show (a setting, a file of the course): the state key has it
+    for what, change, undo in (
+            ("a CF_ setting", lambda: env.update(CF_COMPILE_TIMEOUT="1800"), lambda: env.pop("CF_COMPILE_TIMEOUT")),
+            ("a file the build reads", lambda: open(os.path.join(course, "notes.txt"), "w", encoding="utf-8").write("x"),
+             lambda: None)):
+        change()
+        p = run(["--wait"])
+        check("--wait after %s changed: the old answer is dropped and it builds" % what,
+              "Ignored the old build record" in p.stdout and "something the build reads changed" in p.stdout, (p.returncode, p.stdout))
+        undo()
+        run()
     # a change to the script after the build ended: the old answer is not current - the running file goes, a build runs
     script = cs.paths(os.path.join(course), 1)["script"]
     os.makedirs(os.path.dirname(script), exist_ok=True)

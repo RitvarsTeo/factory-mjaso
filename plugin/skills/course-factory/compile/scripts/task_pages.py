@@ -1906,6 +1906,7 @@ def compile_tasks(script, build, mdir, figdir, version, approved):
                          "design_system.py install --update on the module folder" % x)
     first_module = str(script.get("module")) in ("1", "01")
     seen_sc = False
+    kit3d_still.prerender(script, build, mdir, figdir)  # the missing 3D stills, a few at a time, before the pages
     for slide, code, qs in sets(script):
         not_yet = sorted({cs.mech(q) for q in qs} - BUILT)
         first_set = first_module and not seen_sc and code.startswith("SC")
