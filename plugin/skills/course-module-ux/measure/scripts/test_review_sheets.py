@@ -221,6 +221,31 @@ def task_pages(md):
             for f in sorted(os.listdir(os.path.join(md, d))) if f.endswith(".html") and "answer_key" not in f]
 
 
+def walk_still_part(md, tmp):
+    """the walk's pictures are compared with the ones a page was signed on: the task engine's demonstrating hand, which moves
+    on timers, is not in them. A magenta one is left standing on every page; no picture may show it"""
+    say("\n-- the walk's pictures hold still: no demonstrating hand in them")
+    from PIL import Image
+    mod = os.path.join(tmp, "hand_module")
+    shutil.copytree(md, mod)
+    hand = ("<script>addEventListener('load',function(){var h=document.createElement('div');h.className='hand';"
+            "h.style.cssText='position:fixed;left:20px;top:20px;width:80px;height:80px;background:#ff00ff;opacity:1;z-index:99';"
+            "document.body.appendChild(h)})</script></body>")
+    for p in task_pages(mod):
+        t = io.open(p, encoding="utf-8").read()
+        io.open(p, "w", encoding="utf-8").write(t.replace("</body>", hand, 1))
+    out = os.path.join(tmp, "hand_walk")
+    p = node(mod, out, "--tasks-only", "--walk-dir=" + out)
+    shots = [os.path.join(d, f) for d, _, files in os.walk(os.path.join(out, "tasks")) for f in files if f.endswith(".png")]
+
+    def magenta(path):
+        r, g, b = Image.open(path).convert("RGB").getpixel((25, 25))
+        return r > 240 and g < 20 and b > 240
+    shown = [os.path.relpath(s, out) for s in shots if magenta(s)]
+    check("the walk photographs the pages, and the hand is in none of them (%d pictures)" % len(shots), shots and not shown,
+          (p.returncode, shown[:4], (p.stdout + p.stderr)[-400:]))
+
+
 def feedback_part(md, tmp):
     """feedback in small dark words on a dark card, a choice under the Check bar, a right answer never marked after a wrong
     one, a tap area a thumb cannot hit. Each is put into a copy of the fixture module and the review must name it - the page
@@ -313,7 +338,7 @@ def main():
         shutil.copytree(md, os.path.join(tmp, "parts_module"))
         shutil.copytree(md, os.path.join(tmp, "blind_module"))
         lanes = [lambda: compare_part(md, tmp), lambda: shots_part(md, tmp), lambda: blind_part(md, tmp),
-                 lambda: feedback_part(md, tmp), lambda: shown_part(md, tmp)]
+                 lambda: feedback_part(md, tmp), lambda: shown_part(md, tmp), lambda: walk_still_part(md, tmp)]
 
         def run_lane(fn):
             LOCAL.buf = []

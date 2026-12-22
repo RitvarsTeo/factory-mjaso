@@ -219,8 +219,13 @@ async function shot(height) {
   const r = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: height || H, scale: 1 }, captureBeyondViewport: false });
   return Buffer.from(r.data, 'base64');
 }
+/* the task engine's demonstrating hand (with its ghost card and ripple) moves on timers, so two walks of one page caught it
+   in different places: out of the walk's pictures, which the walk review compares with the ones a page was signed on */
+const NOHINT = `(function(){ if (!document.getElementById('rv-nohint')) { var s=document.createElement('style'); s.id='rv-nohint';
+  s.textContent='body>.hand,body>.dghost,body>.rip{display:none!important}'; document.head.appendChild(s); } return 1; })()`;
 async function small(w, h) {              // the window at half size: a state of a walked question, wherever the page is scrolled to
-  const at = await evaluate('[window.pageXOffset || 0, window.pageYOffset || 0]').catch(() => [0, 0]);
+  await evaluate(NOHINT).catch(() => {});
+  const at =await evaluate('[window.pageXOffset || 0, window.pageYOffset || 0]').catch(() => [0, 0]);
   const r = await send('Page.captureScreenshot', { format: 'png', clip: { x: at[0], y: at[1], width: w, height: h, scale: 0.5 }, captureBeyondViewport: false });
   return Buffer.from(r.data, 'base64');
 }

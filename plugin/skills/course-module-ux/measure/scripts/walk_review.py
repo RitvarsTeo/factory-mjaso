@@ -53,8 +53,8 @@ judge several slides at once:
            as must-fix (before any reviewer), and prepare lists them in the brief so no reviewer spends a look on them.
            A slide whose last stop leaves its lower half empty is not here: audit_compose.js (emptyBody) judges it.
   sign     the reviewer's answer {"reviewed_by": "...", "slides": {"s03": {"ok": true, "fails": []}}} ->
-           working_claude/_build/MNN_walk_review.json: who built and fixed the module, who reviewed it, the round, and for
-           every slide its verdict with the fingerprint of the sheet the reviewer SAW (the manifest's, never the deck's at
+           working_claude/_build/MNN_walk_review.json: who built and fixed the module, who reviewed it, and for
+           every slide its verdict with its round and the fingerprint of the sheet the reviewer SAW (the manifest's, never the deck's at
            sign time). Refused: a slide with no sheet, a sheet older than the walk or the deck, an "ok" that is not true or
            false, a reviewer whose name is a builder's or a fixer's. A slide that already has a verdict for what it shows
            now keeps it - a verdict is replaced only once the slide changes, or the operator reopens it.
@@ -62,7 +62,7 @@ judge several slides at once:
            otherwise: missing / stale (names the changed slides only) / incomplete / failing.
   accept   the operator lets fails stand: recorded on each slide with who, when, why and how the command was run. A slide
            that changes afterwards needs its review again - the accept was for what the reviewer saw.
-  reopen   the operator has the leftovers fixed after all: the two rounds start again, and the open slides may be reviewed
+  reopen   the operator has the leftovers fixed after all: their two rounds start again, and the open slides may be reviewed
            again as they are.
 
 ONE SLIDE, ONE FINGERPRINT - the same one the audits use (course-factory/scripts/check_cache.py): the slide's own markup, its
@@ -70,6 +70,13 @@ place in the deck, the deck around the slides, every file of the module's assets
 kit_parts.js, kit3d_parts.js ...) and every file the slide names (its photographs, a 3D scene). A fix to one slide leaves
 every other slide's verdict standing; a changed stylesheet or script makes them all stale; a replaced photograph makes the
 slides that show it stale.
+
+A DESIGN CHANGE THAT CHANGES NOTHING ON SCREEN COSTS NO REVIEW. sign keeps a lossless copy of every unit's stop pictures
+(working_claude/_build/walk_signed/MNN/) and a second fingerprint of what the unit says - without the shared stylesheets,
+engines and fonts. A verdict made stale by those alone, whose freshly walked stops look the same as the pictures it was
+signed on (same size, same number of stops, SAME_LEVELS / SAME_SHARE), is carried over and recorded on it ("carried":
+from which fingerprint to which, how compared). Never carried: a unit whose words, notes, answer or pictures changed, one
+with an open fail, one the operator reopened, one with no kept picture.
 
 THE TASK PAGES ARE WALKED TOO (operator Aleksis Vejs, 2026-11-10: "add trainee task pages as well"). Every page of
 tasks\\ and assessment\\ (self-checks, the module check, the final assessment - never an answer key) is answered like a
@@ -82,9 +89,10 @@ walked: a changed page makes its own questions stale and no other page's, and no
 with no picture: verify fails it. Its questions are judged by TASK_RUBRIC. Everything else - the sheets a reviewer saw, the
 two rounds, the accept, who may sign - is the same machinery; "slide" below also stands for a task-page unit.
 
-TWO ROUNDS AT MOST. The first review, one fix, the review of what the fix changed - then no third: what still fails is the
-operator's, listed with its slide and stop (accept, or reopen). sign refuses a third round, and a fail on a slide that was
-renamed or removed still counts toward it.
+TWO ROUNDS AT MOST, A UNIT. The first review, one fix, the review of what the fix changed - then no third: what still fails
+is the operator's, listed with its slide and stop (accept, or reopen). A unit judged again after an open fail is in its
+next round; a new one, or one changed since a clean verdict, starts at its first. sign refuses only to judge again a unit
+still failing after its second.
 
 WHO IS WHO is an honour system the factory records, not one it can enforce: the reviewer is an AI agent that did not build
 or fix the module, the accept and the reopen are the operator's own decisions. sign refuses a reviewer named like a builder
@@ -113,6 +121,14 @@ if hasattr(sys.stdout, "reconfigure"):
 BATCH = 4
 MAX_ROUNDS = 2
 SALT = "walk"       # the walk's part of a fingerprint: no checker script is in it - a factory update is no change of a slide
+SIGNED_DIR = "walk_signed"       # in _build: each signed unit's pictures, to tell a design change nobody can see
+DESIGN = (".css", ".js", ".mjs", ".woff", ".woff2", ".ttf", ".otf")      # in assets\: the shared look and engines
+# "looks the same": a pixel counts when a colour channel moved by more than SAME_LEVELS (anti-aliasing), and no more than
+# SAME_SHARE of the picture may count (20 pixels of 1280 x 800). Measured on a 47-slide module, 112 stops: shot twice, 111
+# had not one pixel apart (a moving 3D scene the other); its words column moved 3 px, every changed picture had 7500 or
+# more; one letter of one word changed, 29 or more on every slide that showed it
+SAME_LEVELS = 24
+SAME_SHARE = 0.00002
 RUBRIC = [
     "Something visibly changes on each Next (the lit line, the figure, the question or its answer) - a stop that looks like the one before it is a fail. A slide whose words all show at once, with no Next to press, is correct: do not ask for its lines to be stepped.",
     "The picture shows what the lit line says (a bar rises when the line says it rises; the highlighted part is the part named).",
@@ -256,6 +272,105 @@ def fingerprints(path):
         return cc.sha(*[fp for _, fp in fps]), each, order
     page = cc.fingerprints(path, False, SALT)
     return (page[0][1] if page else cc.sha(cc.read(path))), each, order
+
+
+def own_fingerprints(path, deck):
+    """fingerprints() of what a unit SAYS, its shared design files and engines left out: {slide id: hash} of a deck, the
+    one hash of a page. It keeps the unit's markup (words, notes, answer), its place, the deck around the slides, every
+    other file of assets\\ and every picture or model the unit names. Comments and build stamps are not words"""
+    cc = _check_cache()
+    mod = cc.Module(str(path))
+    assets = os.path.join(mod.dir, "assets") + os.sep
+
+    def design(p):
+        return p.startswith(assets) and p.lower().endswith(DESIGN)
+
+    def plain(data):
+        return STAMP.sub("", COMMENT.sub("", data.decode("utf-8", "replace")))
+
+    def files(paths, seen):
+        out = []
+        for p in paths:
+            if p in seen or design(p):
+                continue
+            seen.add(p)
+            data = cc.read(p)
+            text = plain(data) if p.lower().endswith(cc.TEXT) else None
+            out.append(os.path.relpath(p, mod.dir) + ":" + cc.sha(data if text is None else text))
+            if text is not None:
+                out += files(mod.names(text), seen)
+        return out
+
+    def named(text):
+        return files(mod.names(text), set())
+
+    text = cc.read(str(path)).decode("utf-8", "replace")
+    loose = []                                              # assets\ but the pictures
+    for root, dirs, names in os.walk(assets):
+        dirs[:] = sorted(d for d in dirs if d.lower() != "img")
+        loose += [os.path.join(root, f) for f in sorted(names)]
+    base = cc.sha(*files(loose, set()))
+    spans = cc.slide_spans(text) if deck else []
+    if not spans:
+        page = plain(text.encode("utf-8"))
+        return cc.sha(base, page, *named(page))
+    ends = [s for s, _ in spans[1:]] + [len(text)]
+    shell = plain((text[:spans[0][0]] + "".join("<!--slide-->" + text[e:n] for (_, e), n in zip(spans, ends))).encode("utf-8"))
+    base = cc.sha(base, shell, *named(shell))
+    out = {}
+    for k, (s, e) in enumerate(spans):
+        unit = plain(text[s:e].encode("utf-8"))
+        m = re.search(r'\bid="([^"]+)"', unit[:unit.find(">") + 1])
+        if m and m.group(1) not in out:
+            out[m.group(1)] = cc.sha(base, "%d/%d" % (k + 1, len(spans)), unit, *named(unit))
+    return out
+
+
+def signed_dir(course, module):
+    return os.path.join(build_dir(course), SIGNED_DIR, mid(canon(course, module)))
+
+
+def keep_picture(folder, src):
+    """a lossless copy of a stop's picture in folder -> its file name (one file for equal pictures); None when it cannot be
+    made"""
+    try:
+        from PIL import Image, features
+        with open(src, "rb") as f:
+            sha = hashlib.sha256(f.read()).hexdigest()[:24]
+        webp = features.check("webp")
+        name = sha + (".webp" if webp else ".png")
+        out = os.path.join(folder, name)
+        if not os.path.isfile(out):
+            os.makedirs(folder, exist_ok=True)
+            im = Image.open(src).convert("RGB")
+            if webp:
+                im.save(out + ".tmp", "WEBP", lossless=True, quality=100, method=4)
+            else:
+                im.save(out + ".tmp", "PNG", optimize=True)
+            os.replace(out + ".tmp", out)
+        return name
+    except (ImportError, OSError, ValueError):
+        return None
+
+
+def prune_pictures(course, module, verdicts):
+    """the kept pictures no verdict names any more are dropped"""
+    folder = signed_dir(course, module)
+    used = {n for v in verdicts.values() for n in v.get("pictures") or []}
+    for p in glob.glob(os.path.join(folder, "*")):
+        if os.path.basename(p) not in used:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def pixels_off(a, b):
+    """the share of two pictures' pixels (Pillow images of one size) with a colour channel more than SAME_LEVELS apart"""
+    from PIL import ImageChops
+    r, g, bl = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).split()
+    worst = ImageChops.lighter(ImageChops.lighter(r, g), bl)
+    return worst.point(lambda v: 255 if v > SAME_LEVELS else 0).histogram()[255] / float(a.width * a.height)
 
 
 def walk_stamp(deck):
@@ -467,7 +582,77 @@ class Deck(object):
                               "said": ""} for k, s in enumerate(page.get("result") or [], 1)]
         self.review = load_json(review_file(course, self.module), {}) or {}
         self.got = self.review.get("slides") or {}
-        self._older = None
+        self._older, self._own, self.wdir = None, {}, wdir
+        self.course = course
+        self._carry()
+
+    def own(self, sid):
+        """the unit's fingerprint without the shared design files and engines (own_fingerprints)"""
+        if self.is_task(sid):
+            page = self.page_of(sid)
+            if page not in self._own:
+                p = os.path.join(module_dir(self.course, self.module), *self.pages[page]["file"].split("/"))
+                self._own[page] = own_fingerprints(p, False)
+            return self._own[page]
+        if None not in self._own:
+            got = own_fingerprints(self.path, True) if self.path else {}
+            self._own[None] = got if isinstance(got, dict) else {}
+        return self._own[None].get(sid, "")
+
+    def as_signed(self, sid):
+        """what a verdict keeps to be carried over a design change: what the unit says and a copy of each stop's picture.
+        Nothing when a picture is missing - such a verdict is stale with the first change, as ever"""
+        stops = self.stops.get(sid) or []
+        if not stops or self.walked_as(sid) != self.now(sid):
+            return {}
+        folder = signed_dir(self.course, self.module)
+        kept = [keep_picture(folder, os.path.join(self.wdir, s["file"])) for s in stops]
+        return {"content": self.own(sid), "pictures": kept} if all(kept) else {}
+
+    def _looks_as_signed(self, sid, v):
+        """-> the largest share of pixels off among the unit's stops against the pictures it was signed on, or None when
+        they do not look the same (another number of stops or size, a picture not kept, too much moved)"""
+        stops, kept = self.stops.get(sid) or [], v.get("pictures") or []
+        if not kept or len(stops) != len(kept):
+            return None
+        folder, worst = signed_dir(self.course, self.module), 0.0
+        try:
+            from PIL import Image
+            for s, name in zip(stops, kept):
+                with Image.open(os.path.join(folder, name)) as a, Image.open(os.path.join(self.wdir, s["file"])) as b:
+                    if a.size != b.size:
+                        return None
+                    off = pixels_off(a, b)
+                if off > SAME_SHARE:
+                    return None
+                worst = max(worst, off)
+        except (ImportError, OSError, ValueError):
+            return None
+        return worst
+
+    def _carry(self):
+        """a verdict made stale by the shared design files or engines alone, whose stops look as they did when it was
+        signed, keeps standing for the unit as it is now - recorded on it. It is always compared with the pictures the
+        reviewer saw, never with an earlier carried ones"""
+        carried = False
+        for sid, v in self.got.items():
+            if (not self.path or self.gone(sid) or is_open(v) or v.get("reopened") or not v.get("content")
+                    or not v.get("fingerprint") or not self.stale(sid)):
+                continue
+            now = self.now(sid)
+            if not now or self.walked_as(sid) != now or v["content"] != self.own(sid):
+                continue
+            off = self._looks_as_signed(sid, v)
+            if off is None:
+                continue
+            v.setdefault("carried", []).append({
+                "from": v["fingerprint"], "to": now, "date": date.today().isoformat(),
+                "how": "what it says unchanged; %d stop picture(s) against those signed: at most %.4f %% of pixels more than "
+                       "%d levels off (limit %.4f %%)" % (len(v["pictures"]), 100 * off, SAME_LEVELS, 100 * SAME_SHARE)})
+            v["fingerprint"] = now
+            carried = True
+        if carried:
+            save_json(review_file(self.course, self.module), self.review)
 
     def is_task(self, sid):
         return sid in self.units or ("." in sid and sid not in self.each and sid not in self.walked)
@@ -518,11 +703,19 @@ class Deck(object):
         fps = self.walk.get("fingerprints")
         return fps.get(sid, self.walk.get("deck")) if isinstance(fps, dict) else None
 
-    def same_as_signed(self):
-        """nothing the deck or a task page shows changed since the last sign"""
-        if self.review.get("deck"):
-            return self.review["deck"] == self.whole and self.review.get("tasks", self.tasks_whole) == self.tasks_whole
-        return bool(self.got) and not self.stale(next(iter(self.got)))
+    def unit_round(self, sid):
+        """the walk round the unit's verdict stands at: 0 once reopened. A review from before the rounds were counted per
+        unit knows only the module's number: it is each open unit's"""
+        v = self.got[sid]
+        if v.get("reopened"):
+            return 0
+        if self.review.get("per_unit") or not is_open(v):
+            return int(v.get("round", 1))
+        return max(1, int(self.review.get("rounds", 1)))
+
+    def spent(self, units):
+        """the units among these still failing after their last round"""
+        return [s for s in units if s in self.got and is_open(self.got[s]) and self.unit_round(s) >= MAX_ROUNDS]
 
     def stale(self, sid):
         """the unit changed after its verdict. A slide's verdict from before the fingerprints stands only for the deck it
@@ -1352,7 +1545,7 @@ def _verdict(sid, r):
 def sign(course, module, review_path, built_by=None):
     """-> (exit code, [lines]). Writes MNN_walk_review.json from the reviewer's JSON: 0 signed and clean, 1 signed with open
     fails, 2 refused (bad input, a builder's or fixer's own signature, a slide the reviewer was not shown as it is now, a
-    verdict that already stands), 3 refused (a third round). built_by: one name or several - who built and who fixed"""
+    verdict that already stands), 3 refused (a unit's third round). built_by: one name or several - who built and who fixed"""
     d = Deck(course, module)
     if not d.path:
         return 2, ["walk_review: no deck for %s" % d.name]
@@ -1394,27 +1587,22 @@ def sign(course, module, review_path, built_by=None):
         return 2, ["walk_review: %s already has a verdict for what %s - a verdict is replaced only once the slide changes "
                    "(fix, build, prepare --stale) or the operator reopens it (walk_review.py reopen)"
                    % (", ".join(stands), "it shows now" if len(stands) == 1 else "they show now")]
-    # the round counts every fail still open - also one on a slide renamed or removed since
-    was_open = sorted(s for s, v in was.items() if is_open(v))
-    if not was:
-        rnd = 1
-    elif d.same_as_signed():                                 # more batches of the same review
-        rnd = max(1, int(prior.get("rounds", 1)))
-    elif not was_open:                                       # the last review ended clean: a new change, a new first round
-        rnd = 1
-    else:
-        rnd = int(prior.get("rounds", 1)) + 1
-    if rnd > MAX_ROUNDS:
-        return 3, ["walk_review: %s has had its %d walk rounds - no third. Still failing: %s" % (
-            d.name, MAX_ROUNDS, ", ".join(s if s in d.slides() else s + " (no longer in the deck)" for s in was_open)),
+    # rounds are a unit's own: one judged again after an open fail is in its next round, any other in its first
+    spent = d.spent(new)
+    if spent:
+        return 3, ["walk_review: %s - %s had %d walk rounds - no third. Still failing: %s" % (
+            d.name, ", ".join(d.short(spent)), MAX_ROUNDS, ", ".join(spent)),
             "  The operator's choice - %s" % choices(d.module)]
+    rounds = {s: d.unit_round(s) + 1 if s in was and is_open(was[s]) else 1 for s in new}
+    rnd = max(rounds.values())
     today = date.today().isoformat()
     slides = {}
     for sid in new:
         r = rv["slides"][sid]
         fails = [x for x in (r.get("fails") or []) if x.strip()]
         slides[sid] = {"ok": r["ok"] and not fails, "fails": fails or ([] if r["ok"] else ["(the reviewer failed this slide without saying why)"]),
-                       "fingerprint": seen[sid], "reviewed_by": by, "date": today, "round": rnd}
+                       "fingerprint": seen[sid], "reviewed_by": by, "date": today, "round": rounds[sid]}
+        slides[sid].update(d.as_signed(sid))
     kept, history = {}, list(prior.get("history") or [])
     for k, v in was.items():
         if k in slides:
@@ -1422,13 +1610,18 @@ def sign(course, module, review_path, built_by=None):
         if d.gone(k):                                        # its slide or question is gone: counted above, then out of the way
             history.append(dict(v, slide=k, left=today, why="no longer in the deck"))
         else:
+            if is_open(v):
+                v = dict(v, round=d.unit_round(k))
             # a verdict from before the fingerprints: it stands for the deck it was signed for, and for no other
             kept[k] = v if v.get("fingerprint") else dict(v, fingerprint="signed-for-an-older-deck" if d.stale(k) else d.now(k))
+    every = dict(kept, **slides)
     out = dict({k: v for k, v in prior.items() if k == "reopened"}, deck=d.whole, tasks=d.tasks_whole, reviewed_by=by,
-               built_by=builders[0], builders=builders, date=today, rounds=rnd, slides=dict(kept, **slides))
+               built_by=builders[0], builders=builders, date=today, per_unit=True,
+               rounds=max(int(v.get("round", 1)) for v in every.values()), slides=every)
     if history:
         out["history"] = history
     save_json(review_file(course, d.module), out)
+    prune_pictures(course, d.module, every)
     d = Deck(course, d.module)
     bad = d.open()
     head = "walk_review: signed %s by %s (round %d of %d; built by %s) - %s reviewed now%s" % (
@@ -1436,11 +1629,15 @@ def sign(course, module, review_path, built_by=None):
         "; %s kept the verdict it has (unchanged since)" % ", ".join(stands) if stands else "")
     if not bad:
         return 0, [head]
-    if rnd < MAX_ROUNDS:
-        head += "; OPEN FAILS on %s - fix them, build, then prepare --stale and ONE more review of what changed" % ", ".join(bad)
-        return 1, [head] + ["  " + x for x in _fails(d)]
-    head += "; OPEN FAILS on %s - that was the last round" % ", ".join(bad)
-    return 1, [head] + ["  " + x for x in _fails(d)] + ["  The operator's choice - %s" % choices(d.module)]
+    spent = d.spent(bad)
+    left = [s for s in bad if s not in spent]
+    head += "; OPEN FAILS on %s" % ", ".join(bad)
+    if left:
+        head += " - fix %s, build, then prepare --stale and ONE more review of what changed" % (
+            ", ".join(left) if spent else "them")
+    if spent:
+        head += " - that was the last round%s" % (" for %s" % ", ".join(spent) if left else "")
+    return 1, [head] + ["  " + x for x in _fails(d)] + (["  The operator's choice - %s" % choices(d.module)] if spent else [])
 
 
 def verify(course, module, slides=None):
@@ -1457,12 +1654,13 @@ def verify(course, module, slides=None):
     judged = [s for s in need if s in got]
     stale = [s for s in judged if d.stale(s)]
     if stale:
+        spent = d.spent(stale)
         return False, "stale", ("walk review stale for %s - %d of %d slide(s)%s changed after the review: %s; build, then "
                                 "walk_review.py prepare --stale shows the reviewer only those%s" % (
                                     d.name, len(stale), len(judged), " and task-page screen(s)" if d.units else "",
                                     ", ".join(d.short(stale)),
-                                    " (the two rounds are used: the operator reopens it first - walk_review.py reopen)"
-                                    if int(d.review.get("rounds", 1)) >= MAX_ROUNDS and d.open() else ""))
+                                    " (%s had its two rounds: the operator reopens it first - walk_review.py reopen)"
+                                    % ", ".join(spent) if spent else ""))
     gaps = [s for s in need if s not in got]
     if gaps or not need:
         return False, "incomplete", "walk review incomplete for %s - not reviewed: %s%s" % (
@@ -1470,11 +1668,18 @@ def verify(course, module, slides=None):
             else " (the walk has no picture of every one: build, then walk_review.py prepare --stale)")
     bad = [s for s in judged if is_open(got[s])]
     if bad:
-        last = int(d.review.get("rounds", 1)) >= MAX_ROUNDS
+        spent = d.spent(bad)
+        left = [s for s in bad if s not in spent]
+        if not spent:
+            then = ": fix them, build, and one more review of what changed"
+        else:
+            then = ", no third%s: the operator accepts what is left or reopens it (walk_review.py accept / reopen)" % (
+                " on %s" % ", ".join(spent) if left else "")
+            if left:
+                then += "; fix %s, build, and one more review of what changed" % ", ".join(left)
         return False, "failing", "walk review failing for %s - open fails on %s (%s) - round %s of %d%s" % (
-            d.name, ", ".join(bad), "; ".join(got[bad[0]].get("fails") or ["not ok"])[:160], max(1, int(d.review.get("rounds", 1))), MAX_ROUNDS,
-            ", no third: the operator accepts what is left or reopens it (walk_review.py accept / reopen)" if last
-            else ": fix them, build, and one more review of what changed")
+            d.name, ", ".join(bad), "; ".join(got[bad[0]].get("fails") or ["not ok"])[:160],
+            max(1, max(d.unit_round(s) for s in bad)), MAX_ROUNDS, then)
     pending = ai_unchecked(course, module)
     if pending:
         return False, "ai_unchecked", ("AI picture(s) of %s not checked by a person: %s - walk_review.py ai-check <course> "
@@ -1522,10 +1727,11 @@ def accept(course, module, by, why, slides=None, how=""):
         return 2, ["walk_review: no open fail to accept for %s%s" % (d.name, " on %s" % ", ".join(slides) if slides else "")]
     changed = [s for s in todo if d.stale(s)]
     if changed:
+        spent = d.spent(changed)
         return 2, ["walk_review: %s changed after the review (%s) - an accept is for what the reviewer saw; have it reviewed "
                    "first (build, prepare --stale)%s" % (
-                       d.name, ", ".join(changed), " - its two rounds are used, so reopen it for that: walk_review.py reopen "
-                       "<course> --module %s --by \"<operator>\"" % d.module if int(rv.get("rounds", 1)) >= MAX_ROUNDS else "")]
+                       d.name, ", ".join(changed), " - %s had its two rounds, so reopen it for that: walk_review.py reopen "
+                       "<course> --module %s --by \"<operator>\"" % (", ".join(spent), d.module) if spent else "")]
     lines = []
     for s in todo:
         d.got[s]["accepted"] = dict({"by": str(by).strip(), "date": date.today().isoformat(), "why": str(why).strip(),
@@ -1536,8 +1742,8 @@ def accept(course, module, by, why, slides=None, how=""):
 
 
 def reopen(course, module, by, how=""):
-    """-> (exit code, [lines]). The operator has the leftovers fixed after all: the rounds start again, and the open
-    slides may be reviewed again as they are"""
+    """-> (exit code, [lines]). The operator has the leftovers fixed after all: the open units' rounds start again, and
+    they may be reviewed again as they are"""
     d = Deck(course, module)
     rv = d.review
     if not rv:
@@ -1552,7 +1758,7 @@ def reopen(course, module, by, how=""):
         if d.gone(s):
             rv.setdefault("history", []).append(dict(d.got.pop(s), slide=s, left=today, why="no longer in the deck"))
         else:
-            v["reopened"] = True
+            v["reopened"], v["round"] = True, 0
             again.append(s)
     rv["rounds"] = 0
     rv.setdefault("reopened", []).append(dict({"by": str(by).strip(), "date": today, "slides": again}, **({"how": how} if how else {})))

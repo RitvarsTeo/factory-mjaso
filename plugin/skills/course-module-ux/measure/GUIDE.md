@@ -198,7 +198,9 @@ on the machine, in which case the browser console is the only syntax check you h
 1280 × 800 and lays every stop of every slide out as a contact sheet for one look (`--stale`: only the
 slides with no verdict for what they show now - the walk keeps each slide's fingerprint, the one the audits'
 cache uses (`check_cache.py`: its markup, the module's stylesheet and scripts, the files it names), so a
-one-slide fix makes one slide stale and a changed stylesheet all of them); `walk_review.py sign --built-by
+one-slide fix makes one slide stale and a changed stylesheet all of them - until the walk shows a stop looks as it did
+when signed, and its words, notes and answer are unchanged: then the verdict is carried over and recorded);
+`walk_review.py sign --built-by
 "<who built it>"` (once more for each fixer) records the reviewer's answer, who reviewed and who built, and
 refuses a builder's or fixer's own, and a slide that is not what its sheet showed; `walk_review.py verify`
 exits 0 only when every slide of the deck was walked and reviewed as it is. **The task pages are part of it**:
@@ -207,7 +209,7 @@ every page of `tasks\` and `assessment\` like a trainee and saves each question 
 1024 × 768, answered wrong, answered right, and the page's last screen; `prepare` makes one sheet per
 question (`<page>.<question>`) and per last screen (`<page>.result`) and gives the reviewer a task rubric
 beside the deck's; a page is one fingerprint, so a changed page makes only its own questions stale; a page
-never walked or never reviewed is `incomplete`. Two rounds at most; what still
+never walked or never reviewed is `incomplete`. Two rounds at most a slide or screen; what still
 fails the operator - never an agent - accepts on record (`walk_review.py accept --by --why`) or has fixed
 (`reopen`). The final assessment is `--module final`. The build prints `NOT DONE` until it is
 signed and fresh (`course-factory` `compile/GUIDE.md` 2i); the visual reviewer (agent `visual-reviewer`) looks at the
