@@ -2113,7 +2113,11 @@
           I.forEach(function (it) {
             var v = IV[it.id], on = !!st.shown[it.id] && !!st.at[it.id];
             ring(v.ring, on && st.mark[it.id] ? 5 : 0);
-            if (!on) { hideNow(v.g); return; }
+            if (!on) {
+              /* not shown yet, so in no cell yet: it waits inside the table, not on the drawing's corner, half outside it */
+              if (v.x == null) instant(v.g, function () { v.g.style.transform = 'translate(' + (gx0 + cw * s.cols.length / 2).toFixed(1) + 'px,' + (gy0 + chh * s.rows.length / 2).toFixed(1) + 'px)'; });
+              hideNow(v.g); return;
+            }
             var a = st.at[it.id], grp = per[a.join(',')], j = grp.indexOf(it.id), y = gy0 + (a[1] + 0.5) * chh - (lift[a.join(',')] || 0) / 2, x = gx0 + (a[0] + 0.5) * cw;
             if (grp.length === 2) { var h0 = IV[grp[0]].c.h, h1 = IV[grp[1]].c.h, gap = base * 0.2; y += j ? (h0 + gap) / 2 : -(h1 + gap) / 2; }
             var was = v.g.style.opacity === '1';
