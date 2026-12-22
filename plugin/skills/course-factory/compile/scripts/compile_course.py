@@ -317,7 +317,9 @@ def credit_rows(root, infos):
             d = os.path.join(md, sub)
             for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
                 if f.endswith(".html") and not f.startswith("_"):
-                    shown += [x for x in IMG_REF.findall(read(os.path.join(d, f))) if x not in shown]
+                    text = read(os.path.join(d, f))
+                    shown += [x for x in IMG_REF.findall(text) + [r[14:] for r in cm.packed.pictures(text) if r.startswith("../assets/img/")]
+                              if x not in shown]
         for f in shown:
             m = meta.get(f) or {}
             line = cm.credit_line(m) if m and not cm.is_generated(m) else ""

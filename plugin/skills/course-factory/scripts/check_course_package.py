@@ -69,6 +69,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import workspace  # noqa: E402
+import packed  # noqa: E402
 import ilo_map  # noqa: E402
 import design_choices  # noqa: E402  - the operator's design choices are theirs, not problems (L26, 2.30.0)
 import classroom_files  # noqa: E402  - the instructor-only classroom\ folder (prepare.json, forms\) the tablet app reads on publish
@@ -653,6 +654,8 @@ def check(folder):
                 if trainee and f.lower().endswith((".html", ".htm")) and ANSWER_ATTR.search(text):
                     probs.append("%s (a trainee page) carries its answers in the page (data-correct / data-answer) - they can be read without doing "
                                  "the task; mark answers with data-key (classroom-system.json task_page.answer_keys)" % rel(p))
+                if f.lower().endswith((".html", ".htm")):         # a played task's photographs, packed in its page
+                    probs += ["%s: its picture %s - the task would show an empty panel" % (rel(p), x) for x in packed.missing(text, dp)]
                 for ref in refs:
                     path, kind = local(ref)
                     if kind == "internet":

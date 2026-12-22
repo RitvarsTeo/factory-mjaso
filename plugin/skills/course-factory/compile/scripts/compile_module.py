@@ -127,6 +127,7 @@ import figure_said  # noqa: E402
 import ilo_map  # noqa: E402
 import layout_fit  # noqa: E402
 import workspace  # noqa: E402
+import packed  # noqa: E402
 
 STYLES = ("tokens.css", "deck.css")           # the brand values, then the deck: frame and layouts (course-module-ui/templates)
 ENGINE = "gb_deck.js"                         # the deck engine, the picture viewer and the drawing fit (course-module-ux/assets)
@@ -1493,7 +1494,7 @@ def ship_only_shown(mdir):
         for f in fs:
             if f.lower().endswith(SHOWN_EXT) and not f.startswith("_"):     # a record (_photo_meta.json ...) shows nothing
                 p = os.path.join(dp, f)
-                texts.append((os.path.relpath(p, mdir).replace("\\", "/"), io.open(p, encoding="utf-8", errors="replace").read()))
+                texts.append((os.path.relpath(p, mdir).replace("\\", "/"), packed.unpacked(io.open(p, encoding="utf-8", errors="replace").read())))
     mp = os.path.join(img, "_photo_meta.json")
     try:
         meta = json.load(io.open(mp, encoding="utf-8")) if os.path.isfile(mp) else {}
@@ -1516,6 +1517,20 @@ def ship_only_shown(mdir):
     for name in left:
         move_record(img, os.path.join(img, UNUSED), name)
     return left, changed
+
+
+def lost_pictures(mdir):
+    """a problem for each picture a played task page names and would not show: its panel stays empty on the tablet"""
+    out = []
+    for sub in ("tasks", "assessment"):
+        for dp, dirs, fs in os.walk(os.path.join(mdir, sub)):
+            dirs[:] = [x for x in dirs if not x.startswith("_")]
+            for f in sorted(fs):
+                if f.lower().endswith(".html") and not f.startswith("_"):
+                    text = io.open(os.path.join(dp, f), encoding="utf-8", errors="replace").read()
+                    out += ["%s: its picture %s - the task would show an empty panel" % (
+                        os.path.relpath(os.path.join(dp, f), mdir).replace("\\", "/"), x) for x in packed.missing(text, dp)]
+    return out
 
 
 def other_modules(mdir):
@@ -4809,6 +4824,7 @@ def main(argv=None):
                   % (UNUSED, "\n".join("  - %s" % x for x in left)))
         if changed:
             print("\"used_in\" rewritten from where the pages show them (assets\\img\\_photo_meta.json): %s" % ", ".join(changed))
+        probs += lost_pictures(mdir)
     # L54 - every drawing whole and clean: checked by itself on every page just written, never left to memory
     if written and not o.no_drawing_check:
         import drawing_check

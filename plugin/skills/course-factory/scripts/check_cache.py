@@ -26,6 +26,8 @@ import os
 import re
 from urllib.parse import unquote
 
+import packed
+
 SLIDE_TAG = re.compile(r"<(?:section|div)\b[^>]*\bclass=\"(?:[^\"]*\s)?slide(?:\s[^\"]*)?\"", re.I)
 EXT = ("png|jpe?g|webp|gif|svg|avif|bmp|ico|json|html?|m?js|css|mp4|webm|ogg|mp3|wav|m4a|glb|gltf|bin|hdr|ktx2|"
        "woff2?|ttf|otf|txt|csv")
@@ -124,7 +126,7 @@ class Module(object):
 
     def refs(self, text):
         seen = set()
-        return sha(*[os.path.relpath(p, self.dir) + ":" + self.file_hash(p, seen) for p in self.names(text)])
+        return sha(*[os.path.relpath(p, self.dir) + ":" + self.file_hash(p, seen) for p in self.names(packed.unpacked(text))])
 
     def shared(self):
         """every file of assets\\ but the pictures (and what those files name)"""

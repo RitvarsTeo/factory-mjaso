@@ -245,6 +245,13 @@ def main():
         code, out = run(un)
         check("a picture left out of the package (assets/img/_unused/) is no part of it - its size and name are not the classroom's",
               code == 0 and "old big.jpg" not in out and "15 MB" not in out, out)
+        # a played task's photograph is named only in the page's packed data
+        import base64
+        gone = '<div data-play="%s"></div></body>' % base64.b64encode(b'{"photo":{"src":"../assets/img/lost.jpg"}}').decode("ascii")
+        tp = os.path.join("module01", "tasks", "sc1_keeping_the_cargo_liquid.html")
+        broken("a played task whose photograph is not there", lambda b: w(os.path.join(b, tp),
+               io.open(os.path.join(c, tp), encoding="utf-8").read().replace("</body>", gone)),
+               "sc1_keeping_the_cargo_liquid.html: its picture ../assets/img/lost.jpg is not there")
         # 2.58.0 - an EMPTY sync-tool folder beside the modules (Google Drive's .tmp.drivedownload) ships nothing: a note
         sy = os.path.join(tmp, "sync", "modules")
         shutil.copytree(c, sy)

@@ -395,6 +395,21 @@ URLF = re.compile(r"""url\(\s*["']?([^"')#?]+)""", re.I)
 PSEUDO = ("http://", "https://", "//", "data:", "mailto:", "tel:", "javascript:", "about:", "blob:")
 
 
+PACKED = re.compile(r'\bdata-play="([A-Za-z0-9+/=]+)"')
+PACKED_REF = re.compile(r'(?:\.\./)+assets/[^"\\()<>?#]+?\.(?:jpe?g|png|webp|gif|svg)\b', re.I)
+
+
+def packed_text(txt: str) -> str:
+    """what the played tasks of a page carry packed (data-play): their words and the names of their pictures"""
+    out = []
+    for m in PACKED.finditer(txt):
+        try:
+            out.append(base64.b64decode(m.group(1)).decode("utf-8"))
+        except ValueError:
+            continue
+    return "\n".join(out)
+
+
 def merged_view(repo: str, plat: dict) -> dict:
     """A map of MERGED asset path -> real file on disk.
 
@@ -443,6 +458,9 @@ def check_assets(repo: str, plat: dict, sets: dict, out: list, simulate: bool) -
             if here is None:
                 continue
             txt = read_text(f)
+            for target in sorted(set(PACKED_REF.findall(packed_text(txt)))):
+                if os.path.normpath(os.path.join(os.path.dirname(here), target)).replace("\\", "/").lower() not in view:
+                    out.append(Finding("assets", FAIL, rel(repo, f), 0, "missing in the merged asset root (a played task's picture): " + target))
             for rx in (REF, URLF):
                 for m in rx.finditer(txt):
                     target = m.group(1).strip()
@@ -509,6 +527,7 @@ def check_unshown_ai(repo: str, sets: dict, out: list) -> None:
     files = [f for r in roots for f in walk(r)]
     shown = "\n".join(read_text(f) for f in files if f.lower().endswith(SHOWN_EXT)
                       and os.path.basename(f) != "_photo_meta.json")
+    shown += "\n" + packed_text(shown)
     for f in files:
         if os.path.basename(f) != "_photo_meta.json" or UNDER_FOLDER.search(rel(repo, f)):
             continue
