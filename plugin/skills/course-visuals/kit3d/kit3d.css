@@ -5,6 +5,7 @@
 :root{
   --k3-navy:var(--navy,#0A2463);--k3-blue:var(--blue,#53A7DB);--k3-amber:var(--amber,#E9A51E);--k3-deep:var(--deep,#0A182E);
   --k3-white:var(--white,#fff);--k3-ink:var(--deep,#0A182E);--k3-pill:rgba(255,255,255,.96);--k3-tag-white:rgba(255,255,255,.92);
+  --k3-halo:rgba(255,255,255,.95);--k3-hair:rgba(10,36,99,.18);--k3-wash:rgba(10,36,99,.07);
   --k3-dark-pill:rgba(10,36,99,.92);--k3-dark-edge:rgba(255,255,255,.7);--k3-stem-edge:rgba(10,36,99,.55);
   --k3-red:var(--fig-hazard,var(--warn,#B4453A));--k3-green:var(--good,#12805A);--k3-shadow:rgba(10,24,46,.28);--k3-btn-shadow:rgba(10,24,46,.4);--k3-dot-shadow:rgba(0,0,0,.45)
 }
@@ -53,6 +54,45 @@
 .k3-pill[data-3d-part]::before{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:max(calc(100% + 12px),44px);transform:translateY(-50%)}
 .k3-pill[data-3d-part]:focus{outline:none}
 .k3-pill[data-3d-part]:focus-visible{outline:3px solid var(--k3-amber);outline-offset:3px}
+/* a few names stay at their parts as dark words on a thin leader, with a light halo so they read over any part */
+.k3-pill.k3-plain{background:none;border:0;border-radius:0;color:var(--k3-ink);padding:2px 5px;font-weight:700;
+  text-shadow:0 0 2px var(--k3-halo),0 0 4px var(--k3-halo),0 0 7px var(--k3-halo)}
+.k3-pill.k3-plain.k3-hl,.k3-pill.k3-plain.gb3d-on{background:none;color:var(--k3-navy);border:0;text-decoration:underline;
+  text-decoration-thickness:2px;text-underline-offset:3px}
+.k3-plainlab .k3-stem{width:1px;left:-.5px;background:var(--k3-ink);box-shadow:0 0 0 1px var(--k3-halo)}
+.k3-plainlab .k3-dot{width:8px;height:8px;left:-4px;top:-4px;background:var(--k3-ink);border:1.5px solid var(--k3-white)}
+/* many names: a numbered pin on each part (a white disc, a Navy ring, the number) and the names in a list beside the model */
+.k3-pill.k3-pin{left:-16px;top:-16px;width:32px;height:32px;max-width:none;padding:0;border:2px solid var(--k3-navy);border-radius:50%;
+  background:var(--k3-white);color:var(--k3-navy);display:flex;align-items:center;justify-content:center;font-size:18px;line-height:1;
+  font-weight:800;box-shadow:0 1px 3px var(--k3-shadow)}
+.k3-pill.k3-pin.k3-hl,.k3-pill.k3-pin.gb3d-on{background:var(--k3-navy);color:var(--k3-white);border-color:var(--k3-navy)}
+.k3-pill.k3-pin[data-3d-part]::before{left:-8px;right:-8px;height:44px}
+.k3-pn{pointer-events:none}
+.k3-lead{position:absolute;left:0;top:-.5px;width:0;height:1px;background:var(--k3-navy);transform-origin:0 50%;display:none}
+.k3-dot.k3-dot-sm{display:none;width:8px;height:8px;left:-4px;top:-4px;background:var(--k3-navy);border:1.5px solid var(--k3-white)}
+.k3-lab.k3-moved .k3-lead,.k3-lab.k3-moved .k3-dot-sm{display:block}
+.k3-list{position:absolute;z-index:3;display:none;box-sizing:border-box;margin:0;padding:0;color:var(--k3-ink);font-size:18px}
+.k3-list-right .k3-list{display:block;right:0;top:60px;bottom:0;width:var(--k3-lw);padding:0 14px 8px 12px;overflow:hidden auto}
+.k3-list-under .k3-list{display:block;left:0;right:0;bottom:0;height:var(--k3-lh);padding:4px 14px 0;column-gap:24px;overflow:hidden}
+.k3-list:empty{visibility:hidden}
+.k3-row{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;box-sizing:border-box;margin:0;padding:6px 6px;background:none;
+  border:0;border-top:1px solid var(--k3-hair);border-radius:0;font:inherit;font-size:18px;line-height:1.2;color:inherit;text-align:left;
+  break-inside:avoid;-webkit-appearance:none;appearance:none}
+button.k3-row{cursor:pointer}
+.k3-row:first-child{border-top-color:transparent}
+.k3-rn{flex:0 0 auto;width:1.7em;height:1.7em;line-height:1.7em;text-align:center;border-radius:50%;font-weight:700;color:var(--k3-navy);
+  font-variant-numeric:tabular-nums}
+.k3-rt{font-weight:500}
+.k3 .k3-row.k3-hl,.k3 .k3-row.gb3d-on{background:var(--k3-wash);outline:0;font-weight:700}
+.k3 .k3-row.k3-hl .k3-rt,.k3 .k3-row.gb3d-on .k3-rt{font-weight:700}
+.k3-row.k3-hl .k3-rn,.k3-row.gb3d-on .k3-rn{background:var(--k3-navy);color:var(--k3-white)}
+.k3-row:focus{outline:none}
+.k3-row:focus-visible{outline:3px solid var(--k3-blue);outline-offset:-3px}
+.k3-list-right canvas,.k3-list-right .k3-labels{width:calc(100% - var(--k3-lw))}
+.k3-list-under canvas,.k3-list-under .k3-labels{height:calc(100% - var(--k3-lh))}
+.k3-list-right .k3-ctl{right:calc(var(--k3-lw) + 16px);max-width:calc(100% - var(--k3-lw) - 92px)}
+.k3-list-under .k3-ctl{bottom:calc(var(--k3-lh) + 12px)}
+.gb-fs3d .k3-list-right .k3-ctl{right:calc(var(--k3-lw) + 16px)}
 .k3-ctl{position:absolute;right:16px;bottom:16px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;max-width:calc(100% - 92px)}
 .k3-btn{min-height:56px;min-width:56px;padding:0 22px;border-radius:2px;border:1px solid var(--k3-white);background:var(--k3-navy);
   color:var(--k3-white);font-weight:700;font-size:18px;line-height:1.1;font-family:inherit;cursor:pointer;

@@ -1052,7 +1052,7 @@
     cam.updateMatrixWorld();
   };
   P.resize = function () {
-    var S = this, W = S.wrap.clientWidth || 640, H = S.wrap.clientHeight || 400;
+    var S = this, vs = S.viewSize(S.wrap.clientWidth || 640, S.wrap.clientHeight || 400), W = vs.w, H = vs.h;
     if (W === S.W && H === S.H) { return false; }
     S.W = W; S.H = H;
     S.size(W, H);
@@ -1347,6 +1347,12 @@
   P.labelsMake = function () {
     var S = this, defs = (S.spec.labels || []).concat(S.autoLabels), nSpec = (S.spec.labels || []).length;
     S.labels = [];
+    /* the names of parts: four or more are numbered pins on the parts with the names in a list beside the model (a pin
+       covers a point, not a part); fewer stay at the part as dark words on a thin leader. A reading, a dimension (tag) and a
+       numbered stop keep their own look. "label_style": "words" is the old plates, "pins" / "plain" force one. */
+    var nameDefs = defs.filter(function (ld) { return !ld.tag && ld.n == null; }), style = S.spec.label_style;
+    S.labelStyle = style === 'words' ? 'words' : style === 'pins' || style === 'plain' ? style : (nameDefs.length >= 4 ? 'pins' : 'plain');
+    S.pinN = S.labelStyle === 'pins' ? nameDefs.length : 0;
     defs.forEach(function (ld, li) {
       var key = ld.part || '', p = S.parts[key], at = ld.at;
       if (!at && p) {
@@ -1362,18 +1368,77 @@
         side: ld.side === 1 || ld.side === -1 ? ld.side : 0, dx0: num(ld.dx, 0), ups: ld.up_steps || null,
         isUp0: up > 0, base0: Math.abs(up),
         oy: num(ld.oy, 0), pw: 0, ph: 0, tapOnly: !!ld.tap_only, auto: li >= nSpec };
-      L.el = el('div', 'k3-lab k3-off', S.labelLayer);        /* not drawn until the first frame places it */
-      if (!L.tag) { L.stem = el('div', 'k3-stem', L.el); L.dot = el('div', 'k3-dot', L.el); }
-      L.pill = el('div', 'k3-pill' + (L.tag ? ' k3-tag' : '') + (L.tag && String(ld.text).length > 24 ? ' k3-wrap' : '') +
-        (L.small ? ' k3-sm' : '') + (ld.tone ? ' k3-' + ld.tone : ''), L.el);     /* a long value tag wraps (IGF M15) */
+      L.pin = S.labelStyle === 'pins' && !L.tag && ld.n == null;
+      L.plain = S.labelStyle === 'plain' && !L.tag && ld.n == null;
+      L.el = el('div', 'k3-lab k3-off' + (L.plain ? ' k3-plainlab' : ''), S.labelLayer);        /* not drawn until the first frame places it */
+      if (L.pin) { L.stem = el('div', 'k3-lead', L.el); L.dot = el('div', 'k3-dot k3-dot-sm', L.el); }
+      else if (!L.tag) { L.stem = el('div', 'k3-stem', L.el); L.dot = el('div', 'k3-dot', L.el); }
+      L.pill = el('div', 'k3-pill' + (L.pin ? ' k3-pin' : '') + (L.plain ? ' k3-plain' : '') + (L.tag ? ' k3-tag' : '') +
+        (L.tag && String(ld.text).length > 24 ? ' k3-wrap' : '') +
+        (L.small && !L.pin ? ' k3-sm' : '') + (ld.tone && !L.pin ? ' k3-' + ld.tone : ''), L.el);     /* a long value tag wraps (IGF M15) */
       if (ld.n != null) { el('span', 'k3-n', L.pill).textContent = String(ld.n); }   /* a numbered stop on the path */
-      L.pill.appendChild(d.createTextNode(ld.text));
+      if (L.pin) { L.pill.setAttribute('aria-label', ld.text); L.num = el('span', 'k3-pn', L.pill); }
+      else { L.pill.appendChild(d.createTextNode(ld.text)); }
       if (key && ((p && p.pick) || (S.spec.groups && S.spec.groups[key]))) {
         L.pill.setAttribute('data-3d-part', key);
         L.pick = true;
       }
       S.labels.push(L);
     });
+    if (S.pinN) { S.listMake(); }
+  };
+  /* the names of the pins, a plain list beside the model (under it in a narrow box): number, name, a hairline between rows */
+  P.listMake = function () {
+    var S = this;
+    S.list = el('div', 'k3-list', S.wrap);
+    S.list.setAttribute('role', 'list');
+    S.listKey = '';
+    S.listLay = { lw: 0, lh: 0 };
+  };
+  /* where the list stands and how much of the box is left to the model: beside it in a wide box with room for every row,
+     else under it in as many columns as fit */
+  P.listLayout = function (WW, HH) {
+    var S = this, n = S.pinN, rowH = 44, lay, cols;
+    if (!S.list || !n) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
+    if (WW >= 860 && n * rowH + 64 <= HH) {
+      lay = { lw: clamp(Math.round(WW * 0.22), 230, 300), lh: 0, mode: 'right', cols: 1 };
+    } else {
+      cols = clamp(Math.floor((WW - 16) / 220), 1, 4);
+      lay = { lw: 0, lh: Math.ceil(n / cols) * rowH + 8, mode: 'under', cols: cols };
+    }
+    return lay;
+  };
+  P.listApply = function (lay) {
+    var S = this;
+    if (!S.list) { return; }
+    S.listLay = lay;
+    setCls(S.wrap, 'k3-list-right', lay.mode === 'right');
+    setCls(S.wrap, 'k3-list-under', lay.mode === 'under');
+    S.wrap.style.setProperty('--k3-lw', lay.lw + 'px');
+    S.wrap.style.setProperty('--k3-lh', lay.lh + 'px');
+    S.list.style.columnCount = lay.cols > 1 ? String(lay.cols) : '';
+  };
+  /* the size of the picture itself: the box less its list */
+  P.viewSize = function (WW, HH) {
+    var S = this, lay = S.listLayout(WW, HH);
+    S.listApply(lay);
+    return { w: Math.max(64, WW - lay.lw), h: Math.max(48, HH - lay.lh) };
+  };
+  /* the rows, for the pins now in use (a step may name only some parts); rebuilt only when they change */
+  P.listSync = function (pins) {
+    var S = this, key = pins.map(function (l) { return l.text + '|' + l.key + '|' + (l.pick ? 1 : 0); }).join(';');
+    if (!S.list || key === S.listKey) { return; }
+    S.listKey = key;
+    while (S.list.firstChild) { S.list.removeChild(S.list.firstChild); }
+    pins.forEach(function (l, i) {
+      var row = el(l.pick ? 'button' : 'div', 'k3-row', S.list);
+      if (l.pick) { row.type = 'button'; row.setAttribute('data-3d-part', l.key); row.setAttribute('aria-pressed', 'false'); }
+      else { row.setAttribute('role', 'listitem'); }
+      el('b', 'k3-rn', row).textContent = String(i + 1);
+      el('span', 'k3-rt', row).appendChild(d.createTextNode(l.text));
+      l.row = row;
+    });
+    S.pillsLit();
   };
   P.pillsLit = function () {
     var S = this;
@@ -1381,6 +1446,10 @@
       var on = !!l.key && !!S.lit[l.key] && (!S.sel || S.keysOf(S.sel).indexOf(l.key) >= 0);
       setCls(l.pill, 'k3-hl', on);
       if (l.pick && !S.wired) { l.pill.setAttribute('aria-pressed', S.sel === l.key ? 'true' : 'false'); }
+      if (l.pin && l.row) {
+        setCls(l.row, 'k3-hl', on);
+        if (l.pick && !S.wired) { l.row.setAttribute('aria-pressed', S.sel === l.key ? 'true' : 'false'); }
+      }
     });
   };
   P.labelShown = function (l) {
@@ -1441,6 +1510,15 @@
     ssig = vsig + '|' + S.step + '|' + (S.sel || '') + '|' + (S.labelsOff ? 1 : 0) + '|' + Object.keys(S.lit).join(',') + '|' + ssig.join(',');
     if (ssig === S.labSig && S.setFull && !S.tween && !S.occSkipped) { return; }
     S.labMoving = vsig !== S.labViewSig; S.labViewSig = vsig; S.occSkipped = false;
+    if (S.pinN) {                                      /* the pins in use are numbered in turn; the list names them */
+      var inUse = [];
+      S.labels.forEach(function (l) {
+        if (!l.pin || !S.labelShown(l)) { return; }
+        inUse.push(l);
+        if (l.num0 !== inUse.length) { l.num0 = inUse.length; l.num.textContent = String(inUse.length); }
+      });
+      S.listSync(inUse);
+    }
     S.labels.forEach(function (l, li) {
       l.idx = li;
       var s = S.labelShown(l);
@@ -1464,9 +1542,38 @@
       S.cap.style.display = cap ? '' : 'none';
     }
     S.settle();
+    if (S.pinN) { S.settlePins(); }
     S.labSig = S.occSkipped ? '' : ssig;
     if (S.occSkipped) { S.schedule(); }
     if (W && H) { S.labelLayer.style.visibility = 'visible'; }
+  };
+  /* Pins that touch are pushed apart, no further than they must go; one that left its point is joined to it by a hairline.
+     A pin never leaves the picture. */
+  P.settlePins = function () {
+    var S = this, W = S.W, H = S.H, R = 16, D = 2 * R + 4, ps = S.labels.filter(function (l) { return l.pin && l.shown; }), i, j, k, a, b, dx, dy, dd, m, moved;
+    ps.forEach(function (l) { l.px = l.sx; l.py = l.sy; });
+    for (k = 0; k < 16; k++) {
+      moved = false;
+      for (i = 0; i < ps.length; i++) {
+        for (j = i + 1; j < ps.length; j++) {
+          a = ps[i]; b = ps[j];
+          dx = b.px - a.px; dy = b.py - a.py; dd = Math.sqrt(dx * dx + dy * dy);
+          if (dd >= D) { continue; }
+          if (dd < 0.5) { dx = Math.cos(i * 2.4 + j); dy = Math.sin(i * 2.4 + j); dd = 1; }
+          m = (D - dd) / 2 + 0.5;
+          a.px -= dx / dd * m; a.py -= dy / dd * m; b.px += dx / dd * m; b.py += dy / dd * m;
+          moved = true;
+        }
+      }
+      ps.forEach(function (l) { l.px = clamp(l.px, R + 2, Math.max(R + 2, W - R - 2)); l.py = clamp(l.py, R + 2, Math.max(R + 2, H - R - 2)); });
+      if (!moved) { break; }
+    }
+    ps.forEach(function (l) {
+      var ox = l.px - l.sx, oy = l.py - l.sy, dist = Math.sqrt(ox * ox + oy * oy), away = dist > 12;
+      l.pill.style.transform = dist > 0.5 ? 'translate(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px)' : '';
+      setCls(l.el, 'k3-moved', away);
+      if (away) { l.stem.style.width = Math.max(0, dist - R).toFixed(1) + 'px'; l.stem.style.transform = 'rotate(' + Math.atan2(oy, ox).toFixed(4) + 'rad)'; }
+    });
   };
   /* Every label that touches another pill, stem or dot, a control, the Full screen button, the top-right corner
      or the box edge tries other stem lengths, the other side of its point and a sideways shift, and takes the place
@@ -1502,6 +1609,7 @@
         r0 = res[j];
         if (l.sx > r0.x1 && l.sx < r0.x2 && l.sy > r0.y1 && l.sy < r0.y2) { l.shown = false; setCls(l.el, 'k3-off', true); return; }
       }
+      if (l.pin) { return; }                            /* a pin has its own small settle (settlePins) */
       if (!l.pw) { l.pw = l.pill.offsetWidth; l.ph = l.pill.offsetHeight; }
       var u0 = l.ups && l.ups[S.step] != null ? l.ups[S.step] : null;     /* "up_steps": {"1": -40} - this step's stem */
       l.isUp = u0 != null ? u0 > 0 : l.isUp0; l.base = u0 != null ? Math.abs(u0) : l.base0;
@@ -1887,6 +1995,17 @@
       S.select(t.getAttribute('data-3d-part'));
       if (e.detail && t.blur) { t.blur(); }
     });
+    if (S.list) {                                      /* a row of the list: the same as its pin */
+      S.listen(S.list, 'click', function (e) {
+        if (S.wired) { return; }
+        var t = e.target;
+        while (t && t !== S.list && !(t.getAttribute && t.getAttribute('data-3d-part'))) { t = t.parentNode; }
+        if (!t || t === S.list) { return; }
+        e.preventDefault(); e.stopPropagation();
+        S.select(t.getAttribute('data-3d-part'));
+        if (e.detail && t.blur) { t.blur(); }
+      });
+    }
     S.listen(S.labelLayer, 'keydown', function (e) {
       if (S.wired) { return; }
       var t = e.target, k0 = e.key || '';
@@ -1955,6 +2074,7 @@
     S.prepared = true;
     try {
       var sz = S.measureHidden(), pw = sz.w || 64, ph = sz.h || 48;
+      if (S.pinN && sz.w && sz.h) { sz = S.viewSize(sz.w, sz.h); pw = sz.w; ph = sz.h; }
       S.size(pw, ph);
       S.camera.aspect = pw / ph; S.camera.updateProjectionMatrix();
       S.W = pw; S.H = ph;

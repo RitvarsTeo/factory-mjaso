@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""test_kit3d_look.py - what the 3D kit shows: names as numbered pins with a list, a few names as dark words on a leader,
+quiet buttons, the soft ground, the detailed tank part, the cable part.
+
+    python -I test_kit3d_look.py [--skills <folder holding course-visuals and course-module-ui>]
+
+Serves plugin/skills (or the folder given: an older copy of the kit, to prove a check fails on it) on a free port and drives
+headless Chrome with shot3d.mjs. Needs Node and Chrome; about a minute.
+"""
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.parse
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+HERE = os.path.dirname(os.path.abspath(__file__))
+KIT = os.path.dirname(HERE)
+SKILLS = os.path.dirname(os.path.dirname(KIT))
+if "--skills" in sys.argv:
+    SKILLS = sys.argv[sys.argv.index("--skills") + 1]
+SHOT = os.path.join(HERE, "shot3d.mjs")
+FAILS = []
+TMP = tempfile.mkdtemp(prefix="test_kit3d_look_")
+
+
+def check(what, ok, detail=""):
+    print(("PASS  " if ok else "FAIL  ") + what + ("" if ok else "  -> %s" % (detail,)))
+    if not ok:
+        FAILS.append(what)
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        p = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
+        if p.startswith("/_tmp/"):
+            return os.path.join(TMP, p[len("/_tmp/"):])
+        return super().translate_path(path)
+
+    def log_message(self, *a):
+        pass
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        pass
+
+
+srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=SKILLS))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = "http://127.0.0.1:%d/" % srv.server_address[1]
+STUDIO = BASE + "course-visuals/kit3d/studio3d.html?spec=examples/%s.kit3d.json&w=%d&h=%d"
+TSTUDIO = BASE + "course-visuals/kit3d/studio3d.html?spec=/_tmp/%s.kit3d.json&w=%d&h=%d"
+J = "JSON.stringify(%s)"
+
+
+def run(plan, *args):
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+        json.dump(plan, f)
+    try:
+        p = subprocess.run(["node", SHOT, f.name] + list(args), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=400)
+    finally:
+        os.remove(f.name)
+    out = []
+    for line in p.stdout.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r.get("probe"), str):
+            try:
+                r["probe"] = json.loads(r["probe"])
+            except ValueError:
+                pass
+        out.append(r)
+    if len(out) < len(plan):
+        out += [{"error": "no answer: " + (p.stderr or p.stdout)[-300:]}] * (len(plan) - len(out))
+    return out
+
+
+def write(name, spec):
+    with open(os.path.join(TMP, name + ".kit3d.json"), "w", encoding="utf-8") as f:
+        json.dump(spec, f)
+
+
+def example(name):
+    with open(os.path.join(SKILLS, "course-visuals", "kit3d", "examples", name + ".kit3d.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def spec_with(base, **kw):
+    s = json.loads(json.dumps(base))
+    s.update(kw)
+    return s
+
+
+PLANS = {}
+
+
+def plan(name, shots, *args):
+    PLANS[name] = (shots, args)
+
+
+# ---------------------------------------------------------------- step 1: pins, the list, dark words
+LABELS = r"""(function () {
+  var S = k3.scene, wr = S.wrap.getBoundingClientRect(), cv = S.wrap.querySelector('canvas').getBoundingClientRect(), o = {};
+  function rc(e) { var r = e.getBoundingClientRect(); return [r.left - wr.left, r.top - wr.top, r.width, r.height]; }
+  var pins = [].slice.call(S.wrap.querySelectorAll('.k3-lab:not(.k3-off) .k3-pin'));
+  var rows = [].slice.call(S.wrap.querySelectorAll('.k3-list .k3-row'));
+  var list = S.wrap.querySelector('.k3-list');
+  o.pins = pins.length; o.pinText = pins.map(function (e) { return e.textContent; });
+  o.rows = rows.length; o.rowText = rows.map(function (e) { return e.textContent; });
+  o.rowH = rows.map(function (e) { return Math.round(e.getBoundingClientRect().height); });
+  o.rowPick = rows.every(function (e) { return !!e.getAttribute('data-3d-part'); });
+  o.listR = list && list.offsetWidth ? rc(list) : null;
+  o.canvas = [Math.round(cv.left - wr.left), Math.round(cv.top - wr.top), Math.round(cv.width), Math.round(cv.height)];
+  o.wrap = [Math.round(wr.width), Math.round(wr.height)];
+  o.size = k3.info().size;
+  var bad = [];
+  pins.forEach(function (a, i) { var ra = a.getBoundingClientRect();
+    if (ra.left < wr.left - 1 || ra.right > cv.right + 1 || ra.top < wr.top - 1 || ra.bottom > cv.bottom + 1) bad.push('edge ' + a.textContent);
+    pins.slice(i + 1).forEach(function (b) { var rb = b.getBoundingClientRect(), dx = (ra.left + ra.right - rb.left - rb.right) / 2, dy = (ra.top + ra.bottom - rb.top - rb.bottom) / 2;
+      if (Math.sqrt(dx * dx + dy * dy) < 30) bad.push(a.textContent + '/' + b.textContent); }); });
+  o.bad = bad;
+  o.tapPin = pins.length ? (function () { var cs = getComputedStyle(pins[0], '::before'); return [parseFloat(cs.width), parseFloat(cs.height)]; })() : null;
+  o.pinSize = pins.length ? [pins[0].offsetWidth, pins[0].offsetHeight] : null;
+  var plain = S.wrap.querySelector('.k3-lab:not(.k3-off) .k3-plain');
+  o.plain = !!plain;
+  if (plain) { var cs = getComputedStyle(plain), st = plain.parentNode.querySelector('.k3-stem');
+    o.plainBg = cs.backgroundColor; o.plainBorder = cs.borderTopWidth; o.plainColor = cs.color; o.stemW = st ? st.offsetWidth : null; }
+  var tag = S.wrap.querySelector('.k3-tag'); o.tag = tag ? getComputedStyle(tag).backgroundColor : null;
+  var plates = [].slice.call(S.wrap.querySelectorAll('.k3-lab:not(.k3-off) .k3-pill:not(.k3-tag):not(.k3-pin):not(.k3-plain)'));
+  o.plates = plates.length;
+  return o;
+})()"""
+CLICK_ROW = ("(function(){var r=document.querySelector('.k3-list .k3-row[data-3d-part]'),k=r.getAttribute('data-3d-part');r.click();"
+             "return k;})()")
+AFTER_ROW = J % ("(function(){var S=k3.scene,rs=[].slice.call(document.querySelectorAll('.k3-list .k3-row')),"
+                 "p=document.querySelector('.k3-pin.k3-hl');return {sel:k3.current(),rowHl:rs.filter(function(r){return r.className.indexOf('k3-hl')>=0;}).length,"
+                 "pressed:rs.filter(function(r){return r.getAttribute('aria-pressed')==='true';}).length,pinHl:!!p};})()")
+CLICK_LABELS = "[].slice.call(document.querySelectorAll('.k3-btn')).filter(function(x){return x.textContent==='Labels';})[0].click()"
+HIDE = J % ("(function(){var S=k3.scene,rs=[].slice.call(S.wrap.querySelectorAll('.k3-list .k3-row')).length;"
+            "return {pins:S.wrap.querySelectorAll('.k3-lab:not(.k3-off)').length,rows:rs};})()")
+
+write("words", spec_with(example("m02_tank"), label_style="words"))
+plan("labels", [
+    {"url": STUDIO % ("m02_tank", 1100, 640), "wait": "window.k3ready", "settle": 1200, "probe": J % LABELS},
+    {"do": CLICK_ROW, "settle": 1200, "probe": AFTER_ROW},
+    {"do": "k3.select(null)", "settle": 900, "probe": J % LABELS},
+    {"do": CLICK_LABELS, "settle": 900, "probe": HIDE},
+    {"url": STUDIO % ("m02_tank", 640, 520), "wait": "window.k3ready", "settle": 1200, "probe": J % LABELS},
+    {"url": STUDIO % ("kit_tank_c_layers", 900, 560), "wait": "window.k3ready", "settle": 1200, "probe": J % LABELS},
+    {"url": TSTUDIO % ("words", 1100, 640), "wait": "window.k3ready", "settle": 1200, "probe": J % LABELS},
+], "--w=1100", "--h=700")
+
+try:
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
+        futures = {name: ex.submit(run, shots, *args) for name, (shots, args) in PLANS.items()}
+        R = {name: fu.result() for name, fu in futures.items()}
+finally:
+    pass
+
+r = R["labels"]
+a, b, c, hid, n, plain, words = [(x.get("probe") or {}) for x in r]
+check("step 1: a scene with 4+ names shows numbered pins on the parts, no name plates",
+      a.get("pins", 0) >= 4 and a.get("plates") == 0 and all(t.strip().isdigit() for t in a.get("pinText") or ["x"]), a)
+check("step 1: the names are a plain list beside the model: one row each, number then name, picked rows",
+      a.get("rows", 0) >= 4 and a.get("rowPick") and (a.get("rowText") or [""])[0].replace(" ", "").startswith("1"), a)
+check("step 1: every row of the list is a target of 44 px or more", a.get("rowH") and min(a.get("rowH")) >= 44, a.get("rowH"))
+check("step 1: a pin is a 32 px disc with a 44 px tap area", a.get("pinSize") == [32, 32] and a.get("tapPin") and min(a["tapPin"]) >= 44, (a.get("pinSize"), a.get("tapPin")))
+lr = a.get("listR") or [0, 0, 0, 0]
+check("step 1: the list stands beside the picture (right of it), the picture is narrowed to make room, never covered",
+      lr[2] > 150 and a.get("canvas", [0, 0, 0])[2] + lr[2] <= (a.get("wrap") or [0])[0] + 1 and (a.get("size") or [0])[0] <= a["canvas"][2] + 1, a)
+check("step 1: pins do not touch each other and stay in the picture", a.get("bad") == [], a.get("bad"))
+check("step 1: a row selects its part, marks the row and the pin", b.get("sel") and b.get("rowHl") == 1 and b.get("pressed") == 1 and b.get("pinHl"), b)
+check("step 1: the Labels button hides the pins and the list", hid.get("pins") == 0 and hid.get("rows") == 0, hid)
+check("step 1: a measured value (B = 30 m) keeps its own look (amber tag)", bool(a.get("tag")) and "233" in (a.get("tag") or ""), a.get("tag"))
+nl = n.get("listR") or [0, 0, 0, 0]
+check("step 1: in a narrow box the list stands under the picture, not over it",
+      n.get("rows", 0) >= 4 and nl[1] >= (n.get("canvas") or [0, 0, 0, 0])[3] - 2 and nl[2] >= 400, n)
+check("step 1: with 1-3 names they stay at the part as dark words on a thin leader: no plate, no fill, no border",
+      plain.get("plain") and plain.get("pins") == 0 and plain.get("rows") == 0 and plain.get("plainBg") in ("rgba(0, 0, 0, 0)", "transparent")
+      and plain.get("plainBorder") == "0px" and (plain.get("stemW") or 9) <= 1, plain)
+check("step 1: \"label_style\": \"words\" brings the old plates back", words.get("pins") == 0 and words.get("plates", 0) >= 4, words)
+
+srv.shutdown()
+shutil.rmtree(TMP, ignore_errors=True)
+print()
+print("ALL PASS" if not FAILS else "%d FAILED: %s" % (len(FAILS), "; ".join(FAILS)))
+sys.exit(1 if FAILS else 0)

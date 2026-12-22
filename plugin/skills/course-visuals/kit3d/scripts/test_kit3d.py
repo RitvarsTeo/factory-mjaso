@@ -158,7 +158,7 @@ plan("fs", [
     {"url": STUDIO % ("m01_hull", 800, 500), "wait": "window.k3ready", "do": HELP, "settle": 300,
      "probe": J % "(function(){var b=document.querySelector('.k3-fs');return {btn:!!b,w:b&&b.offsetWidth,h:b&&b.offsetHeight}})()"},
     {"do": "document.querySelector('.k3-fs').click()", "settle": 900,
-     "probe": J % "(function(){k3.render();var s=document.getElementById('stage').getBoundingClientRect();return {w:s.width,h:s.height,size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed'),over:T3.overlaps()}})()"},
+     "probe": J % "(function(){k3.render();var s=document.getElementById('stage').getBoundingClientRect();var l=document.querySelector('.k3-list');return {w:s.width,h:s.height,lw:l&&l.offsetWidth&&l.getBoundingClientRect().left>s.width/2?l.offsetWidth:0,size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed'),over:T3.overlaps()}})()"},
     {"do": "document.querySelector('.k3-fs').click()", "settle": 900,
      "probe": J % "(function(){k3.render();return {size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed')}})()"},
 ], "--w=1280", "--h=720")
@@ -421,13 +421,16 @@ check("the Labels button again shows them", h.get("n", 0) >= 7 and h.get("presse
 r = R["framing"]
 for i, what in enumerate(("a small slide column 690 x 418", "a portrait box 600 x 800")):
     a = r[i].get("probe") or {}
-    check("framing in %s: the hull fills the width (>= 75 %%)" % what, (a.get("fill") or {}).get("w", 0) >= 0.75, a.get("fill"))
+    # the thirteen names of the hull stand in a list under the picture in a short box: the picture keeps what is left
+    need = 0.35 if i == 0 else 0.75
+    check("framing in %s: the hull fills the width (>= %d %%)" % (what, need * 100), (a.get("fill") or {}).get("w", 0) >= need, a.get("fill"))
     check("framing in %s: labels on their parts, touching nothing" % what, a.get("off") == [] and a.get("over") == [], (a.get("off"), a.get("over")))
 
 r = R["fs"]
 a, b, c = (x.get("probe") or {} for x in r)
 check("outside a deck the scene has a 44 px Full screen button", a.get("btn") and a.get("w", 0) >= 44 and a.get("h", 0) >= 44, a)
-check("Full screen: the scene fills the window and redraws at that size", b.get("w", 0) >= 1270 and (b.get("size") or [0])[0] >= 1270
+check("Full screen: the scene fills the window and redraws at that size (the list of names beside the picture takes its share)",
+      b.get("w", 0) >= 1270 and (b.get("size") or [0])[0] + (b.get("lw") or 0) >= 1270
       and b.get("pressed") == "true", b)
 check("Full screen: the labels still touch nothing", b.get("over") == [], b.get("over"))
 check("the button again leaves full screen", (c.get("size") or [0])[0] == 800 and c.get("pressed") == "false", c)

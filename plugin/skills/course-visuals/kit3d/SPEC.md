@@ -18,7 +18,14 @@ smoke3d, perf3d and a picture of every step in `working_claude\review\MNN_3d\` -
 - **Framing that fills the box**: the whole scene (or the spec's `box`) is fitted to the canvas at every size - room
   kept above for the labels and below for the controls. A step's `frame` fits its parts; a tapped part is framed
   from its own box. Full screen re-fits.
-- **Labels on the parts**: an amber dot on the part, a white stem, a white pill with a blue border. They never cover
+- **Names without covering the model**: four or more names of parts are numbered pins on the parts (a white disc, a
+  Navy ring, the number) and a plain list of the names beside the picture (under it in a narrow or short box): number,
+  name, a hairline between rows; a row or a pin selects its part (44 px targets), the step's part is marked in both.
+  The picture is narrowed to make room, so nothing is covered. Pins that touch are pushed apart and joined to their
+  point by a hairline. One to three names stay at the part as dark words on a thin leader, no box. A reading, a
+  dimension (`tag`) and a numbered stop (`n`) keep their own look. `"label_style": "words"` brings the plates back,
+  `"pins"` / `"plain"` force one.
+- **Labels on the parts** (`"words"`): an amber dot on the part, a white stem, a white pill with a blue border. They never cover
   each other, a stem, a dot, a control, the Full screen button or the box edge: every frame each label that touches
   something tries other stem lengths, the other side of its point and a sideways shift (the hand-made
   `settleLabels`, IGF slide review 2026-10-22). A label behind the camera or off the picture hides. A label whose
@@ -85,6 +92,7 @@ and ships `three.min.js`, `kit3d.js`, `kit3d.css` with the module. Alone (a test
 | `controls_at` | `"right"` - the buttons in a column on the right (many controls: the picture keeps its height) |
 | `labels_button` | the "Labels" on / off button every labelled scene gets (the instructor asks the class to name the parts; a tapped part still shows its name); `false` leaves it out, a string renames it |
 | `frame` | `{"top": 56}` - px kept free above the model for the labels |
+| `label_style` | `"words"` (the old plates), `"pins"` (numbered pins and a list), `"plain"` (dark words on a thin leader); default: pins for 4 or more names, plain for fewer |
 | `pill_max` | the widest a label's pill grows before its words wrap (190 px) |
 | `fov`, `exposure`, `sun` | camera field of view (32), tone-mapping exposure (1.05), sun direction `[0.45, 0.75, 0.5]` |
 | `ground`, `ground_shadow` | `"grid"`: the studio floor - a faint metre grid under the model so its size reads (the C2 look, `examples/m01_fuel_path.kit3d.json`). Otherwise the model stands on a soft shadow (an unseen ground that shows only the shadow - worked out once, nothing while it turns); `false` leaves it out; `ground_shadow` its darkness (0.24) |
