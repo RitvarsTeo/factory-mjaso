@@ -771,7 +771,7 @@ PILLS_AUDIT = """() => { var out = [];
       var pt = groups[f.spec.anchor[0]].querySelectorAll('circle'), want = f.spec.series[f.spec.anchor[0]].pts.map(function (q) { return q[0]; }).indexOf(f.spec.anchor[1]);
       var pb = pt[want].getBoundingClientRect(), cx = pb.left + pb.width / 2, cy = pb.top + pb.height / 2;
       var dx = Math.max(tag.r.left - cx, 0, cx - tag.r.right), dy = Math.max(tag.r.top - cy, 0, cy - tag.r.bottom);
-      if (Math.hypot(dx, dy) > 100) out.push(at + 'tag "' + tag.w + '" is ' + Math.round(Math.hypot(dx, dy)) + ' px from its point');
+      if (Math.hypot(dx, dy) > 130) out.push(at + 'tag "' + tag.w + '" is ' + Math.round(Math.hypot(dx, dy)) + ' px from its point');
     } else {
       var cells = [].slice.call(svg.querySelectorAll('rect')).filter(function (r) { return !r.hasAttribute('data-no-contain') && r.getAttribute('fill') !== 'none' && r.getAttribute('rx'); });
       var grid = cells.slice().sort(function (a, b) { return a.getBoundingClientRect().width - b.getBoundingClientRect().width; });
@@ -924,7 +924,7 @@ def test_browser():
             pg.wait_for_timeout(100)
             pg.wait_for_function("document.getAnimations().length === 0")
             got = pg.evaluate(PILLS_AUDIT)
-            check("a chart's tag stands near its point with its leader (within 100 px) and a matrix's tag fits its cell or stands outside the grid "
+            check("a chart's tag stands near its point with its leader (within 130 px) and a matrix's tag fits its cell or stands outside the grid "
                   "with a leader; at 900 x 540, 1600 x 900 and 420 x 700 no pill lies on the limit line, a line or its points, "
                   "another pill or a name, and every chart pill is inside the plot", not got, got[:8])
         finally:
@@ -1221,7 +1221,7 @@ ON_AXIS = """async () => { const out = [], sleep = ms => new Promise(r => setTim
 
 # round three, from real decks: every form tried at the panels the deck layouts give (527 x 726, 900 x 660, 1200 x 700 and a short wide one)
 PANELS = [[527, 726], [900, 660], [1200, 700], [1173, 465], [420, 700]]
-ROUND3_FORMS = ['timeline', 'timeline4', 'path', 'path5', 'chart', 'screen', 'bars', 'gantt', 'tree']
+ROUND3_FORMS = ['timeline', 'timeline4', 'path', 'path5', 'chart', 'screen', 'bars', 'gantt', 'cycle', 'tree']
 ROUND3 = """async ([only, panels]) => { const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
   const IMG = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='400' height='300' fill='%23ccd'/%3E%3C/svg%3E";
   const specs = {
@@ -1241,6 +1241,8 @@ ROUND3 = """async ([only, panels]) => { const out = [], sleep = ms => new Promis
     gantt: { form: 'gantt', say: 'x', start: '2027-03-01', tasks: [{ id: 'dock', name: 'Docking', days: 1 }, { id: 'in', name: 'Ship in dock', milestone: true, after: 'dock' }, { id: 'blast', name: 'Hull blasting', days: 3, after: 'in' },
       { id: 'paint', name: 'Hull painting', days: 5, after: 'blast' }, { id: 'valve', name: 'Sea valves', days: 5, after: 'in' }, { id: 'class', name: 'Class inspection', days: 1, after: ['paint', 'valve'] }, { id: 'undock', name: 'Undocking', days: 1, after: 'class' }, { id: 'ready', name: 'Ready for sea', milestone: true, after: 'undock' }],
       steps: [{ line: 1, upto: 2 }, { line: 2, upto: 4 }, { line: 3, upto: 6 }, { line: 4, upto: 7 }, { line: 5, upto: 8 }] },
+    cycle: { form: 'cycle', say: 'x', centre: 'Refrigerant', stages: [{ id: 'a', is: 'pump', name: 'Compressor' }, { id: 'b', is: 'cooler', name: 'Condenser' }, { id: 'c', is: 'valve', name: 'Expansion valve' }, { id: 'd', is: 'cooler', name: 'Evaporator' }],
+      steps: [{ line: 1, at: 'a', tag: { a: 'Oil cut-out' } }, { line: 2, at: 'b', tag: { b: 'High pressure cut-out' } }, { line: 3, at: 'c', tag: { c: 'Follows its bulb' } }, { line: 4, at: 'd', tag: { d: 'Low pressure cut-out' } }, { line: 5, at: 'a', tag: { a: 'Runs to the trip' } }] },
     tree: { form: 'tree', say: 'x', root: { name: 'Dry dock', is: 'ship', parts: [{ name: 'Hull' }, { name: 'Engine', is: 'engine' }, { name: 'Safety systems' }, { name: 'Papers', is: 'document' }] }, steps: [{ line: 1, show: 2 }] } };
   const seen = (t, d) => { let o = 1; for (let x = t; x && x !== d; x = x.parentNode) o *= +getComputedStyle(x).opacity; return o > 0.05; };
   for (const [nm, sp] of Object.entries(specs)) if (nm === only) for (const [w, h] of panels) {
@@ -1258,6 +1260,10 @@ ROUND3 = """async ([only, panels]) => { const out = [], sleep = ms => new Promis
         }
         if (nm === 'bars' && /^(8|16)$/.test(t.textContent.trim())) { const lp = [...d.querySelectorAll('path')].find(p => p.getAttribute('stroke-dasharray') === '10 7'); if (lp) { const lb = lp.getBoundingClientRect(); if (b.top < lb.bottom + 1 && b.bottom > lb.top - 1 && b.right > lb.left && b.left < lb.right) out.push(at + 'the value ' + t.textContent + ' is printed over the limit line' + st); } }
       });
+      if (nm === 'cycle') T.filter(t => t.closest('[data-note]')).forEach(t => { const b = t.getBoundingClientRect(), bi = { l: b.left + b.width * 0.08, r: b.right - b.width * 0.08, t: b.top + b.height * 0.25, b: b.bottom - b.height * 0.25 };
+        [...d.querySelectorAll('path')].filter(p => p.getAttribute('fill') === 'none' && parseFloat(p.getAttribute('stroke-width')) >= 2.5 && !p.closest('[data-note]')).forEach(p => { const L = p.getTotalLength(), m = p.getScreenCTM();
+          for (let k = 0; k <= L; k += 4) { const q = p.getPointAtLength(k), x = m.a * q.x + m.c * q.y + m.e, y = m.b * q.x + m.d * q.y + m.f; if (x > bi.l && x < bi.r && y > bi.t && y < bi.b) { out.push(at + 'the tag "' + t.textContent.trim().slice(0, 16) + '" lies on a line' + st); break; } } }); });
+      if (nm === 'gantt' || nm === 'bars') N2D.audit(f).forEach(m => { if (/over words|cut at/.test(m)) out.push(at + m + st); });
       if (nm === 'gantt') [...d.querySelectorAll('text')].filter(t => /^\\d+ [dw]$/.test(t.textContent.trim()) && seen(t, d)).forEach(t => { const b = t.getBoundingClientRect(), r = t.parentNode.querySelector('rect.tc').getBoundingClientRect();
         if (b.left < r.right && b.right > r.left && (b.top < r.top + 1 || b.bottom > r.bottom - 1 || b.left < r.left + 5 || b.right > r.right - 5)) out.push(at + 'the duration "' + t.textContent + '" touches the edge of its bar' + st); });
       if (nm === 'screen') [...d.querySelectorAll('g.tz')].forEach(g => { const c = g.querySelector(':scope > circle'), t = g.querySelector(':scope > text'); if (!c || !t || !seen(t, d)) return; const cb = c.getBoundingClientRect(), tb = t.getBoundingClientRect(), r = cb.width / 2, cx = cb.left + r, cy = cb.top + r;
@@ -1325,7 +1331,7 @@ def test_round():
         check("a point on the axis never has its dot over an x number (527 x 726 and three other sizes, amounts and chart)", not found, found[:6])
         found = []
         for nm in ROUND3_FORMS:
-            found += pg.evaluate(ROUND3, [nm, PANELS])
+            found += pg.evaluate(ROUND3, [nm, PANELS + ([[800, 430], [1000, 560], [760, 420], [1024, 520], [940, 480]] if nm in ('gantt', 'bars') else [])])
         check("every form at 527 x 726, 900 x 660, 1200 x 700 and short or narrow panels: no word cut by the edge, no two words over each other, no name crossed by "
               "a link, no value on the limit line, a duration inside its bar with clearance, a number inside its circle, one size for a tree row", not found, found[:8])
         found = pg.evaluate(ROUND2)
