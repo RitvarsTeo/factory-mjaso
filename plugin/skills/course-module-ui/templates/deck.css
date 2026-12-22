@@ -551,6 +551,7 @@ body.dark-active #counter b{color:var(--navy)}
 .L-task .words>.intro+.steps{margin-top:.9em}                   /* a fixed, larger gap between the lead lines and the list */
 .L-task .words>.steps>li{max-width:none;line-height:1.28;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
   line-clamp:3;overflow:hidden}
+.L-task .words:not(:has(>.tband,>.safety))>.steps>li{-webkit-line-clamp:6;line-clamp:6}     /* nothing stands under the steps: they are read whole */
 .L-task .words>.steps.before{flex:0 1 auto;font-size:var(--fs)}     /* what the set covers, at reading size */
 /* the bottom band: what fails it (each critical item by its short name, hazard colour) or when it is done, and the safety
    line - set near the steps' size, the labels never under 16 px: they are what a trainee must not miss */

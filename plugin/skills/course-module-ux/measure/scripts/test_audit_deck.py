@@ -41,6 +41,7 @@ FLOOR = FIX.parent / "deck_svg_floor.html"
 TAP = FIX.parent / "deck_tap_hitbox.html"
 PINBOX = FIX.parent / "deck_pinbox.html"
 SPLIT = FIX.parent / "deck_split_word.html"
+CUT = FIX.parent / "deck_cut_words.html"
 PASS, FAIL = [], []
 
 
@@ -88,6 +89,9 @@ def main():
               bool(logo) and logo.get("scroll") == 0 and logo.get("verdict") == "VERDICT: PASS", logo)
         words = run(exe, prof, "?words", LOGO)
         check("... a line of words that falls out of the top line still is", bool(words) and words.get("scroll") == 1, words)
+        cut = [run(exe, prof, q, CUT) for q in ("", "?short")]
+        check("words ended by a line limit are lost words, a scroll; a step that fits its lines is not",
+              all(cut) and [c.get("scroll") for c in cut] == [1, 0], cut)
         # 2.72.7 - one 12.5 px rule: the deck audit keeps audit_drawing.js's 0.05 px tolerance (2.72.5 run: 27 builds
         # failed only on drawing words "12.5 px" that the studio called clean)
         fl = run(exe, prof, "", FLOOR)

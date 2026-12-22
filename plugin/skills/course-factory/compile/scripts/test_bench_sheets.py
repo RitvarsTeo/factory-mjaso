@@ -93,6 +93,9 @@ def spec_part():
     check("a list report is the record", [f["id"] for f in lst["record"]] == ["x"])
     check("a simulator activity and a room activity are not bench sheets",
           not bs.is_bench(dict(ACT, simulator="LNG")) and not bs.is_bench({"kind": "activity", "format": "case-dilemma", "title": "Discuss", "text": "Talk."}))
+    check("the word equipment in a list or a plan is no hands-on task; a named instrument is",
+          not bs.is_bench({"kind": "activity", "title": "Resources", "text": "Book people and equipment on the days of each task."})
+          and bs.is_bench({"kind": "activity", "title": "At the rig", "text": "Test the air with the gas detectors."}))
 
 
 def build(tmp):

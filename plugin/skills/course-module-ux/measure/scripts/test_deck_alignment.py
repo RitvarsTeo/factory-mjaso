@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(SKILLS / "course-factory" / "compile" / "scripts"))
-from test_audit_drawing import browser, browser_slots  # noqa: E402
+from test_audit_drawing import browser, browser_slots, window  # noqa: E402
 import deck_render as dr  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -131,6 +131,11 @@ def slides():
                        "Link for the pool: a jet into the spilled pool spreads the liquid and its vapours - sweep the whole fire area and keep the jet off the pool.",
                        "Link for a released unit: not ready - purge and recharge before it goes back in service.",
                        "Add one link from this ship's own powder unit and defend it to the room.")
+    long_steps = lines("Task 5: build the work breakdown of your project in the template - 25 to 40 work packages, approvals, procurement, testing and handover too, each package with one owner, one duration and one clear result that the client can accept.",
+                       "Pair check: swap laptops and walk your partner's structure against the 100 % rule - no gaps, no overlaps, no mixed levels.",
+                       "Mark one gap, give the laptop back, fix yours.")
+    out.append(("task", dr.render(slide("task_long", layout="task", kind="task-slide", task={"meta": [("time", "57 min")], "pic": photo(800, 600, 150), "aspect": 1.33},
+                                        lines=long_steps, label="Task", side="right", share="third"))[0]))
     out.append(("task", dr.render(slide("task_full", layout="task", kind="task-slide", task=full, lines=full_steps, label="Activity",
                                         side="right", share="third"))[0]))
     return out
@@ -174,7 +179,7 @@ function measure(s, kind) {
       r.bandLines = Math.round(ink(tb.querySelector("p")).height / (fs(tb) * 1.3)); }
     if (sf) { r.safeFs = fs(sf); r.safeLab = fs(sf.querySelector("b")); r.safePad = parseFloat(getComputedStyle(sf).paddingTop) / fs(sf);
       var prev = tb || sf.previousElementSibling; r.safeGap = Math.round((box(sf).top - box(prev).bottom) * 10) / 10; }
-    r.foot = Math.round((box(ws2).bottom - box(sf || tb).bottom) * 10) / 10;
+    r.foot = Math.round((box(ws2).bottom - box(sf || tb || s.querySelector("ol.steps li:last-child")).bottom) * 10) / 10;
     r.cut = Math.max.apply(null, [0].concat(q(".words .steps li, .words .tband p, .words .safety, .words .roles").map(function (x) { return x.scrollHeight - x.clientHeight; })));
   }
   return r;
@@ -209,7 +214,7 @@ def page(items):
 
 def measure(exe, prof, f, w, h):
     p = browser_slots.run([exe, "--headless=new", "--disable-gpu", "--user-data-dir=" + prof, "--allow-file-access-from-files",
-                           "--window-size=%d,%d" % (w + 16, h + 95), "--virtual-time-budget=6000", "--dump-dom", f.as_uri()],
+                           window(exe, w, h), "--virtual-time-budget=6000", "--dump-dom", f.as_uri()],
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     m = re.search(r'<pre id="out">(.*?)</pre>', p.stdout, re.S)
     return json.loads(unescape(m.group(1))) if m and m.group(1).strip() else None
@@ -276,7 +281,7 @@ def main():
             i = sys.argv.index("--shot")
             sid, w, h, png = sys.argv[i + 1], int(sys.argv[i + 2]), int(sys.argv[i + 3]), sys.argv[i + 4]
             browser_slots.run([exe, "--headless=new", "--disable-gpu", "--user-data-dir=" + str(tmp / "prof"), "--allow-file-access-from-files",
-                               "--window-size=%d,%d" % (w + 16, h + 95), "--virtual-time-budget=6000", "--screenshot=" + png,
+                               window(exe, w, h), "--virtual-time-budget=6000", "--screenshot=" + png,
                                f.as_uri() + "#" + sid], capture_output=True, timeout=180)
             return 0
         for w, h in SIZES:

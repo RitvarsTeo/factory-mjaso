@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(SKILLS / "course-factory" / "compile" / "scripts"))
-from test_audit_drawing import browser, browser_slots  # noqa: E402
+from test_audit_drawing import browser, browser_slots, window  # noqa: E402
 import deck_render as dr  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -88,7 +88,7 @@ window.addEventListener("load", function () {
 
 def measure(exe, prof, f, w, h):
     p = browser_slots.run([exe, "--headless=new", "--disable-gpu", "--user-data-dir=" + prof, "--allow-file-access-from-files",
-                           "--window-size=%d,%d" % (w + 16, h + 95), "--virtual-time-budget=4000", "--dump-dom", f.as_uri()],
+                           window(exe, w, h), "--virtual-time-budget=4000", "--dump-dom", f.as_uri()],
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     m = re.search(r'<pre id="out">(.*?)</pre>', p.stdout, re.S)
     return json.loads(unescape(m.group(1))) if m and m.group(1).strip() else None
