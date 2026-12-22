@@ -67,12 +67,15 @@ try:
     qs = urllib.parse.urlencode({"spec": "data:application/json;base64," + base64.b64encode(spec.encode()).decode(), "w": 1280, "h": 720, "still": 1})
     url = "http://127.0.0.1:%d/course-visuals/kit3d/studio3d.html?%s" % (srv.server_address[1], qs)
     plan = os.path.join(tmp, "plan.json")
-    json.dump([{"url": url, "wait": "window.k3ready", "settle": 600,
-                "probe": "JSON.stringify([].filter.call(document.querySelectorAll('button'), function(b){return b.offsetParent !== null}).length)"}], open(plan, "w"))
+    json.dump([{"url": url, "wait": "window.k3ready", "settle": 600,       # a row of the list of names is no viewer button
+                "probe": "JSON.stringify([].filter.call(document.querySelectorAll('button:not(.k3-row)'), function(b){return b.offsetParent !== null}).length)"},
+               {"url": url + "&nolabels=1", "wait": "window.k3ready", "settle": 600,
+                "probe": "JSON.stringify([document.querySelectorAll('.k3-row').length > 0, document.getElementById('box').innerText.trim()])"}], open(plan, "w"))
     r = subprocess.run(["node", ks.SHOT, plan], capture_output=True, text=True, timeout=300)
     srv.shutdown()
-    out = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    out, tap = (json.loads(x) for x in r.stdout.strip().splitlines()[-2:]) if r.stdout.strip() else ({}, {})
     check("no visible button in the still's page", out.get("probe") == "0", r.stdout + r.stderr)
+    check("a tap still says no part's name, not in the list either", tap.get("probe") == '[true,""]', r.stdout + r.stderr)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

@@ -2204,6 +2204,10 @@
       if (k0 === 'Enter' || k0 === ' ' || k0 === 'Spacebar') { e.preventDefault(); e.stopPropagation(); S.select(t.getAttribute('data-3d-part')); }
     });
     S.listen(w, 'resize', function () { S.schedule(); });
+    /* the names were measured in a stand-in typeface until the course's own arrived: measured again, and the model with them */
+    if (d.fonts && d.fonts.addEventListener) {
+      S.listen(d.fonts, 'loadingdone', function () { S.listLayKey = ''; S.labels.forEach(function (l) { l.pw = 0; }); S.schedule(); });
+    }
     S.listen(S.stage, 'gb3d-resize', function () { S.schedule(); });
     var box = S.stage.parentNode;
     if (box) { S.listen(box, 'gb3d-resize', function () { S.schedule(); }); }

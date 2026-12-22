@@ -36,7 +36,7 @@
     var st = document.createElement('style');
     // &nolabels=1 too: a tap-where task must not name the parts it asks for
     st.textContent = '.k3-ctl,.k3-btn,.k3-fs,.gb-fs3d-btn,.k3-cap{display:none !important}' +
-      (q.nolabels ? '.k3-labels{display:none !important}' : '');
+      (q.nolabels ? '.k3-labels,.k3-list{display:none !important}' : '');
     document.head.appendChild(st);
   }
   window.k3ready = false;
@@ -45,11 +45,27 @@
     var s = document.createElement('script'); s.src = q.parts; s.onload = ok; s.onerror = function () { no(new Error('parts: ' + q.parts)); };
     document.head.appendChild(s);
   }) : Promise.resolve();
-  parts.then(function () { return fetch(q.spec || 'examples/m01_hull.kit3d.json'); }).then(function (r) { return r.json(); }).then(function (spec) {
+  // the typeface first: the names are measured in it, and the model is framed by what they leave
+  var type = document.fonts && document.fonts.load ? Promise.all(['600 16px Inter', '700 16px Inter'].map(function (f) { return document.fonts.load(f); }))['catch'](function () {}) : null;
+  Promise.all([parts, type]).then(function () { return fetch(q.spec || 'examples/m01_hull.kit3d.json'); }).then(function (r) { return r.json(); }).then(function (spec) {
+    // a still is the scene at its best, however busy the computer that draws it: never the lighter light of a slow tablet
+    if (q.still) {
+      if (!spec.light) { spec.light = 'full'; }
+      if (spec.shade === undefined || spec.shade === true) { spec.shade = 'force'; }
+    }
     var t0 = performance.now();
     window.k3 = KIT3D.mount(document.getElementById('stage'), spec);
     if (q.step) { window.k3.step(+q.step); }
-    requestAnimationFrame(function () { requestAnimationFrame(function () { window.k3ready = true; window.k3firstMs = Math.round(performance.now() - t0); }); });
+    // the corners' soft shade is worked out after the first picture: a still waits until it stands in full (at most 15 s)
+    function shaded() {
+      var S = window.k3.scene;
+      return !q.still || !S || !S.shadeOn || !(S.shadeMeshes || []).length || /failed|skipped/.test(S.shadeState || '') ||
+        (S.shadeState === 'done' && S.shadeU.value >= 1) || performance.now() - t0 > 15000;
+    }
+    requestAnimationFrame(function () { requestAnimationFrame(function () {
+      window.k3firstMs = Math.round(performance.now() - t0);
+      (function ready() { if (shaded()) { window.k3ready = true; } else { setTimeout(ready, 50); } }());
+    }); });
     var w = window.k3.info().warnings;
     if (w && w.length) { document.getElementById('err').textContent = w.join('\n'); }
   })['catch'](function (e) { document.getElementById('err').textContent = String(e); });

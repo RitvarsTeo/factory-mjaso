@@ -223,7 +223,11 @@ def run(home, names, jobs):
     if not names or set(names) - set(all_):
         print("Stopped - no golden module %s in %s (golden.py add)" % (", ".join(set(names) - set(all_)) or "at all", home))
         return 2
-    run_dir = os.path.join(home, "runs", datetime.now().strftime("%Y-%m-%d_%H%M%S"))
+    at = run_dir = os.path.join(home, "runs", datetime.now().strftime("%Y-%m-%d_%H%M%S"))
+    n = 1
+    while os.path.exists(run_dir):                                 # two runs begun in one second
+        n += 1
+        run_dir = "%s_%d" % (at, n)
     os.makedirs(run_dir)
     with cf.ThreadPoolExecutor(max(1, min(2, jobs))) as ex:        # two full builds at once is what the computer holds
         got = dict(zip(names, ex.map(lambda n: build_one(home, n, all_[n], run_dir), names)))
