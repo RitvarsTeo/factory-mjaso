@@ -277,7 +277,7 @@ check("step 4: the modes are steps: cool-down, discharge (level falls) and relie
       (t2.get("s") or {}).get("tc.discharge") == 1 and (t2.get("s") or {}).get("tc.level", 1) < 0.3 and (t3.get("s") or {}).get("tc.relief") == 1, (t2, t3))
 check("step 5: the cable builds with its four layers as parts, thin dark edges on the cut faces, a few thousand triangles",
       cb.get("ok") and not cb.get("warn") and all("cable_" + s in (cb.get("parts") or []) for s in ("core", "insulation", "screen", "sheath"))
-      and (cb.get("edges") or 0) >= 40 and 0 < (cb.get("tri") or 0) < 20000, cb)
+      and (cb.get("edges") or 0) >= 40 and 5000 < (cb.get("tri") or 0) < 20000 and (cb.get("pl") or {}).get("faults", 9) == 0, cb)
 
 g2, f1, f2, f3, f4, fo1, fo2 = [(x.get("probe") or {}) for x in R["round2"]]
 check("round 2: the canvas fades into the panel at every edge (a mask on all four sides), so the ground has no hard line where it ends",

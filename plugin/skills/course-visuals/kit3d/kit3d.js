@@ -7155,21 +7155,33 @@
     var L = num(p.len, 8), X0 = -L / 2, X1 = L / 2, s = num(p.strip, 0.8), r = 0, id = k.cur.id;
     var D = [
       ['core', 'Copper conductor', { color: '#b87333', rough: 0.3, metal: 0.9 }, { color: '#d9903f', rough: 0.5, metal: 0.6 }, 0.34, X1 - s, null],
-      ['insulation', 'Insulation', { color: '#3b78c2', rough: 0.55, metal: 0 }, { color: '#8dbbee', rough: 0.8, metal: 0 }, 0.17, X1 - s, X0 + L * 0.4],
-      ['screen', 'Metal screen', { color: '#aab4bd', rough: 0.35, metal: 0.8 }, { color: '#dfe5ea', rough: 0.5, metal: 0.4 }, 0.04, X1 - 2 * s, X0 + L * 0.275],
+      ['insulation', 'Insulation', { color: '#3b78c2', rough: 0.55, metal: 0 }, { color: '#8dbbee', rough: 0.8, metal: 0 }, 0.22, X1 - s, X0 + L * 0.4],
+      ['screen', 'Metal screen', { color: '#aab4bd', rough: 0.35, metal: 0.8 }, { color: '#dfe5ea', rough: 0.5, metal: 0.4 }, 0.05, X1 - 2 * s, X0 + L * 0.275],
       ['sheath', 'Outer sheath', { color: '#1f242b', rough: 0.7, metal: 0 }, { color: '#4a525c', rough: 0.8, metal: 0 }, 0.12, X1 - 3 * s, X0 + L * 0.15]
     ];
     D.forEach(function (d0) {
       k.sub(id + '_' + d0[0], { name: d0[1] });
+      if (d0[0] === 'core') {                      /* the conductor: 19 strands, slightly twisted, along the whole length, flat ends */
+        var cm = k.mat(d0[2]), ce = k.mat(d0[3]), rs = d0[4] / 5, j, q, n, a0, ro, pts, turn = 2 * Math.PI / (L * 0.9), cap, st = [[0, 0, 0]];
+        for (j = 0; j < 6; j++) { st.push([2 * rs, j * Math.PI / 3, 1]); }
+        for (j = 0; j < 12; j++) { st.push([4 * rs, j * Math.PI / 6, 1]); }
+        st.forEach(function (sd) {
+          ro = sd[0]; a0 = sd[1]; pts = [];
+          for (n = 0; n <= 24; n++) { q = X0 + L * n / 24; pts.push([q, ro * Math.cos(a0 + turn * (q - X0)), ro * Math.sin(a0 + turn * (q - X0))]); }
+          k.add(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(function (v) { return new T.Vector3(v[0], v[1], v[2]); })), 24, rs * 0.96, 6, false), cm, 0, 0, 0);
+          [X0, X1].forEach(function (ex, e2) {
+            cap = k.add(new T.CircleGeometry(rs * 0.96, 8), ce, ex, pts[e2 ? 24 : 0][1], pts[e2 ? 24 : 0][2], { cast: false });
+            cap.rotation.y = e2 ? Math.PI / 2 : -Math.PI / 2;
+          });
+        });
+        r = d0[4];
+        k.anchor('label', [X1 - s * 0.5, 0, 0]);
+        return;
+      }
       var lay = { mat: d0[2], t: d0[4], cut: d0[3], to: d0[5] };
       if (d0[6] != null) { lay.peel = d0[6]; }
       r = k.layers({ axis: 'x', from: X0, to: X1, r: r, layers: [lay], section: [180, 360], seg: 48 });
-      k.anchor('label', [d0[6] != null ? d0[6] - L * 0.06 : X1 - s * 0.5, d0[6] != null ? r : r * 0.55, 0]);
-      if (d0[0] === 'core') {                                                    /* the bare strands past the insulation */
-        var cm = k.mat(d0[2]), rs = d0[4] / 3, pos = [[0, 0]], j;
-        for (j = 0; j < 6; j++) { pos.push([Math.cos(j * Math.PI / 3) * rs * 2, Math.sin(j * Math.PI / 3) * rs * 2]); }
-        pos.forEach(function (q) { k.cyl('x', rs, s + 0.02, cm, X1 - s / 2 + 0.01, q[0], q[1], { seg: 12 }); });
-      }
+      k.anchor('label', [d0[6] != null ? d0[6] - L * 0.06 : X1 - s * 0.5, r, 0]);
     });
     k.part(id);
     k.anchor('label', [0, r, 0]);
