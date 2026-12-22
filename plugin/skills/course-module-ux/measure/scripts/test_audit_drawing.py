@@ -41,6 +41,18 @@ def check(name, ok, detail=""):
     print(("  ok    " if ok else "  FAIL  ") + name + (("  -> " + str(detail)[:600]) if detail and not ok else ""))
 
 
+_FRAME = {}
+
+
+def window(exe, w, h):
+    """the --window-size that gives a page of w x h: the browser is asked what its frame takes, once - it changes between
+    versions of Chrome"""
+    if exe not in _FRAME:
+        import run_audits
+        _FRAME[exe] = run_audits.frame_offset(exe)
+    return "--window-size=%d,%d" % (w + _FRAME[exe][0], h + _FRAME[exe][1])
+
+
 def browser():
     for name in ("chrome", "google-chrome", "chromium", "chromium-browser", "msedge"):
         p = shutil.which(name)
