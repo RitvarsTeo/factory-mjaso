@@ -746,6 +746,9 @@ PILLS_AUDIT = """() => { var out = [];
     var pills = [].slice.call(svg.querySelectorAll('[data-may-overlap] > rect[data-no-contain]')).filter(function (r) {
       var o = 1; for (var x = r; x && x !== svg; x = x.parentNode) o *= +getComputedStyle(x).opacity; return o > 0.01 && r.getAttribute('fill') !== 'none'; }).map(function (r) {
       var t = r.parentNode.querySelector('text'); return {r: r.getBoundingClientRect(), w: t ? t.textContent : '?', tag: (t ? t.textContent : '').replace(/\\s/g, '') === want.replace(/\\s/g, '') }; });
+    [].slice.call(svg.querySelectorAll('g[data-note]')).forEach(function (g) {
+      var o = 1; for (var x = g; x && x !== svg; x = x.parentNode) o *= +getComputedStyle(x).opacity; var tx = g.querySelector('text');
+      if (o > 0.01 && tx) pills.push({r: tx.getBoundingClientRect(), w: tx.textContent, tag: tx.textContent.replace(/\\s/g, '') === want.replace(/\\s/g, '')}); });
     var names = [].slice.call(svg.querySelectorAll('text')).filter(function (t) { return !t.closest('[data-may-overlap]') && t.textContent.trim(); }).map(function (t) { return [t.textContent, t.getBoundingClientRect()]; });
     pills.forEach(function (p, i) {
       pills.slice(i + 1).forEach(function (q) { if (ov(p.r, q.r, 1)) out.push(at + 'pill "' + p.w + '" over pill "' + q.w + '"'); });
@@ -768,7 +771,7 @@ PILLS_AUDIT = """() => { var out = [];
       var pt = groups[f.spec.anchor[0]].querySelectorAll('circle'), want = f.spec.series[f.spec.anchor[0]].pts.map(function (q) { return q[0]; }).indexOf(f.spec.anchor[1]);
       var pb = pt[want].getBoundingClientRect(), cx = pb.left + pb.width / 2, cy = pb.top + pb.height / 2;
       var dx = Math.max(tag.r.left - cx, 0, cx - tag.r.right), dy = Math.max(tag.r.top - cy, 0, cy - tag.r.bottom);
-      if (Math.hypot(dx, dy) > 65) out.push(at + 'tag "' + tag.w + '" is ' + Math.round(Math.hypot(dx, dy)) + ' px from its point');
+      if (Math.hypot(dx, dy) > 100) out.push(at + 'tag "' + tag.w + '" is ' + Math.round(Math.hypot(dx, dy)) + ' px from its point');
     } else {
       var cells = [].slice.call(svg.querySelectorAll('rect')).filter(function (r) { return !r.hasAttribute('data-no-contain') && r.getAttribute('fill') !== 'none' && r.getAttribute('rx'); });
       var grid = cells.slice().sort(function (a, b) { return a.getBoundingClientRect().width - b.getBoundingClientRect().width; });
@@ -921,7 +924,7 @@ def test_browser():
             pg.wait_for_timeout(100)
             pg.wait_for_function("document.getAnimations().length === 0")
             got = pg.evaluate(PILLS_AUDIT)
-            check("a chart's tag stands beside its point (within 60 px) and a matrix's tag fits its cell or stands outside the grid "
+            check("a chart's tag stands near its point with its leader (within 100 px) and a matrix's tag fits its cell or stands outside the grid "
                   "with a leader; at 900 x 540, 1600 x 900 and 420 x 700 no pill lies on the limit line, a line or its points, "
                   "another pill or a name, and every chart pill is inside the plot", not got, got[:8])
         finally:
@@ -1054,13 +1057,244 @@ TALL_CHAIN = """async () => { var h = document.createElement('div'); h.style.css
   h.remove(); return out; }"""
 
 
+# the picture stands alone: no tinted disc behind a thing, and a thing with no picture is its name set large
+NO_DISC = """async () => { const out = [];
+  const host = document.createElement('div'); host.style.cssText = 'position:relative;width:1000px;height:600px'; document.body.appendChild(host);
+  const f = N2D.mount(host, { form: 'path', say: 'A reading travels.', things: [{ id: 'a', is: 'sensor', name: 'Sensor' }, { id: 'b', is: 'screen', name: 'Screen' },
+    { id: 'c', name: 'Yard services' }], links: ['a>b>c'], steps: [{ line: 1, go: 'a>b>c' }] });
+  f.go(0, true); await new Promise(r => setTimeout(r, 300));
+  const pale = [...host.querySelectorAll('circle')].filter(c => parseFloat(c.getAttribute('r')) > 20 && /^rgb\\(2[0-9][0-9],/.test(c.getAttribute('fill') || ''));
+  if (pale.length) out.push(pale.length + ' tinted discs behind the things');
+  const word = [...host.querySelectorAll('text')].filter(t => /Yard/.test(t.textContent));
+  if (word.length !== 1) out.push('a thing with no picture shows its name ' + word.length + ' times, not once');
+  else if (+word[0].getAttribute('font-size') < 30) out.push('a thing with no picture: its name is only ' + word[0].getAttribute('font-size') + ' px');
+  const pic = [...host.querySelectorAll('.n2-pic')].filter(p => !/^malware/.test(p.getAttribute('data-picture'))).length;
+  if (pic !== 2) out.push('pictures ' + pic + ', not 2 (a thing with no picture draws none, not a "?")');
+  host.remove();
+  const h2 = document.createElement('div'); h2.style.cssText = 'position:relative;width:1000px;height:640px'; document.body.appendChild(h2);
+  N2D.mount(h2, { form: 'tree', say: 'A scope splits.', root: { name: 'Dry dock', is: 'ship', parts: [{ name: 'Hull' }, { name: 'Engine', is: 'engine' }, { name: 'Safety' }] }, steps: [{ line: 1, show: 2 }] }).go(0, true);
+  await new Promise(r => setTimeout(r, 300));
+  if ([...h2.querySelectorAll('circle')].some(c => parseFloat(c.getAttribute('r')) > 20)) out.push('a tree draws a disc');
+  const big = [...h2.querySelectorAll('text')].filter(t => /^(Hull|Safety)$/.test(t.textContent.trim()) && +t.getAttribute('font-size') >= 26);
+  if (big.length !== 2) out.push('the tree parts with no picture are not set large: ' + big.length);
+  h2.remove(); return out; }"""
+
+
+# bars always from zero, and a step's words never lie on a bar, a number, a line or a point
+BARS_AND_TAGS = """async () => { const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  const mk = (w, h) => { const d = document.createElement('div'); d.style.cssText = 'position:relative;width:' + w + 'px;height:' + h + 'px;background:#fff'; document.body.appendChild(d); return d; };
+  const hit = (a, b, m) => a.left < b.right + m && b.left < a.right + m && a.top < b.bottom + m && b.top < a.bottom + m;
+  let host = mk(900, 560);
+  const spec = { form: 'bars', say: 'Two days are booked twice over.', y: { name: 'Hours booked', unit: 'h' }, limit: { value: 8, name: 'Capacity' },
+    bars: [{ id: 'a', name: 'Day 1', value: 8 }, { id: 'b', name: 'Day 2', value: 16 }, { id: 'c', name: 'Day 3', value: 16 }, { id: 'd', name: 'Day 4', value: 8 }],
+    steps: [{ line: 1, show: 1 }, { line: 2, show: 4, mark: ['b', 'c'], tag: { b: 'Two tasks, one day' } }] };
+  const f = N2D.mount(host, spec); f.go(1, true); await sleep(1300);
+  const bars = [...host.querySelectorAll('rect[data-bar]')], hs = bars.map(r => r.getBoundingClientRect().height);
+  if (bars.length !== 4 || Math.abs(hs[1] / hs[0] - 2) > 0.03) out.push('bar heights are not in proportion from zero: ' + hs.map(h => h.toFixed(1)));
+  if (![...host.querySelectorAll('text')].some(t => t.textContent === '0')) out.push('the axis has no zero');
+  const tag = [...host.querySelectorAll('text')].find(t => /Two tasks/.test(t.textContent));
+  if (!tag) out.push('the tag is not drawn'); else {
+    const r = tag.getBoundingClientRect();
+    bars.forEach((b, i) => { if (hit(r, b.getBoundingClientRect(), 0)) out.push('the tag covers bar ' + (i + 1)); });
+    [...host.querySelectorAll('text')].filter(t => /^(8|16)$/.test(t.textContent)).forEach(t => { if (hit(r, t.getBoundingClientRect(), 0)) out.push('the tag covers the number ' + t.textContent); });
+  }
+  host.remove();
+  host = mk(900, 560);
+  const g = N2D.mount(host, { form: 'amounts', say: 'Two days are booked twice over.', x: { name: 'Day' }, y: { name: 'Hours booked', unit: 'h' },
+    series: [{ name: 'Booked', pts: [[1, 8], [2, 16], [3, 16], [4, 8]] }], limit: { value: 8, name: 'Capacity' }, steps: [{ line: 1, upto: 1 }, { line: 2, upto: 3, tag: 'Task 1 days' }] });
+  g.go(1, true); await sleep(900);
+  if (![...host.querySelectorAll('text')].some(t => /Axis starts at 8/.test(t.textContent))) out.push('a line that does not start at zero, with a limit drawn, does not say so');
+  const tg = [...host.querySelectorAll('text')].find(t => /Task 1 days/.test(t.textContent));
+  if (!tg) out.push('the amounts tag is not drawn'); else {
+    const r = tg.getBoundingClientRect();
+    [...host.querySelectorAll('path')].filter(p => parseFloat(p.getAttribute('stroke-width')) >= 4 && p.getAttribute('fill') === 'none').forEach(p => {
+      const L = p.getTotalLength(), m = p.getScreenCTM();
+      for (let k = 0; k <= L; k += 6) { const q = p.getPointAtLength(k), x = m.a * q.x + m.c * q.y + m.e, y = m.b * q.x + m.d * q.y + m.f;
+        if (x > r.left && x < r.right && y > r.top && y < r.bottom) { out.push('the amounts tag lies on a line'); break; } }
+    });
+  }
+  host.remove(); return out; }"""
+
+
+# the second round: bars exact at rest, the limit never through a number, a tag clear of link lines and rings, one ink for names, a tree
+# row on one baseline, one border on a lit zone, bands not cards, a sparse figure fills its panel, an excess shown in the bar's own colour
+ROUND2 = """async () => { const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  const mk = (w, h) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;width:' + w + 'px;height:' + h + 'px;background:#fff'; document.body.appendChild(d); return d; };
+  const hit = (a, b, m) => a.left < b.right + m && b.left < a.right + m && a.top < b.bottom + m && b.top < a.bottom + m;
+  const texts = h => [...h.querySelectorAll('text')];
+  // 1 and 2 and 10: bars
+  let h = mk(900, 560);
+  const bs = { form: 'bars', say: 'x', y: { name: 'Cost', unit: 'k' }, series: [{ name: 'Planned' }, { name: 'Actual', tone: 'orange' }], limit: { value: 60, name: 'Budget' },
+    bars: [{ name: 'A', value: [20, 24] }, { name: 'B', value: [55, 71] }, { name: 'C', value: [40, 38] }, { name: 'D', value: [8, 6] }], steps: [{ line: 1, show: 1 }, { line: 2, show: 4 }] };
+  const f = N2D.mount(h, bs); f.go(1, true);
+  const rects = () => [...h.querySelectorAll('rect[data-bar]')];
+  const grid = () => { const ps = [...h.querySelectorAll('path')].filter(p => p.getAttribute('stroke') && /^M[\\d.]+ [\\d.]+ H[\\d.]+$/.test(p.getAttribute('d')) && p.getAttribute('stroke-width') === '2');
+    const base = [...h.querySelectorAll('path')].find(p => p.getAttribute('stroke-width') === '4' && /^M[\\d.]+ [\\d.]+ H/.test(p.getAttribute('d')));
+    return { ys: ps.map(p => p.getBoundingClientRect().top), zero: base.getBoundingClientRect().top + 2 }; };
+  let g0 = grid(), vals = [20, 24, 55, 71, 40, 38, 8, 6], ticks = texts(h).filter(t => /^(0|20|40|60|80)$/.test(t.textContent.trim())).map(t => ({ v: +t.textContent, y: t.getBoundingClientRect().top + t.getBoundingClientRect().height * 0.62 }));
+  const t80 = ticks.find(t => t.v === 80), t0 = ticks.find(t => t.v === 0), per = (t0.y - t80.y) / 80;
+  const rs = rects(); if (rs.length !== 8) out.push('bars: ' + rs.length + ' bars, not 8');
+  rs.forEach((r, i) => { const b = r.getBoundingClientRect(); if (Math.abs(b.height - vals[i] * per) > 1.5) out.push('bar ' + i + ' is ' + b.height.toFixed(1) + ' px tall at rest, its value ' + vals[i] + ' is ' + (vals[i] * per).toFixed(1)); });
+  f.go(0, true); f.go(1, true); const r2 = rects()[2].getBoundingClientRect();      // no wait: a still lands at once
+  if (Math.abs(r2.height - 55 * per) > 1.5) out.push('go(step, true) does not land at once: ' + r2.height.toFixed(1) + ' px, not ' + (55 * per).toFixed(1));
+  const line = [...h.querySelectorAll('path')].find(p => p.getAttribute('stroke-dasharray') === '10 7').getBoundingClientRect();
+  const xr = rects().map(r => r.getBoundingClientRect()), xmin = Math.min(...xr.map(b => b.left)), xmax = Math.max(...xr.map(b => b.right));
+  texts(h).filter(t => /^(20|24|55|71|40|38|8|6)$/.test(t.textContent.trim())).forEach(t => { const b = t.getBoundingClientRect(), cx = (b.left + b.right) / 2; if (cx > xmin && cx < xmax && line.top > b.top + 2 && line.top < b.bottom - 2) out.push('the limit line runs through the number ' + t.textContent); });
+  const orange = rects().filter((r, i) => i % 2 === 1).map(r => r.getAttribute('fill')), over = [...h.querySelectorAll('g.tb rect:not([data-bar])')];
+  if (new Set(orange).size !== 1) out.push('the second series is not in one colour: ' + [...new Set(orange)]);
+  if (!over.length || !over.every(o => /^url\\(#/.test(o.getAttribute('fill')))) out.push('an excess past the limit is not shown hatched in the bar');
+  h.remove();
+  // 3: the gantt tag is clear of the link lines
+  h = mk(1100, 700);
+  const gs = { form: 'gantt', say: 'x', start: '2027-03-01', tasks: [{ id: 'dock', name: 'Docking', days: 1 }, { id: 'in', name: 'Ship in dock', milestone: true, after: 'dock' }, { id: 'blast', name: 'Hull blasting', days: 3, after: 'in' },
+    { id: 'paint', name: 'Hull painting', days: 5, after: 'blast' }, { id: 'valve', name: 'Sea valves', days: 5, after: 'in' }, { id: 'class', name: 'Class inspection', days: 1, after: ['paint', 'valve'] }, { id: 'undock', name: 'Undocking', days: 1, after: 'class' }, { id: 'ready', name: 'Ready for sea', milestone: true, after: 'undock' }],
+    steps: [{ line: 1, upto: 8 }, { line: 2, critical: true }, { line: 3, tag: { valve: 'Forward and backward pass' } }] };
+  const fg = N2D.mount(h, gs); fg.go(2, true); await sleep(900);
+  const tg = texts(h).find(t => /Forward and backward/.test(t.textContent)), tb = tg.getBoundingClientRect();
+  [...h.querySelectorAll('path')].filter(p => p.getAttribute('fill') === 'none' && p.getAttribute('stroke-linejoin') === 'round' && !p.closest('[data-note]')).forEach(p => {
+    const L = p.getTotalLength(), m = p.getScreenCTM(); for (let k = 0; k <= L; k += 3) { const q = p.getPointAtLength(k), x = m.a * q.x + m.e, y = m.d * q.y + m.f; if (x > tb.left - 1 && x < tb.right + 1 && y > tb.top && y < tb.bottom) { out.push('the gantt tag lies on a link line'); k = L + 1; } } });
+  h.remove();
+  // 4 and 5: a path tag clear of the ring, heads clear of the ring, names in one ink, no pill
+  h = mk(1200, 700);
+  const ps = { form: 'path', say: 'x', things: [{ id: 'a', is: 'sensor', name: 'Sensor' }, { id: 'b', is: 'screen', name: 'Alarm' }, { id: 'c', is: 'controller', name: 'Control' }, { id: 'd', is: 'office', name: 'Office ashore' }],
+    links: ['a>b>c>d'], steps: [{ line: 1, go: 'a>b>c>d', tag: { d: 'Reports to authorities' } }] };
+  const fp = N2D.mount(h, ps); fp.go(0, true); await sleep(1200);
+  const rings = [...h.querySelectorAll('circle.tc')].filter(c => c.getAttribute('fill') === 'none' && parseFloat(c.getAttribute('stroke-width')) > 0).map(c => { const b = c.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }; });
+  const nt = texts(h).find(t => /Reports/.test(t.textContent)), nb = nt.getBoundingClientRect();
+  if (!rings.length) out.push('the arrival ring is not drawn');
+  rings.forEach(r => { const dx = Math.max(nb.left - r.x, 0, r.x - nb.right), dy = Math.max(nb.top - r.y, 0, r.y - nb.bottom); if (Math.hypot(dx, dy) < r.r + 3) out.push('the path tag touches the ring'); });
+  [...h.querySelectorAll('.n2-head')].forEach(hd => { const [tx, ty] = hd.getAttribute('data-tip').split(' ').map(Number), m = hd.getScreenCTM(), x = m.a * tx + m.c * ty + m.e, y = m.b * tx + m.d * ty + m.f;
+    rings.forEach(r => { if (Math.hypot(x - r.x, y - r.y) < r.r + 2) out.push('an arrowhead touches a ring'); }); });
+  const inks = new Set(texts(h).filter(t => !t.closest('[data-note]') && +t.getAttribute('font-size') >= 18).map(t => t.getAttribute('fill')));
+  if (inks.size !== 1) out.push('names are in ' + inks.size + ' inks: ' + [...inks]);
+  if ([...h.querySelectorAll('[data-may-overlap] > rect[data-no-contain]')].some(r => r.getAttribute('fill') !== 'none' && /^#?(e9a51e|E9A51E)/.test(r.getAttribute('fill')))) out.push('a tag is an amber pill');
+  h.remove();
+  // 6: a tree row on one baseline
+  h = mk(1200, 700);
+  N2D.mount(h, { form: 'tree', say: 'x', root: { name: 'Dry dock', is: 'ship', parts: [{ name: 'Hull' }, { name: 'Engine', is: 'engine' }, { name: 'Safety systems' }, { name: 'Papers', is: 'document' }] }, steps: [{ line: 1, show: 2 }] }).go(0, true); await sleep(500);
+  const ys = texts(h).filter(t => /^(Hull|Engine|Safety systems|Papers)$/.test(t.textContent.trim().replace(/\\s+/g, ' ')) || /^(Safetysystems|Hull|Engine|Papers)$/.test(t.textContent.replace(/\\s/g, ''))).map(t => parseFloat(t.querySelector('tspan').getAttribute('y') || t.getAttribute('y')));
+  if (ys.length !== 4 || Math.max(...ys) - Math.min(...ys) > 1) out.push('the names of one tree row are not on one baseline: ' + ys.map(y => y.toFixed(1)));
+  h.remove();
+  // 7: a lit zone has one border and its name is a heading
+  h = mk(1000, 600);
+  N2D.mount(h, { form: 'zones', say: 'x', zones: [{ id: 'a', name: 'Ashore', tone: 'blue', things: [{ is: 'office', name: 'Office' }] }, { id: 'b', name: 'On board', tone: 'teal', things: [{ is: 'ship', name: 'Ship' }] }], steps: [{ line: 1, mark: 'b' }] }).go(0, true); await sleep(700);
+  const bordered = [...h.querySelectorAll('rect')].filter(r => r.getAttribute('fill') === 'none' && parseFloat(r.getAttribute('stroke-width')) > 0 || (r.getAttribute('stroke') && r.getAttribute('stroke') !== 'none' && parseFloat(r.getAttribute('stroke-width')) > 0));
+  const lit = bordered.filter(r => { const b = r.getBoundingClientRect(); return bordered.some(o => o !== r && o.getBoundingClientRect().left < b.left - 1.5 && o.getBoundingClientRect().right > b.right + 1.5 && Math.abs(o.getBoundingClientRect().top - b.top) < 12 + 6 && o.getBoundingClientRect().top < b.top - 1.5); });
+  if (lit.length) out.push('a lit zone shows a second border inside the first');
+  if ([...h.querySelectorAll('rect[data-no-contain]')].some(r => r.getAttribute('rx') && r.getAttribute('fill') !== 'none' && r.getAttribute('fill') !== '#FFFFFF' && r.getBoundingClientRect().height < 60)) out.push('a zone name is a pill');
+  h.remove();
+  // 9: layers are bands, not outlined cards
+  h = mk(1000, 600);
+  N2D.mount(h, { form: 'layers', say: 'x', layers: [{ id: 'a', name: 'Hardware', note: 'disks' }, { id: 'b', name: 'System' }, { id: 'c', name: 'Program' }], steps: [{ line: 1, show: 3 }] }).go(0, true); await sleep(500);
+  const bands = [...h.querySelectorAll('rect.tc')].filter(r => r.getAttribute('fill') && r.getAttribute('fill') !== 'none' && parseFloat(r.getBoundingClientRect().height) > 60);
+  if (bands.length < 3 || bands.some(r => r.getAttribute('stroke') || r.getAttribute('rx'))) out.push('layers are outlined or rounded cards');
+  h.remove();
+  // 8: a sparse figure fills its panel
+  const fill = async (spec, w, hh) => { const d = mk(w, hh), ff = N2D.mount(d, JSON.parse(JSON.stringify(spec))); ff.go(ff.count - 1, true); await sleep(900);
+    const hr = d.getBoundingClientRect(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    d.querySelectorAll('svg *').forEach(e => { if (e.closest('defs') || e.hasAttribute('data-kit-fills') || ['svg', 'g', 'tspan'].includes(e.tagName)) return; if (+getComputedStyle(e).opacity === 0) return;
+      const b = e.getBoundingClientRect(); if (!b.width && !b.height) return; if (b.width > hr.width * 0.97 && b.height > hr.height * 0.97) return; x0 = Math.min(x0, b.left); y0 = Math.min(y0, b.top); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom); });
+    d.remove(); return Math.max((x1 - x0) / hr.width, (y1 - y0) / hr.height); };
+  const cyc = { form: 'cycle', say: 'x', stages: [{ id: 'a', is: 'calendar', name: 'Preset time' }, { id: 'b', is: 'valve', name: 'Displacement water' }, { id: 'c', is: 'tank', name: 'Sludge discharge' }], centre: 'Every cycle', steps: [{ line: 1, at: 'a' }] };
+  const tl = { form: 'timeline', say: 'x', events: [{ id: 'a', at: -162, name: 'Methane' }, { id: 'b', at: -103.8, name: 'Ethylene' }, { id: 'c', at: -33.4, name: 'Ammonia' }, { id: 'd', at: -13.8, name: 'Vinyl chloride' }, { id: 'e', at: -0.5, name: 'Butane' }], steps: [{ line: 1, upto: 5 }] };
+  for (const [w, hh] of [[1200, 700], [900, 660]]) {
+    for (const [nm, sp] of [['cycle', cyc], ['timeline', tl]]) { const r = await fill(sp, w, hh); if (r < 0.75) out.push(nm + ' fills ' + Math.round(r * 100) + ' % of a ' + w + ' x ' + hh + ' panel, under 75 %'); }
+  }
+  return out; }"""
+
+
+# a point on the axis: its dot never covers an x number under the axis, at any size, in amounts and in chart
+ON_AXIS = """async () => { const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  const specs = [{ form: 'amounts', say: 'x', x: { name: 'Day' }, y: { name: 'Hours booked', unit: 'h' }, series: [{ name: 'Booked', pts: [[1, 8], [2, 16], [3, 16], [4, 8]] }], limit: { value: 8, name: 'Capacity' },
+      steps: [{ line: 1, upto: 1 }, { line: 2, upto: 3, tag: 'Task 1 days' }, { line: 3, upto: 4, tag: 'Task 2 days' }] },
+    { form: 'chart', say: 'x', x: { name: 'Day' }, y: { name: 'Hours', unit: 'h' }, series: [{ id: 'a', name: 'Planned', pts: [[1, 8], [2, 12], [3, 16], [4, 8]] }, { id: 'b', name: 'Actual', pts: [[1, 8], [2, 14], [3, 15], [4, 9]] }],
+      limit: { value: 12, name: 'Cap' }, steps: [{ line: 1, show: 2, upto: 1 }, { line: 2, show: 2, upto: 4 }] }];
+  for (const sp of specs) for (const [w, h] of [[527, 726], [900, 560], [1200, 700], [420, 700]]) {
+    const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;width:' + w + 'px;height:' + h + 'px;background:#fff'; document.body.appendChild(d);
+    const f = N2D.mount(d, JSON.parse(JSON.stringify(sp))); f.go(0, true); await sleep(300); f.go(f.count - 1, true); await sleep(1300);
+    const dots = [...d.querySelectorAll('circle')].map(c => c.getBoundingClientRect()).filter(b => b.width > 6 && b.width < 40);
+    [...d.querySelectorAll('text')].filter(t => /^\\d+$/.test(t.textContent.trim())).forEach(t => { const b = t.getBoundingClientRect();
+      dots.forEach(c => { if (b.left < c.right && c.left < b.right && b.top < c.bottom && c.top < b.bottom) out.push(sp.form + ' ' + w + 'x' + h + ': a dot covers the number ' + t.textContent); }); });
+    d.remove(); }
+  return out; }"""
+
+
+def test_round():
+    print("the picture alone, bars, tags, flow, new things")
+    P = n2d_check.nearest("Alarm panel")
+    check("a word with no picture names the nearest thing in the library", P == "controller", P)
+    refused = n2d_check.check({"form": "steps", "say": "x", "steps": [{"line": 1, "is": "alarm panel", "do": "Look"}, {"line": 2, "is": "pc", "do": "Act"}]})
+    check("... and the refusal says so", any("nearest" in r for r in refused), refused)
+    N = n2d_check.notes({"form": "tree", "say": "x", "root": {"name": "Dock", "parts": [{"name": "Hull"}, {"name": "Valves", "is": "valve"}]}})
+    check("a part with no picture is a note, not a refusal", any("Hull" in n for n in N)
+          and not n2d_check.check({"form": "tree", "say": "x", "root": {"name": "Dock", "parts": [{"name": "Hull"}, {"name": "Valves", "is": "valve"}]},
+                                   "steps": [{"line": 1, "show": 2}]}), N)
+    N = n2d_check.notes({"form": "steps", "say": "x", "steps": [{"line": 1, "is": "document", "do": "Sign"}, {"line": 2, "is": "document", "do": "File"}]})
+    check("one picture for two different ideas in one figure is a note", any("document" in n for n in N), N)
+    base = {"form": "bars", "say": "x", "y": {"name": "H", "unit": "h"}, "bars": [{"name": "A", "value": 8}, {"name": "B", "value": 16}],
+            "steps": [{"line": 1, "show": 2}]}
+    check("a bar chart passes", not n2d_check.check(base), n2d_check.check(base))
+    for what, bad in (("13 bars", dict(base, bars=[{"name": "B%d" % i, "value": 1} for i in range(13)])),
+                      ("a negative value", dict(base, bars=[{"name": "A", "value": -1}, {"name": "B", "value": 2}])),
+                      ("a mark that names no bar", dict(base, steps=[{"line": 1, "mark": "z"}])),
+                      ("two series with one number", dict(base, series=[{"name": "P"}, {"name": "Q"}]))):
+        check("a bar chart refuses " + what, bool(n2d_check.check(bad)), n2d_check.check(bad))
+    pick = figure_plan.choose({"title": "Resource planning", "text": "The fitter is booked 8 h on day 1\n16 h on day 2 and 16 h on day 3 against a capacity of 8 h\n6 h each on day 4",
+                               "visual": "a chart of hours booked per day"})
+    check("figure_plan picks bars for hours per day", pick["form"] == "bars", pick)
+    sys.path.insert(0, str(SKILLS / "course-module-ux" / "measure" / "scripts"))
+    from test_audit_drawing import browser
+    from playwright.sync_api import sync_playwright
+    exe = browser()
+    if not exe:
+        check("a browser to test in", False, "no Chrome or Edge found")
+        return
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=exe, headless=True, args=["--allow-file-access-from-files"])
+        pg = b.new_page(viewport={"width": 1280, "height": 900})
+        pg.goto((KIT / "demos.html").as_uri())
+        pg.wait_for_function("window.__demos && window.__demos.figs().length > 0")
+        found = pg.evaluate(NO_DISC)
+        check("no tinted disc behind a thing; a thing with no picture is its name set large, not an empty disc or a '?'", not found, found)
+        found = pg.evaluate("""() => { const ks = ['resistor', 'circuit_board', 'motor', 'generator', 'transformer', 'switchgear', 'lamp', 'chart', 'money', 'team',
+            'meeting', 'clock', 'email', 'folder', 'contract', 'hull', 'lifeboat', 'fire', 'lifebuoy', 'wrench'], out = [];
+          ks.forEach(k => { if (N2THINGS.find(k) !== k || N2THINGS.draw(k, '#1F78C8').length < 150) out.push(k + ' is not drawn'); });
+          if (new Set(ks.map(k => N2THINGS.draw(k, '#1F78C8'))).size !== ks.length) out.push('two of the new things are drawn alike');
+          if (N2THINGS.find('chart') !== 'chart' || N2THINGS.find('nautical chart') !== 'ecdis') out.push('chart is the bar chart picture, nautical chart is the ecdis');
+          return out; }""")
+        check("the 20 new things (electronics, office and project, ship) are drawn, each differently", not found, found)
+        found = pg.evaluate("""async () => { const out = [], h = document.createElement('div'); h.style.cssText = 'position:relative;width:900px;height:560px'; document.body.appendChild(h);
+          const f = N2D.mount(h, JSON.parse(JSON.stringify(window.N2D_DEMOS[0].spec))); f.go(f.count - 1, true);
+          await new Promise(r => setTimeout(r, 400));
+          const run = document.getAnimations().filter(a => a.playState === 'running' && a.effect.getComputedTiming().iterations === Infinity && /dashoffset/i.test(JSON.stringify(a.effect.getKeyframes())));
+          if (!run.length) out.push('no running flow to measure');
+          run.forEach(a => { const e = a.effect.getComputedTiming().easing, n = (/steps\\((\\d+)/.exec(e) || [])[1], per = 1000 / (a.effect.getComputedTiming().duration / +n);
+            if (!n || per < 14 || per > 22) out.push('flow dashes move ' + (n ? per.toFixed(1) : 'smoothly') + ' positions a second, not 14 to 22'); });
+          h.remove(); return out; }""")
+        check("the flow dashes step 14 to 22 times a second, so a frame is painted only when they move", not found, found)
+        found = pg.evaluate(ON_AXIS)
+        check("a point on the axis never has its dot over an x number (527 x 726 and three other sizes, amounts and chart)", not found, found[:6])
+        found = pg.evaluate(ROUND2)
+        check("bars exact at rest and at once, the limit never through a number, an excess hatched in the series colour, a tag clear of link "
+              "lines and rings, names in one ink, a tree row on one baseline, one border on a lit zone, layers as bands, sparse figures filling the panel", not found, found)
+        found = pg.evaluate(BARS_AND_TAGS)
+        check("bars stand on zero in proportion; a step's tag stands clear of every bar, number and line, and a line that does not "
+              "start at zero with a limit drawn says so", not found, found)
+        b.close()
+
+
 def main():
+    if "--round" in sys.argv:
+        test_round()
+        print("\n%s" % ("ALL PASS" if not FAILS else "FAILED: %d - %s" % (len(FAILS), "; ".join(FAILS))))
+        return 1 if FAILS else 0
     test_checks()
     test_agree()
     test_things()
     test_plan()
     if "--quick" not in sys.argv:
         test_browser()
+        test_round()
     print("\n%s" % ("ALL PASS" if not FAILS else "FAILED: %d - %s" % (len(FAILS), "; ".join(FAILS))))
     return 1 if FAILS else 0
 

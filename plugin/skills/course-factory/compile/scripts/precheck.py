@@ -333,7 +333,7 @@ def subject_checks(course, mdir, m, photos, take_ids, build):
 
 # ------------------------------------------------------------------ every new drawing is n2d, never the older figure kit
 N2D_FORMS = ("path", "zones", "steps", "options", "amounts", "layers", "timeline", "cycle", "tree", "matrix", "gantt", "chart",
-             "screen", "map")
+             "screen", "map", "bars")
 PLANT_PART = re.compile(r"pipe|pump|valve|tank|engine|cooler|exchanger|filter|gauge|compressor|boiler|fan|vessel", re.I)
 
 

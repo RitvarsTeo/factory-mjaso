@@ -16,7 +16,7 @@ build-sheet entry says why it is kept (`"legacy_kit": "<why>"`).
 ## Who decides what
 
 1. **Code picks the figure** from the slide's own words (`scripts/figure_plan.py`, run by `--init-build`). The result
-   is one of the fourteen forms below, a named scene, a real photo, the task screen, or no figure. The build sheet's `"_brief"`
+   is one of the fifteen forms below, a named scene, a real photo, the task screen, or no figure. The build sheet's `"_brief"`
    says which one and why. A starter `sNN.n2d.json` is written with one step a line and `"_todo"` naming what to fill in.
 2. **The writer fills in** the starter: the things, their names, and what each step does. Delete `"_todo"` when done.
 3. **The check refuses** what a form cannot hold (`scripts/n2d_check.py`, run by the compile). It gives the reason, for
@@ -34,9 +34,14 @@ what flows, what fails, what a wall stops, a change measured over time, a proced
   office, globe, malware, engine, gnss, gyro, radar, ais, ecdis, conning, socket, person, manager, sponsor, attendant,
   permit, padlock, fan, detector, manhole, document, change, plan, calendar, check, tester, cable, pump, valve,
   three_way, cooler, tank, ship, barometer, battery (a bank of cells, + and - posts), dial_gauge, terminal_box,
-  type_plate, stop_button (red mushroom head), start_button (green flat cap), wind. Everyday words work too ("gas detector", "project manager",
+  type_plate, stop_button (red mushroom head), start_button (green flat cap), wind. Electronics: resistor, circuit_board, motor, generator, transformer, switchgear, lamp. Office and project: chart, money, team,
+  meeting, clock, email, folder, contract. Ship: hull, lifeboat, fire, lifebuoy, wrench. Everyday words work too ("gas detector", "project manager",
   "thermostatic valve", "HT cooler"). **A thing the library lacks is
   added to it**: draw it once in `n2d-things.js` and name it in `things.json`, and every course can then use it.
+  A thing written with no `"is"` (a tree part, for example) is drawn as its name set large in its tone: no empty disc, no
+  box. The checker notes it and names the nearest library thing; add the thing to the library when it will come again.
+  One picture standing for two different things in one figure is noted too: one picture, one idea. A picture stands alone,
+  larger, its tone in the picture and in the name; there is no disc behind it.
 - **Short words.** A name is at most 3 words. A tag is at most 4. An action (`steps`) is at most 4. The picture
   carries the rest.
 - **Steps:** 1 to 7. Step 1 is what the slide shows on arrival. Each step names the slide's `"line"` it goes with (a
@@ -145,6 +150,27 @@ what flows, what fails, what a wall stops, a change measured over time, a proced
 - Per step: `"upto": x` draws the line on to x, with the value read out large. `"span": [x1, x2]` measures the change
   and writes it, for example "−6 hPa in 3 h", and the `"scale"` (up to 5 bands) points at where it falls.
   `"tag"` adds a few words.
+- A line keeps the scale of its own numbers: a pressure or a temperature drawn from zero would hide the change. When the
+  scale does not start at zero and a limit is drawn, the figure says "Axis starts at ...". Amounts per item are bars.
+- In `gantt`, `chart`, `amounts` and `bars` a step's `"tag"` is plain words with a thin leader, placed in free space: never
+  over a bar, a line, a point or a name.
+
+### bars - an amount for each of several items, always from zero
+
+```json
+{"form": "bars", "say": "On days 2 and 3 the fitter is booked for 16 hours against a capacity of 8.",
+ "y": {"name": "Hours booked", "unit": "h"}, "limit": {"value": 8, "name": "Capacity"},
+ "bars": [{"id": "d1", "name": "Day 1", "value": 8}, {"id": "d2", "name": "Day 2", "value": 16}, {"id": "d3", "name": "Day 3", "value": 16}, {"id": "d4", "name": "Day 4", "value": 8}],
+ "steps": [{"line": 1, "show": 1}, {"line": 2, "show": 4, "mark": ["d2", "d3"], "tag": {"d2": "Two tasks, one day"}}]}
+```
+
+- 2 to 12 bars, one or two series (`"series": [{"name": "Planned"}, {"name": "Actual"}]`, then each `"value"` is a list of
+  two numbers). The axis always starts at zero, so a bar's height is its amount. An optional `"limit"` draws a dashed
+  line; a bar past it turns red.
+- Counts, hours and money for each item are bars. A change over time (a pressure, a temperature, a running total) is a
+  line: `chart` or `amounts`, which keep the scale of their own numbers.
+- Per step: `"show": k` shows the first k bars, `"mark"` rings a bar or several, `"tag": {bar: "words"}` writes a few
+  words in free space with a thin leader to the bar, never over a bar or a number.
 
 ### layers - things stacked, each resting on the one below
 
