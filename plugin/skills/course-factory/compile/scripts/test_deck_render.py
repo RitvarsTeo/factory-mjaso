@@ -514,6 +514,17 @@ def main():
     check("... and the text the editor and the script check read is still the approved words",
           "35 °C instead of 45 °C?" in re.sub(r"<[^>]+>", "", out) and "2 199 mm2, 44 %" in re.sub(r"<[^>]+>", "", out))
     check("... the CSS keeps the piece on one line", re.search(r"\.nb\{white-space:nowrap\}", css))
+    check("units: \"0.7 bar g\" never leaves its g alone on a line",
+          dr.units("below 0.7 bar g") == 'below <span class="nb">0.7 bar g</span>' and "bar</span> as" in dr.units("5 bar as a rule")
+          and dr.units("at -2 degrees C") == 'at -<span class="nb">2 degrees C</span>',
+          dr.units("below 0.7 bar g"))
+    two = [{"img": "<img>", "caption": "Refrigerated liquid - prismatic tank", "line": "", "aspect": 1.3},
+           {"img": "<img>", "caption": "Pressurised liquid - Type C tank", "line": "", "aspect": 1.3}]
+    out, _, _ = (lambda r: r if isinstance(r, tuple) else (r, 0, 0))(dr.render(slide(
+        tiles=two, layout="compare", lines=lines("Refrigerated liquid - cold, no pressure", "Pressurised liquid - Type C tank, above ambient"))))
+    check("a compare slide names each thing once: the shared name goes from the caption, or the caption goes",
+          "<h3 data-script-ignore>Prismatic tank</h3>" in out and out.count("<h3") - out.count("<h3 data-script-ignore>") == 0
+          and out.count("Type C tank") == 1, out[-900:])
     check("units: a number with no unit, a word after a number, and an M02-style module code are left alone",
           dr.units("Step 3 to 5 steps, M02 m2x") == "Step 3 to 5 steps, M02 m2x", dr.units("Step 3 to 5 steps, M02 m2x"))
     check("on the tablet the small kicker line is dropped (it would fall under 22 px)",

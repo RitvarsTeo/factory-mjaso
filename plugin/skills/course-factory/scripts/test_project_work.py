@@ -13,6 +13,8 @@ import shutil
 import sys
 import tempfile
 
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import project_work as pw  # noqa: E402

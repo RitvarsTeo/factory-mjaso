@@ -56,6 +56,8 @@ import instructor_led as il  # noqa: E402
 import rules  # noqa: E402
 import task_plan  # noqa: E402
 import workspace  # noqa: E402
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(HERE)), "course-visuals", "scripts"))
+import photo_shelf  # noqa: E402
 
 SK = cs.RULES["skeleton"]
 PL = cs.RULES["split"]["plan"]
@@ -827,10 +829,22 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
         if two_level:
             s["layer"] = "management" if any(layer_of(x) == "management" for x in sids) else "operational"
 
+    shelf = photo_shelf.kept(course, module) if str(module).isdigit() else None
+    on_slide = set()
+
+    def from_shelf(sid, i):
+        """the next kept photograph of this point that no slide has yet, or None"""
+        ph = next((x for x in (shelf or {}).get((sid, i)) or [] if x["n"] not in on_slide), None)
+        if ph:
+            on_slide.add(ph["n"])
+        return ph
+
     def plain_slide(p, i, k, mins, points, point):
         text = SK["text_words"]
         notes = max(NOTES["min_words"], int(math.ceil(SK["note_words_per_minute"] * mins / 5.0) * 5))
-        photo = i % 2 == 0 or rows.index(p) % 2 == 0 or p["task_type"] in HANDS    # real photographs first (L52)
+        ph = from_shelf(p["sid"], i)
+        # real photographs first (L52): where the shelf has one for this point; with no shelf made, by the slide's place
+        photo = bool(ph) if shelf is not None else i % 2 == 0 or rows.index(p) % 2 == 0 or p["task_type"] in HANDS
         fig = SK["figure_kinds"][sum(1 for x in screens if (x.get("picture") or {}).get("kind") == "figure") % len(SK["figure_kinds"])]
         s = {"id": nid("s"), "kind": "slide", "sub_ilo": p["sid"], "title": "", "text": ""}
         if points:
@@ -838,6 +852,9 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
         s.update({"visual_kind": "photo" if photo else fig, "visual": "",
                   "picture": {"kind": "photo" if photo else "figure", "aspect": "4:3", "shows": ""}, "layout": "split",
                   "notes": "", "minutes": mins})
+        if ph:
+            s["visual"] = s["picture"]["shows"] = ph["shows"]
+            s["picture"]["shelf"] = ph["n"]
         layer_tag(s, [p["sid"]])
         base = op_ids.get(pair_key(p)) if layer_of(p["sid"]) == "management" else None
         s["to_write"] = ("Teach %s, point %d of %d: %s - one idea, about %d words in \"text\"%s; \"notes\" about %d words, "
@@ -845,7 +862,9 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
                              p["sid"], i + 1, k, point[:160], text,
                              ", the same in 2-6 short \"points\" for the screen" if points
                              else " - on screen as written, no \"points\" (the slide before has them)",
-                             notes, "a real photograph" if photo else "a figure (schematic, chart, comparison or animation)",
+                             notes, "photograph %d of the photo shelf, already looked at (keep \"shows\" as it is)" % ph["n"] if ph else
+                             "a real photograph" if photo else
+                             "a figure (schematic, chart, comparison or animation; 3D only where the lesson is a shape or a space)",
                              (" Management layer: it builds on %s, the operational slides of this topic - the decision, the "
                               "responsibility or the survey on what they teach; never teach their point again."
                               % ", ".join(base)) if base else ""))
@@ -1128,6 +1147,9 @@ def main(argv=None):
         io.open(cs.archive_name(old, stem, ".json"), "w", encoding="utf-8").write(
             io.open(p, encoding="utf-8").read())
     cs.save(p, script)
+    if str(o.module).isdigit() and photo_shelf.load(course, o.module) is None:
+        print("Note: no photo shelf for this module - its photo slots stand by position, not by what exists. Before the words are "
+              "written: photo_shelf.py make, look, keep; then the skeleton again (orchestration/GUIDE.md, stage 2b)")
     print("Wrote %s\n%s\nWrite the words into its empty fields (\"to_write\" on each screen says what), then run "
           "content_script.py check." % (p, head))
     return 0

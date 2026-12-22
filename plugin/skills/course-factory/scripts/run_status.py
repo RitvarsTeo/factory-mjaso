@@ -52,7 +52,7 @@ STALL_MINUTES = 30
 LOCK_STALE = 60                       # s: a lock this old was left by a process that died
 BUILDS = ("build", "fix")             # the jobs that run a full build
 COURSE_JOBS = ("intake", "outcomes", "package")
-JOBS = ("script", "facts", "cold", "script-fix", "approve", "pictures", "picture-check", "build", "compose", "review",
+JOBS = ("shelf", "script", "facts", "cold", "script-fix", "approve", "pictures", "picture-check", "build", "compose", "review",
         "fix") + COURSE_JOBS
 MODELS = {None: "the session's model"}
 FINAL_STAND_IN = 987                  # the workflow numbers modules; the final assessment is asked for under this one
@@ -238,6 +238,11 @@ def review(course, module):
     return ("" if ok else kind), int(rev.get("rounds", 0) or 0), fails, msg
 
 
+def shelf_of(course, module):
+    """the module's photo shelf (photo_shelf.py), None before it is made"""
+    return load(workspace.claude_path(course, "visuals", "%s_photo_shelf.json" % cs.mid(module)))
+
+
 def state_of(course, module, ai=None, composed=None):
     """{"module", "stage", "jobs": [kinds that may start], "waiting": who a person is needed for, "note"}"""
     def at(stage, jobs=(), waiting="", note=""):
@@ -246,6 +251,8 @@ def state_of(course, module, ai=None, composed=None):
     final = module == "final"
     path = cs.paths(course, module)["script"]
     script = load(path)
+    if not isinstance(script, dict) and not final and shelf_of(course, module) is None:
+        return at("photo shelf", ["shelf"], note="no photograph has been looked for yet")
     if not isinstance(script, dict) or not script.get("screens") or any(s.get("to_write") for s in script["screens"]):
         return at("script", ["script"], note="no script" if not isinstance(script, dict) else "screens still to write")
     if not approved(script):
@@ -535,7 +542,7 @@ def brief(course, module, job, ai=None, rounds=0):
         return p["prompt"] + footer(course, module, job), MODELS.get(p["model"], p["model"])
     n = FINAL_STAND_IN if module == "final" else module
     got = workflow_prompts(args_for(course, [n], ai if job in ("approve", "script-fix") else None))
-    label = {"script": "script", "facts": "facts", "cold": "cold", "script-fix": "script-fix", "approve": "script-fix",
+    label = {"shelf": "shelf", "script": "script", "facts": "facts", "cold": "cold", "script-fix": "script-fix", "approve": "script-fix",
              "pictures": "pictures", "picture-check": "picture-check", "build": "build", "compose": "compose3d",
              "review": "visual2" if rounds else "visual", "fix": "fix"}[job]
     failed = pictures(course, module)[1] if job == "pictures" and os.path.isfile(cs.paths(course, module)["script"]) else []
@@ -632,6 +639,8 @@ def proven(course, module, job, s):
         found = said.split("classroom:", 1)[-1].split("Worth a look")[0]      # its list of things to fix, else what it said
         lines = [x.strip() for x in found.splitlines() if x.strip()][:3]
         return "" if r.returncode == 0 else "check_course_package.py does not pass: " + " / ".join(lines)[:600]
+    if job == "shelf":
+        return "" if shelf_of(course, module) is not None else "there is no photo shelf (photo_shelf.py make)"
     script = load(cs.paths(course, module)["script"])
     if not isinstance(script, dict) or not script.get("screens"):
         return "there is no script"

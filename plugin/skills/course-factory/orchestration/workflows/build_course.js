@@ -16,7 +16,7 @@
  *
  * Pass 1 (no `modules`): stage 1 (intake + KB) and stage 2 (outcomes), then STOP for the expert's approval - unless `ai`
  * is given, when the AI accepts the Sub-ILO proposals and the page for the expert, records it, and returns the modules.
- * Pass 2 (with `modules`): per module, stage 3 (script + its two reviewers), the approval (the expert's, or the AI's with
+ * Pass 2 (with `modules`): per module, stage 2b (the photo shelf), stage 3 (script + its two reviewers), the approval (the expert's, or the AI's with
  * `ai`), stage 4 (build) and stage 5 (the one-sheet visual review); then stage 6 for the whole course.
  * `ai` is used only when the owner said in words that the AI decides for the expert tonight; every such decision is
  * signed "AI (<session>) for <expert>" and listed for the expert's later review.
@@ -28,7 +28,7 @@ export const meta = {
   phases: [
     { title: 'Intake', detail: 'The knowledge base from source_files, unasked' },
     { title: 'Outcomes', detail: 'Modules, minutes, ILO map, Sub-ILO proposals - then the expert approves' },
-    { title: 'Script', detail: 'One writer a module, then the fact-checker and the cold trainee' },
+    { title: 'Script', detail: 'A photo shelf and one writer a module, then the fact-checker and the cold trainee' },
     { title: 'Build', detail: 'One builder a module, until MODULE CLEAN' },
     { title: 'Review', detail: 'One contact sheet a module, judged by someone who did not build it' },
     { title: 'Package', detail: 'The course pages, the scorecard and the LND package check' },
@@ -112,6 +112,14 @@ const SCRIPT = {
   type: 'object', required: ['module', 'gates_failing', 'approved'],
   properties: { module: { type: 'number' }, gates_failing: { type: 'number' }, approved: { type: 'boolean' }, said: { type: 'string' } },
 }
+const shelf = (n) => `Make the photo shelf of module ${n}, before its script is written: the real photographs its slides can be planned
+on. Read stage 2b and "Photographs before the words" in ${F}/orchestration/GUIDE.md - nothing else. Course: ${A.master}.
+    python "${F}/kb/scripts/kb_tool.py" search <the KB> "<words>" --course "${C}"     the module's real equipment, places, papers
+    python "${F}/../course-visuals/scripts/photo_shelf.py" make "${C}" --module ${n} --about "<a real thing>" [--about ...] --web
+Open each numbered sheet it names ONCE, then keep every good photograph with what it really shows:
+    python "${F}/../course-visuals/scripts/photo_shelf.py" keep "${C}" --module ${n} --photo <number> --shows "<what is in it>" --for "<Sub-ILO>#<point>"
+${ONE_SHELL} kept = how many you kept. bare = the points with no photograph. Never keep one that only nearly fits.${NOTES}`
+const SHELF = { type: 'object', required: ['kept'], properties: { kept: { type: 'number' }, bare: { type: 'array', items: { type: 'string' } } } }
 const write = (n) => `Write module ${n}'s content script. Read ${F}/script/GUIDE.md - the writer card - and NOTHING else of the
 factory; never a rule file (the check reads the rules and prints findings). Course: ${A.master}.
     python "${F}/scripts/module_skeleton.py" make "${C}" --module ${n}
@@ -197,6 +205,7 @@ Write your JSON exactly as the brief says to a file beside the brief (visual.jso
 signed = it exited 0 or 1. fails = each line it printed under OPEN FAILS. notes = your five notes in one line each.`
 
 async function oneModule(n) {
+  await agent(shelf(n), { label: `shelf:${n}`, phase: 'Script', schema: SHELF, ...SONNET })
   const s = await agent(write(n), { label: `script:${n}`, phase: 'Script', schema: SCRIPT })
   const [fc, tr] = await parallel([
     () => agent(review(n, 'fact-checker'), { label: `facts:${n}`, phase: 'Script', ...SONNET }),

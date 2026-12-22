@@ -20,7 +20,7 @@ description: >
 **Start** and **Next** to the end - and a real accredited class is taught, in the programme's minutes, with the trainees'
 tablets carrying every task the screens announce.
 
-**The laws** are `docs/FACTORY_LAWS.md` in the factory repository: eight hard gates and a few principles. Only a gate
+**The laws** are `docs/FACTORY_LAWS.md` in the factory repository: nine hard gates and a few principles. Only a gate
 stops a script or a build; everything else is a note. Read it before bending anything.
 
 ## Talking to the operator

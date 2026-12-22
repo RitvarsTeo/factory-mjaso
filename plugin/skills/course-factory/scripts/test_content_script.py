@@ -45,6 +45,8 @@ import sys
 import tempfile
 import zipfile
 
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "content_script.py")
@@ -554,9 +556,29 @@ def main():
         seen = []
         nolines, nored = preflight.run(cp, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (1, "  s01 - section: DOES NOT FIT - x"))
         notxt = "\n".join(nolines)
-        check("preflight with no build sheet yet: the fit check waits, said plainly as a note, never red and never run",
-              not seen and "waits for the build sheet" in notxt and "M01.build.json" in notxt and "quick fit check at" not in notxt
-              and not [x for x in nolines if x.startswith("RED") and "fit" in x], notxt[-500:])
+        check("preflight with no build sheet yet: the slides are laid out with stand-in pictures, and what does not fit is red",
+              len(seen) == 1 and "with stand-in pictures" in notxt and "DOES NOT FIT" in notxt
+              and [x for x in nolines if x.startswith("RED") and "fit" in x], notxt[-500:])
+        half = copy.deepcopy(bad)
+        half["screens"][0].update(title="", to_write="Teach it")
+        ch = new_course(tmp, "preflight_half", half)
+        seen.clear()
+        hl = "\n".join(preflight.run(ch, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (0, ""))[0])
+        check("... a script with screens still to write waits for its words", not seen and "waits for the words" in hl, hl[-400:])
+        now = cs.load(cs.paths(cp, 1)["script"])
+        os.environ.pop("CF_NO_FIT", None)
+        stops = preflight.fit_for_approval(cp, 1, now)
+        check("approval reads what the check of these very words found", stops == ["s01 - section: DOES NOT FIT - x"], stops)
+        run_, preflight.fit_run = preflight.fit_run, lambda c_, m_, sids: seen.append(sids) or (0, "  1 of 1 slides fit at x")
+        now["screens"][0]["title"] = "Another title"
+        again = preflight.fit_for_approval(cp, 1, now)
+        preflight.fit_run = lambda c_, m_, sids: (2, "no browser")
+        now["screens"][0]["title"] = "A third title"
+        blind = preflight.fit_for_approval(cp, 1, now)
+        preflight.fit_run = run_
+        os.environ["CF_NO_FIT"] = "1"
+        check("... words changed since are checked again; nothing measured stops nothing", len(seen) == 1 and again == [] and blind == [],
+              (seen, again, blind))
         io.open(os.path.join(cs.paths(cp, 1)["dir"], "M01.build.json"), "w", encoding="utf-8").write("{}")      # the picture stage made it
         lines, red = preflight.run(cp, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (1, "  s01 - section: DOES NOT FIT - x"))
         txt = "\n".join(lines)

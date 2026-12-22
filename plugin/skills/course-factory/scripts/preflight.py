@@ -5,7 +5,9 @@
 
 What it runs: the script's shape rules, every check's must-fix (the same list approve reads), the words on each slide
 (35 hard, or the layout's own limit where it sets one), and the quick fit check of the slides at 1024x768, 1280x720,
-1280x800 and 1920x1080 (build_module.py --slides --draft; all slides unless --slides names the changed ones).
+1280x800 and 1920x1080 (build_module.py --slides --draft; all slides unless --slides names the changed ones). Before the
+picture stage has made a build sheet the slides are laid out with stand-in pictures (compile/scripts/fit_trial.py), so the
+words are known to fit before anybody approves them. What a check of every slide found is kept for `approve` (fit_record).
 Claims the fact-checker has not judged yet are reported, never red. Exit 1 while anything is red.
 """
 from __future__ import annotations
@@ -21,7 +23,8 @@ import content_script as cs  # noqa: E402
 HARD_WORDS = 35
 TITLE_WORDS = 10
 SIZES = ("1024x768", "1280x720", "1280x800", "1920x1080")
-BUILD = os.path.join(os.path.dirname(HERE), "compile", "scripts", "build_module.py")
+COMPILE = os.path.join(os.path.dirname(HERE), "compile", "scripts")
+BUILD = os.path.join(COMPILE, "build_module.py")
 
 
 def word_limit(s):
@@ -53,8 +56,64 @@ def word_problems(script):
     return out
 
 
+def fit_problems(out):
+    """the lines of a fit check's answer that are problems"""
+    return [x.strip() for x in out.splitlines() if "DOES NOT FIT" in x or "compile:" in x or "same layout" in x]
+
+
+def sheet_path(course, module):
+    return os.path.join(cs.paths(course, module)["dir"], cs.mid(module) + ".build.json")
+
+
+def slide_ids(script):
+    return [s["id"] for s in script.get("screens", []) if s.get("kind") in ("slide", "task-slide")]
+
+
+def record_path(course, module):
+    return cs.workspace.claude_path(course, "_build", "%s_fit.json" % cs.mid(module))
+
+
+def keep_record(course, module, script, code, out):
+    """what the check of every slide found, with the words it was made on"""
+    p = record_path(course, module)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    cs.save(p, {"hash": cs.content_hash(script), "code": code, "problems": fit_problems(out)})
+
+
+def fit_record(course, module, script):
+    """(exit code, [problems]) of the last fit check of exactly these words, or None"""
+    p = record_path(course, module)
+    try:
+        r = cs.load(p) if os.path.isfile(p) else {}
+    except (OSError, ValueError):
+        r = {}
+    return (r["code"], r.get("problems") or []) if r.get("hash") == cs.content_hash(script) else None
+
+
+def fit_for_approval(course, module, script):
+    """[problems] that stop an approval: slides of these very words that do not fit. A script nobody has checked is checked
+    now. Nothing measured (no browser, or CF_NO_FIT=1) stops nothing, and is said"""
+    if os.environ.get("CF_NO_FIT") == "1" or cs.to_write(script):
+        return []
+    rec = fit_record(course, module, script)
+    if rec is None:
+        code, out = fit_run(course, module, slide_ids(script))
+        if code == 2:
+            print("  the fit of the slides was not measured: %s" % " ".join(out.split())[-200:])
+            return []
+        keep_record(course, module, script, code, out)
+        rec = fit_record(course, module, script)
+    built = os.path.isfile(sheet_path(course, module))        # its pictures' own findings are the build's, not the words'
+    return [x for x in rec[1] if "DOES NOT FIT" in x or not built] if rec[0] == 1 else []
+
+
 def fit_run(course, module, sids):
-    """-> (exit code 0 clean / 1 not clean / 2 not measured, output)"""
+    """-> (exit code 0 clean / 1 not clean / 2 not measured, output): the real pictures where there is a build sheet, stand-in
+    pictures before that"""
+    if not os.path.isfile(sheet_path(course, module)):
+        r = subprocess.run([sys.executable, os.path.join(COMPILE, "fit_trial.py"), course, "--module", str(module),
+                            "--slides", ",".join(sids)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return r.returncode if r.returncode in (0, 1) and "slides fit at" in r.stdout else 2, (r.stdout or "") + (r.stderr or "")
     cmd = [sys.executable, BUILD, course, "--module", str(module), "--slides", ",".join(sids), "--draft"]
     for v in SIZES:
         if v not in ("1280x800", "1024x768"):
@@ -85,20 +144,19 @@ def run(course, module, slides=None, fit=True, fit_fn=None):
     item(not must, "every check's must-fix (theory, questions, pictures, slides, text, ILO map, hours, duplication, figure steps)", must)
     item(not word_problems(script), "words on screen per slide (%d hard, a layout's own limit where set)" % HARD_WORDS,
          word_problems(script))
-    sheet = os.path.join(cs.paths(course, module)["dir"], cs.mid(module) + ".build.json")
-    if fit and not os.path.isfile(sheet):
-        lines.append("NOTE   not red: the quick fit check waits for the build sheet (%s, made when the picture stage starts "
-                     "with build_module.py --init-build) - run preflight again then" % os.path.basename(sheet))
+    if fit and wait and not slides:
+        lines.append("NOTE   not red: the quick fit check waits for the words - some screens are not written yet")
     elif fit:
-        sids = slides or [s["id"] for s in script.get("screens", []) if s.get("kind") in ("slide", "task-slide")]
+        sids = slides or slide_ids(script)
         code, out = (fit_fn or fit_run)(course, module, sids)
-        name = "quick fit check at %s" % ", ".join(SIZES)
+        name = "quick fit check at %s%s" % (", ".join(SIZES), "" if os.path.isfile(sheet_path(course, module)) else ", with stand-in pictures")
+        if not slides and code in (0, 1):
+            keep_record(course, module, script, code, out)
         if code == 2:
             lines.append("SKIP   %s - not measured" % name)
             lines += ["        - " + x.strip() for x in out.strip().splitlines()[-3:]]
         else:
-            item(code == 0, name, [x.strip() for x in out.splitlines() if "DOES NOT FIT" in x or "compile:" in x
-                                   or "same layout" in x][:12])
+            item(code == 0, name, fit_problems(out)[:12])
     for f in unjudged:
         lines.append("NOTE   not red: %s" % f["detail"])
     lines.append("\n%s" % ("%d thing(s) red - fix them before the hand-over." % red if red else "All green."))

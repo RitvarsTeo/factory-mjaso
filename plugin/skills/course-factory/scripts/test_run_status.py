@@ -74,6 +74,11 @@ def course_in(tmp, name, modules=3):
     return course
 
 
+def shelf(course, *mods):
+    for n in mods:
+        put(os.path.join(course, "working_claude", "visuals", "M%02d_photo_shelf.json" % n), {"points": []})
+
+
 def jobs_of(course, **change):
     s = rs.refresh(course, 30, change=lambda s: s.update(change) if change else None)
     return rs.plan(course, s)
@@ -89,6 +94,9 @@ def age(course, seconds):
 with tempfile.TemporaryDirectory() as tmp:
     c = course_in(tmp, "stages", 1)
     stage = lambda **kw: rs.state_of(c, 1, **kw)                                   # noqa: E731
+    check("nothing yet: the photo shelf comes before the script", stage()["jobs"] == ["shelf"], stage())
+    check("the shelf is not done before its file is there", rs.proven(c, 1, "shelf", {}) != "")
+    shelf(c, 1)
     check("no script: write it", stage()["jobs"] == ["script"], stage())
     put(cs.paths(c, 1)["script"], {"screens": [{"id": "s01", "to_write": "the words"}]})
     check("a skeleton with screens to write is still at the script", stage()["stage"] == "script", stage())
@@ -127,6 +135,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # ---------------------------------------------------------------- the order rules
     c = course_in(tmp, "order", 4)
+    shelf(c, 1, 2, 3, 4)
     jobs, why = jobs_of(c)
     check("module 1 is built before any other starts", jobs == [(1, "script")] and "M01" in why[0], (jobs, why))
     build_of(c, 1, sign=True)
@@ -199,7 +208,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if shutil.which("node"):
         c = course_in(tmp, "briefs", 2)
         script_of(c, 1, approve=False)
-        for job, must in (("script", "Write module 1's content script"), ("facts", "fact-checker"),
+        for job, must in (("shelf", "photo_shelf.py"), ("script", "Write module 1's content script"), ("facts", "fact-checker"),
                           ("cold", "task-readiness"), ("script-fix", "Do NOT approve"), ("pictures", "Picture pass for module 1"),
                           ("picture-check", "You did NOT pick them"), ("build", "BUILDER_CARD.md"), ("compose", "scene-composer"),
                           ("review", "sign-visual"), ("fix", "fix exactly them"), ("intake", "course_memory.py"),

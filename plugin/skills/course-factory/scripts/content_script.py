@@ -4673,6 +4673,14 @@ def cmd_approve(course, module, by, despite=False):
               "  script as it is (L26), approve with --despite-findings; that decision is recorded with the approval."
               % (len(must), "\n".join("  - %s%s: %s" % (f["where"], (", " + f["field"]) if f["field"] else "", f["detail"]) for f in must)))
         return 1
+    if not despite:                                          # the words fit their slides before anybody signs them
+        import preflight
+        fits = preflight.fit_for_approval(course, module, script)
+        if fits:
+            print("Not approved - %d slide problem(s) in the layout, found before any picture is chosen:\n%s\n\n"
+                  "  Shorten the words or name another \"layout\" (propose, confirm, apply), then approve again - or approve with\n"
+                  "  --despite-findings when the operator wants it as it is." % (len(fits), "\n".join("  - " + x for x in fits[:12])))
+            return 1
     script["approved_despite_findings"] = [dict(f, date=date.today().isoformat()) for f in must] if must else []
     signed = expert_list(course, script)                     # the approval signs the expert's list (knowledge/rules.json)
     script["expert_signoff"] = [{"rule": f["rule"], "where": f["where"], "detail": f["detail"], "by": by,

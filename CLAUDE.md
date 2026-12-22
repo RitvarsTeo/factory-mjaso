@@ -1,8 +1,8 @@
 # NOVIKONTAS course factory
 
 The `course-factory` and `nano-banana` Claude Code plugins that build accredited maritime training courses for the
-NOVIKONTAS tablets. Read `_claude/CONTEXT.md` (short: the current state) and, while the rework runs,
-`docs/REWORK_PLAN.md` before changing anything.
+NOVIKONTAS tablets. Read `_claude/CONTEXT.md` (short: the current state, what a release needs, when a
+new rule is allowed) before changing anything.
 
 ## A factory request
 
