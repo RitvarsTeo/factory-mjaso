@@ -1219,6 +1219,55 @@ ON_AXIS = """async () => { const out = [], sleep = ms => new Promise(r => setTim
   return out; }"""
 
 
+# round three, from real decks: every form tried at the panels the deck layouts give (527 x 726, 900 x 660, 1200 x 700 and a short wide one)
+PANELS = [[527, 726], [900, 660], [1200, 700], [1173, 465], [420, 700]]
+ROUND3_FORMS = ['timeline', 'timeline4', 'path', 'path5', 'chart', 'screen', 'bars', 'gantt', 'tree']
+ROUND3 = """async ([only, panels]) => { const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  const IMG = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='400' height='300' fill='%23ccd'/%3E%3C/svg%3E";
+  const specs = {
+    timeline: { form: 'timeline', say: 'x', unit: 'h', events: [{ id: 'a', at: '0', is: 'document', name: 'First part' }, { id: 'b', at: '6', is: 'check', name: 'Six hours: check again' }, { id: 'c', at: '12', is: 'check', name: 'Joint second check' }],
+      steps: [{ line: 1, upto: 2, gap: ['a', 'b'] }, { line: 2, upto: 3, gap: ['b', 'c'] }, { line: 3, upto: 3, mark: 'a', back: 'The first check' }] },
+    timeline4: { form: 'timeline', say: 'x', events: [{ id: 'a', at: 'Day 1', name: 'Thruster isolated' }, { id: 'b', at: 'Day 2', name: 'Proved dead, earthed' }, { id: 'c', at: 'Day 3', name: 'Wrong thruster' }, { id: 'd', at: 'Day 4', name: 'Touches live terminals' }], steps: [{ line: 1, upto: 4 }] },
+    path: { form: 'path', say: 'x', things: [{ id: 'a', is: 'tank', name: 'Fuel tank' }, { id: 'b', is: 'document', name: 'Checklist' }, { id: 'c', is: 'valve', name: 'Line' }, { id: 'd', is: 'dial_gauge', name: 'Pressure' }, { id: 'e', is: 'document', name: 'Report' }],
+      links: ['a>b>c>d'], steps: [{ line: 1, mark: 'a' }, { line: 2, go: 'a>b', tag: { b: 'Checks first' } }, { line: 3, go: 'b>c>d' }] },
+    path5: { form: 'path', say: 'x', things: [{ id: 'a', is: 'valve', name: 'Overboard closed' }, { id: 'b', is: 'tank', name: 'Oil sample' }, { id: 'c', is: 'dial_gauge', name: 'Fifteen ppm alarm' }, { id: 'd', is: 'stop_button', name: 'Stopping device' }, { id: 'e', is: 'document', name: 'Test record' }],
+      links: ['a>b>c>d>e'], steps: [{ line: 1, mark: 'a' }, { line: 2, go: 'a>b', tag: { b: 'Fourteen two' } }, { line: 3, go: 'b>c>d>e' }] },
+    chart: { form: 'chart', say: 'x', x: { name: 'Days at idle', unit: 'days' }, y: { name: 'Tank pressure', unit: '% of set pressure' }, limit: { value: 100, name: 'Relief valve setting' },
+      series: [{ id: 'nc', name: 'No control method', pts: [[0, 60], [4, 76], [8, 90], [12, 100], [15, 100]] }, { id: 'wc', name: 'With control method', pts: [[0, 60], [15, 60]] }], steps: [{ line: 1, show: 1, upto: 15 }, { line: 2, show: 2, upto: 15 }] },
+    screen: { form: 'screen', say: 'x', img: IMG, credit: 'Public domain', callouts: [{ at: [0.58, 0.12], name: 'Busbar', note: 'Load sets it', box: [0.53, 0, 0.65, 0.45] }, { at: [0.29, 0.5], name: 'Transformer', note: 'Feeds the meter', box: [0.18, 0.2, 0.44, 0.62] }, { at: [0.43, 0.3], name: 'Leads', note: 'Loop you work on', box: [0.4, 0.2, 0.47, 0.38] }],
+      steps: [{ line: 1, show: 1 }, { line: 2, show: 2 }, { line: 3, show: 3 }] },
+    bars: { form: 'bars', say: 'x', y: { name: 'Hours booked', unit: 'h' }, limit: { value: 8, name: 'Capacity' }, bars: [{ id: 'a', name: 'Day 1', value: 8 }, { id: 'b', name: 'Day 2', value: 16 }, { id: 'c', name: 'Day 3', value: 16 }, { id: 'd', name: 'Day 4', value: 8 }],
+      steps: [{ line: 1, show: 1 }, { line: 2, show: 3, tag: { b: 'Task 1 days' } }, { line: 3, show: 4, tag: { c: 'Task 2 days' } }] },
+    gantt: { form: 'gantt', say: 'x', start: '2027-03-01', tasks: [{ id: 'dock', name: 'Docking', days: 1 }, { id: 'in', name: 'Ship in dock', milestone: true, after: 'dock' }, { id: 'blast', name: 'Hull blasting', days: 3, after: 'in' },
+      { id: 'paint', name: 'Hull painting', days: 5, after: 'blast' }, { id: 'valve', name: 'Sea valves', days: 5, after: 'in' }, { id: 'class', name: 'Class inspection', days: 1, after: ['paint', 'valve'] }, { id: 'undock', name: 'Undocking', days: 1, after: 'class' }, { id: 'ready', name: 'Ready for sea', milestone: true, after: 'undock' }],
+      steps: [{ line: 1, upto: 2 }, { line: 2, upto: 4 }, { line: 3, upto: 6 }, { line: 4, upto: 7 }, { line: 5, upto: 8 }] },
+    tree: { form: 'tree', say: 'x', root: { name: 'Dry dock', is: 'ship', parts: [{ name: 'Hull' }, { name: 'Engine', is: 'engine' }, { name: 'Safety systems' }, { name: 'Papers', is: 'document' }] }, steps: [{ line: 1, show: 2 }] } };
+  const seen = (t, d) => { let o = 1; for (let x = t; x && x !== d; x = x.parentNode) o *= +getComputedStyle(x).opacity; return o > 0.05; };
+  for (const [nm, sp] of Object.entries(specs)) if (nm === only) for (const [w, h] of panels) {
+    const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;width:' + w + 'px;height:' + h + 'px;background:#fff'; document.body.appendChild(d);
+    const f = N2D.mount(d, JSON.parse(JSON.stringify(sp))); const at = nm + ' ' + w + 'x' + h + ': ';
+    for (let n = 0; n < f.count; n++) { f.go(n, true); await sleep(nm === 'screen' ? 400 : 900);
+      const hr = d.getBoundingClientRect(), T = [...d.querySelectorAll('text')].filter(t => t.textContent.trim() && seen(t, d)), st = ' step ' + (n + 1);
+      T.forEach(t => { const b = t.getBoundingClientRect(), nme = t.textContent.trim().slice(0, 16);
+        if (b.left < hr.left - 0.4 || b.right > hr.right + 0.4 || b.top < hr.top - 0.4 || b.bottom > hr.bottom + 0.4) out.push(at + '"' + nme + '" is cut off by the edge' + st);
+        if (nm !== 'screen') T.forEach(u => { if (u !== t && !t.contains(u) && !u.contains(t)) { const c = u.getBoundingClientRect(); if (b.left < c.right - 4 && c.left < b.right - 4 && b.top < c.bottom - 4 && c.top < b.bottom - 4 && t.textContent < u.textContent) out.push(at + '"' + nme + '" over "' + u.textContent.trim().slice(0, 16) + '"' + st); } });
+        // a name crossed by a link or an arrowhead (path and chart: the links; bars and gantt: the limit line, the dependency lines)
+        if (nm === 'path' || nm === 'path5') {
+          [...d.querySelectorAll('g.tc > path.tc')].filter(p => p.getAttribute('fill') === 'none' && +getComputedStyle(p).opacity > 0.05 && seen(p, d)).forEach(p => { const L = p.getTotalLength(), m = p.getScreenCTM();
+            for (let k = 0; k <= L; k += 3) { const q = p.getPointAtLength(k), x = m.a * q.x + m.c * q.y + m.e, y = m.b * q.x + m.d * q.y + m.f; if (x > b.left && x < b.right && y > b.top && y < b.bottom && t.closest('g.tz')) { out.push(at + 'the name "' + nme + '" is crossed by a link' + st); break; } } });
+        }
+        if (nm === 'bars' && /^(8|16)$/.test(t.textContent.trim())) { const lp = [...d.querySelectorAll('path')].find(p => p.getAttribute('stroke-dasharray') === '10 7'); if (lp) { const lb = lp.getBoundingClientRect(); if (b.top < lb.bottom + 1 && b.bottom > lb.top - 1 && b.right > lb.left && b.left < lb.right) out.push(at + 'the value ' + t.textContent + ' is printed over the limit line' + st); } }
+      });
+      if (nm === 'gantt') [...d.querySelectorAll('text')].filter(t => /^\\d+ [dw]$/.test(t.textContent.trim()) && seen(t, d)).forEach(t => { const b = t.getBoundingClientRect(), r = t.parentNode.querySelector('rect.tc').getBoundingClientRect();
+        if (b.left < r.right && b.right > r.left && (b.top < r.top + 1 || b.bottom > r.bottom - 1 || b.left < r.left + 5 || b.right > r.right - 5)) out.push(at + 'the duration "' + t.textContent + '" touches the edge of its bar' + st); });
+      if (nm === 'screen') [...d.querySelectorAll('g.tz')].forEach(g => { const c = g.querySelector(':scope > circle'), t = g.querySelector(':scope > text'); if (!c || !t || !seen(t, d)) return; const cb = c.getBoundingClientRect(), tb = t.getBoundingClientRect(), r = cb.width / 2, cx = cb.left + r, cy = cb.top + r;
+        const far = Math.max(...[[tb.left, tb.top], [tb.right, tb.top], [tb.left, tb.bottom], [tb.right, tb.bottom]].map(([x, y]) => Math.hypot(x - cx, y - cy))); if (far > r - 1) out.push(at + 'the number "' + t.textContent + '" touches the edge of its circle' + st); });
+    }
+    if (nm === 'tree') { const sz = [...new Set([...d.querySelectorAll('text')].filter(t => /^(Hull|Engine|Safetysystems|Safety systems|Papers)$/.test(t.textContent.replace(/\\s+/g, ' ').trim()) || /^(Hull|Engine|Safetysystems|Papers)$/.test(t.textContent.replace(/\\s/g, ''))).map(t => t.getAttribute('font-size')))]; if (sz.length !== 1) out.push(at + 'the names of a tree row are in ' + sz.length + ' sizes: ' + sz); }
+    d.remove(); }
+  return [...new Set(out)]; }"""
+
+
 def test_round():
     print("the picture alone, bars, tags, flow, new things")
     P = n2d_check.nearest("Alarm panel")
@@ -1274,6 +1323,11 @@ def test_round():
         check("the flow dashes step 14 to 22 times a second, so a frame is painted only when they move", not found, found)
         found = pg.evaluate(ON_AXIS)
         check("a point on the axis never has its dot over an x number (527 x 726 and three other sizes, amounts and chart)", not found, found[:6])
+        found = []
+        for nm in ROUND3_FORMS:
+            found += pg.evaluate(ROUND3, [nm, PANELS])
+        check("every form at 527 x 726, 900 x 660, 1200 x 700 and short or narrow panels: no word cut by the edge, no two words over each other, no name crossed by "
+              "a link, no value on the limit line, a duration inside its bar with clearance, a number inside its circle, one size for a tree row", not found, found[:8])
         found = pg.evaluate(ROUND2)
         check("bars exact at rest and at once, the limit never through a number, an excess hatched in the series colour, a tag clear of link "
               "lines and rings, names in one ink, a tree row on one baseline, one border on a lit zone, layers as bands, sparse figures filling the panel", not found, found)
