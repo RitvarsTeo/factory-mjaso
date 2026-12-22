@@ -161,6 +161,17 @@ plan("labels", [
     {"url": TSTUDIO % ("words", 1100, 640), "wait": "window.k3ready", "settle": 1200, "probe": J % LABELS},
 ], "--w=1100", "--h=700")
 
+# ---------------------------------------------------------------- step 2: quiet controls
+CTL = J % ("(function(){function lum(c){var a=c.match(/[\\d.]+/g).slice(0,3).map(function(v){v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)});"
+           "return .2126*a[0]+.7152*a[1]+.0722*a[2]}"
+           "var out={btns:[]};[].forEach.call(document.querySelectorAll('.k3-btn,.k3-fs,.gb-fs3d-btn'),function(b){var cs=getComputedStyle(b),r=b.getBoundingClientRect();"
+           "out.btns.push({t:b.textContent||'icon',pressed:b.getAttribute('aria-pressed'),bgL:lum(cs.backgroundColor),fgL:lum(cs.color),bg:cs.backgroundColor,h:Math.round(r.height),w:Math.round(r.width)});});return out;})()")
+DECK_FS = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d.html"
+plan("ctl", [
+    {"url": STUDIO % ("kit_screw_compressor", 1000, 640), "wait": "window.k3ready", "settle": 800, "probe": CTL},
+    {"url": DECK_FS, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()", "document.getElementById('btnNext').click()"], "settle": 3500, "probe": CTL},
+], "--w=1280", "--h=720")
+
 try:
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
@@ -191,6 +202,13 @@ check("step 1: with 1-3 names they stay at the part as dark words on a thin lead
       plain.get("plain") and plain.get("pins") == 0 and plain.get("rows") == 0 and plain.get("plainBg") in ("rgba(0, 0, 0, 0)", "transparent")
       and plain.get("plainBorder") == "0px" and (plain.get("stemW") or 9) <= 1, plain)
 check("step 1: \"label_style\": \"words\" brings the old plates back", words.get("pins") == 0 and words.get("plates", 0) >= 4, words)
+
+for what, x in zip(("the studio page", "a deck"), R["ctl"]):
+    bt = (x.get("probe") or {}).get("btns") or []
+    check("step 2: in %s the buttons are plain - a pale ground, dark words, no Navy or Amber fill, 44 px high" % what,
+          len(bt) >= 2 and all(b["bgL"] > 0.85 and b["fgL"] < 0.1 and 44 <= b["h"] <= 48 for b in bt), bt)
+    check("step 2: in %s the Labels button that is on has no Amber block" % what,
+          not any(b["t"] == "Labels" and b["bg"].startswith("rgb(233") for b in bt), bt)
 
 srv.shutdown()
 shutil.rmtree(TMP, ignore_errors=True)

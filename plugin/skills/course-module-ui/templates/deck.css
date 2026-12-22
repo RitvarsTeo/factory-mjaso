@@ -611,7 +611,7 @@ body.dark-active #counter b{color:var(--navy)}
    corner the engine finds free. A label is a button for its part: a 44 px tap area around it, the words unchanged. */
 .gb-fs3d{position:relative}
 .gb-fs3d-btn{position:absolute;bottom:8px;right:8px;z-index:6;width:44px;height:44px;padding:9px;border:0;
-  border-radius:10px;background:var(--navy);color:var(--white);cursor:pointer;opacity:.88;
+  border-radius:2px;background:var(--paper);color:var(--ink);cursor:pointer;
   display:flex;align-items:center;justify-content:center}
 .gb-fs3d-btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .gb-fs3d-btn:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
