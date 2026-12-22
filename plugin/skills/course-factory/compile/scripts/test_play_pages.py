@@ -99,7 +99,7 @@ try:
     # the class debrief: every choice a trainee can make has its name and its key, the right ones and the wrong ones apart
     import debrief_map
     rows = debrief_map.choices(page)
-    for m in ("single_choice", "multi_select", "choose_and_justify", "scenario", "true_false", "critique", "compare"):
+    for m in ("single_choice", "multi_select", "choose_and_justify", "scenario", "true_false", "critique", "compare", "hotspot"):
         i = next(i for i, s in qs.items() if s["mechanic"] == m)
         keys = json.dumps(data[i]["data"])
         check("%s: its choices reach the class debrief" % m, {x["wrong"] for x in rows.get(i, [])} == {True, False} and all('"%s"' % x["key"] in keys for x in rows[i]), rows.get(i))

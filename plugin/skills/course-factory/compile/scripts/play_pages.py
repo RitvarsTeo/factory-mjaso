@@ -280,6 +280,8 @@ def _showme(c):
     hot = c.m == "hotspot"
     right = [cs.unstar(x) for x in ls if cs.starred(x)]
     parts = [{"name": n, "ask": n, "at": box[n], "why": c.say(n), "decoy": hot and n not in right} for n in names if n in box]
+    for x in parts if hot else []:                      # which place was tapped reaches the class debrief
+        x["k"] = c.key(x["name"], not x["decoy"])
     d = {"photo": pic, "parts": parts, "one": hot and len(right) == 1}
     return "showme", d, right if hot else names
 
