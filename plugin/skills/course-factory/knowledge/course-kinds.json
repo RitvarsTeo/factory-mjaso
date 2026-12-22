@@ -1,0 +1,23 @@
+{
+ "_what": "Which course may use which course-made tablet mechanic (course-task-ux/references/play.md). A course gets a mechanic when one of its course_words is in the course title or the programme's title words; a module is offered it only when one of its topic_words is in the Sub-ILO words or the module title. module_skeleton.py offers at most one a module. A course the words do not name has none.",
+ "tank_test": {
+  "course_words": ["gas", "lng", "lpg", "igf", "tanker", "enclosed space", "fuel"],
+  "topic_words": ["atmosphere", "oxygen", "flammable", "explosive", "lel", "gas test", "gas detect", "tank", "enclosed", "purg", "inert", "ventilat", "gas-free", "vapour"]
+ },
+ "radar_traffic": {
+  "course_words": ["vts", "vessel traffic", "navigation", "navigational", "bridge", "radar", "arpa", "ecdis"],
+  "topic_words": ["radar", "arpa", "traffic", "collision", "cpa", "tcpa", "vts", "colreg"]
+ },
+ "clear_inbox": {
+  "course_words": ["information technology", "cyber", "information security", "it security"],
+  "topic_words": ["phishing", "email", "e-mail", "message", "social engineering", "malware", "password", "link", "attachment", "threat"]
+ },
+ "dock_plan": {
+  "course_words": ["project management", "project manager", "ship repair", "dry dock", "drydock"],
+  "topic_words": ["schedule", "plan", "deadline", "resource", "critical path", "dock", "sequence", "dependency", "delay"]
+ },
+ "open_phase": {
+  "course_words": ["electro", "electrical", "eto", "automation", "high voltage"],
+  "topic_words": ["phase", "fault", "insulation", "measure", "voltage", "circuit", "supply", "motor", "switchboard", "earth"]
+ }
+}

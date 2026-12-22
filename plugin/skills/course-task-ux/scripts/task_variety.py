@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
-"""task_variety - how varied a module's tasks are, counted by how the trainee answers (knowledge/media-and-tasks.json
-"answer_kinds") and by family, never by mechanic name. For the scorecard and the visual reviewer: a note, never a block.
+"""task_variety - how varied a module's tasks are, counted by what the trainee's hands do (knowledge/media-and-tasks.json
+"answer_kinds", and each mechanic's "engine") and by family, never by mechanic name. For the scorecard and the visual
+reviewer: a note, never a block. Three limits are reported (answer_kinds "_limits"): no engine twice in a row, no engine over
+a third of the questions, the plain engine ask at most a quarter.
 
     python task_variety.py <module script .json | built module folder | course folder> [--json]
 
@@ -23,7 +25,26 @@ MEDIA = json.load(io.open(os.path.join(SKILLS, "course-factory", "knowledge", "m
 KINDS = {k: v for k, v in MEDIA["answer_kinds"].items() if not k.startswith("_")}
 KIND_OF = {m: k for k, v in KINDS.items() for m in v["mechanics"]}
 FAMILY_OF = {k: v.get("family", "") for k, v in MEDIA["mechanics"].items() if not k.startswith("_")}
+ENGINE_OF = {k: v.get("engine", k) for k, v in MEDIA["mechanics"].items() if not k.startswith("_")}
+LIMITS = MEDIA["answer_kinds"]["_limits"]
 SIM = "simulator"
+
+
+def engine_of(mech):
+    return SIM if mech == SIM else ENGINE_OF.get(mech, mech)
+
+
+def limits(mechs):
+    """the three limits over the questions in the order met: [{"limit", "ok", "detail"}]"""
+    n = len(mechs)
+    ens = [engine_of(m) for m in mechs]
+    most, ask = (max(1, int(LIMITS["max_engine_share"] * n)), max(1, int(LIMITS["max_ask_share"] * n)))
+    runs = ["%s at %d-%d" % (ens[i], i, i + 1) for i in range(1, n) if ens[i] == ens[i - 1]]
+    over = ["%s %d" % (e, ens.count(e)) for e in sorted(set(ens)) if e != "ask" and ens.count(e) > most]
+    plain = ens.count("ask")
+    return [{"limit": "no engine twice in a row", "ok": not runs, "detail": ", ".join(runs)},
+            {"limit": "no engine over a third (at most %d of %d)" % (most, n), "ok": not over, "detail": ", ".join(over)},
+            {"limit": "plain ask at most a quarter (at most %d of %d)" % (ask, n), "ok": plain <= ask, "detail": "%d plain" % plain if plain > ask else ""}]
 
 
 def kind_of(mech):
@@ -34,6 +55,7 @@ def mix(mechs, teams=0):
     """the measure of one module: mechs in the order the trainee meets them"""
     n = len(mechs)
     kinds = [kind_of(m) for m in mechs]
+    ens = [engine_of(m) for m in mechs]
     count = {k: kinds.count(k) for k in KINDS if kinds.count(k)}
     run, best, last = 0, (0, ""), None
     for k in kinds:
@@ -41,7 +63,8 @@ def mix(mechs, teams=0):
         last = k
         if run > best[0]:
             best = (run, k)
-    return {"questions": n, "ways": count, "share": {k: round(100.0 * v / n) for k, v in count.items()} if n else {},
+    hands = {k: ens.count(k) for k in sorted(set(ens))}
+    return {"questions": n, "engines": hands, "limits": limits(mechs), "ways": count, "share": {k: round(100.0 * v / n) for k, v in count.items()} if n else {},
             "families": sorted({FAMILY_OF.get(m, SIM if m == SIM else "") for m in mechs} - {""}),
             "longest_run": {"n": best[0], "way": best[1]}, "team_tasks": teams, "simulator_tasks": mechs.count(SIM),
             "unused_ways": [k for k in KINDS if k not in count]}
@@ -76,6 +99,9 @@ def show(m):
     out = ["%d questions; ways of answering:" % m["questions"]]
     for k, v in sorted(m["ways"].items(), key=lambda x: -x[1]):
         out.append("  %-12s %3d  %3d %%  %s" % (k, v, m["share"][k], KINDS[k]["en"]) if k in KINDS else "  %s %d" % (k, v))
+    out.append("engines: %s" % ", ".join("%s %d" % (k, v) for k, v in sorted(m["engines"].items(), key=lambda x: -x[1])))
+    for x in m["limits"]:
+        out.append("  %-4s %s%s" % ("ok" if x["ok"] else "OVER", x["limit"], "" if x["ok"] else " - " + x["detail"]))
     out.append("families: %s" % ", ".join(m["families"]))
     out.append("longest run of one way: %d (%s)" % (m["longest_run"]["n"], m["longest_run"]["way"]))
     out.append("team tasks: %d · simulator tasks: %d" % (m["team_tasks"], m["simulator_tasks"]))

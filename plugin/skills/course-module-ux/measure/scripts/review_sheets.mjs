@@ -875,6 +875,21 @@ window.__rv = (function(){
   };
 })();`;
 
+/* a page of played questions (body data-frame="play", gb_play.js): the frame plays itself and says what spills */
+const PLAYED = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'course-task-ux', 'scripts', 'play_probe.js'), 'utf8') + `
+;(function(){
+  var none = function(){ return []; };
+  ['leaders', 'contrast', 'taps', 'stripes', 'badges', 'titleClear', 'words', 'clipped'].forEach(function(f){ __rv[f] = none; });
+  __rv.reach = __rv.feedback = function(){ return __play.spill(); };
+  __rv.marked = function(){ return { debrief: false, right: 1, wrong: 0, leaked: 0, brief: '' }; };
+  __rv.overlay = function(){ return 1; };
+  __rv.answer = async function(good){ var r = await __play.answer(good); return r.error ? r : { ok: r.ok, bad: !r.ok, vd: r.head }; };
+  __rv.next = function(){ return __play.next(); };
+}()); 1`;
+async function driver() {
+  await evaluate(DRIVER);
+  if (await evaluate("document.body.getAttribute('data-frame') === 'play'")) await evaluate(PLAYED);
+}
 async function tasks(tiles, failures) {
   const pages = [];
   for (const d of ['tasks', 'assessment']) {
@@ -913,7 +928,7 @@ async function tasks(tiles, failures) {
     }
     const before = tiles.length, nf = failures.length;
     await load(url);
-    await evaluate(DRIVER);
+    await driver();
     const ids = await evaluate('__rv.ids()');
     const blind = await evaluate('__rv.blind()');
     /* the walk goes through every group of a page whose questions differ per group; a question shared by the groups is
@@ -925,7 +940,7 @@ async function tasks(tiles, failures) {
       // pass 1: asked (with the overlay), then wrong; pass 2 (a fresh load): right
       for (const good of [false, true]) {
         if (g !== null && !good) await evaluate('try { localStorage.clear(); } catch (e) {}');     // the group kept from the run before
-        if (!first || g !== null) { await load(url); await evaluate(DRIVER); }
+        if (!first || g !== null) { await load(url); await driver(); }
         first = false;
         await click(`__rv.start(${JSON.stringify(g)})`);
         await pause(200);

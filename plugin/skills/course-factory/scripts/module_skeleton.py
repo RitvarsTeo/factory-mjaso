@@ -364,12 +364,22 @@ def _share(blocks, slots, most=None):
     return out
 
 
+def _task_frame(course, module):
+    """the module's task frame: its build sheet's "task_frame", "play" where the sheet has none or there is no sheet"""
+    try:
+        sheet = cs.load(os.path.join(cs.paths(course, module)["dir"], cs.mid(module) + ".build.json")) or {}
+    except Exception:
+        sheet = {}
+    return str(sheet.get("task_frame") or "play")
+
+
 def build(course, module, minutes=None, write_register=False, with_groups=True, dense=0, tla_cut=0, _got=None):
     """the skeleton script (dict), or raise ValueError with what is missing. write_register: the plan's task types and TLA
     names go into instructor_led.json's register where it has none, as instructor_led.py plan does. dense: how many of
     the dense steps (theory-rules.json skeleton "dense") are taken - build takes the next one itself while the module's
     minutes do not hold it. tla_cut: how far the TLAs the expert signed are folded to fit the theory time (TLA_CUTS) -
     build takes the next one itself when every dense step is not enough"""
+    task_plan.set_frame(_task_frame(course, module))
     got = copy.deepcopy(_got) if _got else _plan(course, module, write_register)
     if not got:
         raise ValueError("no Sub-ILOs for module %s in the ILO map (working_claude/ilo_map.json)" % module)
@@ -427,10 +437,14 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
     # -- the TLA the expert signed at Stage 2 leads (course_gate.signed_tlas, formats "placement"): each such Sub-ILO's
     # self-check question is in a mechanic that practises it; a tablet TLA's question is kept whatever the variety picks
     signed = {p["sid"]: p["signed"] for p in rows if p.get("signed")}
+    mine = task_plan.course_made([str(x) for x in (cinfo.get("title"), cinfo.get("name"), (prog or {}).get("title"),
+                                                    (prog or {}).get("course_title")) if isinstance(x, str)])
     locked = {sid for sid, st in signed.items() if st["place"] == "tablet"}
 
     def tla_mech(sid):
-        ms_ = [m for m in af.placement(signed[sid]["tla"])["mechanics"] if m in task_plan.LEVELS]
+        ms_ = [m for m in af.placement(signed[sid]["tla"])["mechanics"] if m in task_plan.LEVELS
+               and (not task_plan.is_course_made(m) or m in mine)
+               and (task_plan.FRAME[0] == "play" or not MEDIA[m].get("play_only"))]
         up = [m for m in ms_ if task_plan.LEVELS[m]["typical"] >= want[sid]] or ms_
         return min(up, key=lambda m: (used_m[m], ms_.index(m))) if up else None
 
@@ -611,6 +625,45 @@ def build(course, module, minutes=None, write_register=False, with_groups=True, 
             sc_sets[i] = st
         else:
             mc = st
+
+    # -- the engines (media-and-tasks.json answer_kinds "_limits"): in the play frame a course that has a course-made
+    # mechanic is offered one in the module check, once a module, where the module's own words fit; then no set has one
+    # engine twice in a row and no engine takes more than its share of the module's questions
+    if task_plan.FRAME[0] == "play":
+        topic = " ".join([ilo_map.module_title(prog, arch, module)] + [str(p.get("text") or "") for p in rows])
+        fits = task_plan.course_made([str(x) for x in (cinfo.get("title"), cinfo.get("name"), (prog or {}).get("title"),
+                                                        (prog or {}).get("course_title")) if isinstance(x, str)], topic)
+        offer = fits[int(re.sub(r"\D", "", str(ilo_map.mkey(module))) or 0) % len(fits)] if fits else None
+        if offer:
+            slots = [k for k, (sid, m) in enumerate(mc) if sid in by_sid and not held(sid, m) and want[sid] >= 3
+                     and (MEDIA.get(m) or {}).get("part") != "challenge" and want[sid] <= task_plan.LEVELS[offer]["ceiling"]]
+            if slots:
+                k = max(slots, key=lambda k: (want[mc[k][0]], k))
+                mc[k] = (mc[k][0], offer)
+                used_m[offer] += 1
+        n_own = len(sc_sets)
+        sets_ = [[list(x) for x in st] for st in sc_sets] + ([[list(x) for x in team[1]]] if team else []) + [[list(x) for x in mc]]
+
+        def options(si, i):
+            sid, old = sets_[si][i]
+            lv0 = level(old)
+            lo = min(lv0, want.get(sid, lv0))
+            tt = by_sid[sid]["task_type"] if sid in by_sid else "decision"
+            same = {m for _, m in sets_[si]}
+            return [m for m in task_plan._pool(tt) if m not in same and level(m) >= lo
+                    and (si >= n_own or (level(m) >= 3) == (lv0 >= 3))
+                    and (is_rich(m) or not is_rich(old)) and (not is_basic(m) or is_basic(old))]
+
+        def frozen(si, i):
+            sid, m = sets_[si][i]
+            return (held(sid, m) or (MEDIA.get(m) or {}).get("part") == "challenge" or m == offer
+                    or (sid in signed and m in af.placement(signed[sid]["tla"])["mechanics"]))
+
+        task_plan.balance(sets_, options, frozen)
+        sc_sets = [[tuple(x) for x in st] for st in sets_[:n_own]]
+        if team:
+            team = (team[0], [tuple(x) for x in sets_[n_own]])
+        mc = [tuple(x) for x in sets_[-1]]
 
     # -- dense: a Sub-ILO no question is left on is checked by a question of its own block (else the module check's),
     # the question asking it beside its own (i_not_checked) - no minute more

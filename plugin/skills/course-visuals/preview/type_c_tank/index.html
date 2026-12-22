@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Type C cargo tank</title>
+<link rel="stylesheet" href="../../../course-module-ui/templates/tokens.css">
+<style>
+@font-face{font-family:"Inter";src:url("../../../course-module-ui/templates/fonts/inter-variable.ttf") format("truetype");font-weight:100 900}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden}
+body{font-family:var(--font);color:var(--ink);background:linear-gradient(#fbfcfd 0%,#e9eef3 62%,#d5dde5 100%)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+#gl{position:fixed;left:0;top:0;display:block;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+#dots{position:fixed;inset:0;pointer-events:none}
+#dots button{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:auto;display:grid;place-items:center}
+#dots i{font-style:normal;font-weight:700;font-size:16px;line-height:30px;width:30px;height:30px;text-align:center;border-radius:50%;background:var(--white);color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
+#dots .on i{background:var(--navy);color:var(--white)}
+#side{position:fixed;right:0;top:0;bottom:92px;width:400px;padding:36px 40px 0;background:var(--white);border-left:1px solid var(--line-l);display:flex;flex-direction:column}
+h1{font-size:36px;font-weight:750;letter-spacing:-.025em;color:var(--navy);line-height:1.05}
+header p{font-size:18px;line-height:1.35;color:var(--dim-l);margin-top:8px}
+#parts{list-style:none;padding:0;margin-top:18px}
+#parts button{display:grid;grid-template-columns:38px 1fr;width:100%;min-height:42px;align-items:center;font-size:20px;color:var(--navy);border-bottom:1px solid var(--line-l)}
+#parts b{font-weight:600;color:var(--dim-l);font-variant-numeric:tabular-nums}
+#parts .on,#parts .on b{font-weight:750;color:var(--navy)}
+#say{margin-top:22px}
+#say h2{font-size:25px;font-weight:750;letter-spacing:-.015em;color:var(--navy)}
+#say p{font-size:19px;line-height:1.4;margin-top:6px}
+#bar{position:fixed;left:0;right:0;bottom:0;height:92px;padding:0 40px;display:flex;gap:40px;align-items:center;background:var(--white);border-top:1px solid var(--line-l)}
+#bar button{font-size:22px;font-weight:600;color:var(--dim-l);min-height:52px;padding:0 2px;border-bottom:3px solid transparent}
+#bar .on{color:var(--navy);border-color:var(--navy)}
+#bar .end{margin-left:auto;color:var(--navy)}
+@media (max-width:1400px),(max-height:900px){
+  #side{width:300px;padding:18px 24px 0;bottom:64px}h1{font-size:25px}header p{font-size:14px;margin-top:4px}
+  #parts{margin-top:8px}#parts button{font-size:15px;min-height:31px;grid-template-columns:28px 1fr}
+  #say{margin-top:12px}#say h2{font-size:18px}#say p{font-size:15px;line-height:1.35}
+  #bar{height:64px;padding:0 24px;gap:26px}#bar button{font-size:17px;min-height:44px}
+}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="3D cutaway of a Type C cargo tank. Drag to turn, pinch or scroll to zoom."></canvas>
+<div id="dots"></div>
+<aside id="side"><header><h1>Type C cargo tank</h1><p>Semi-refrigerated LPG carrier</p></header>
+<ol id="parts"></ol>
+<section id="say" aria-live="polite"><h2></h2><p></p></section></aside>
+<nav id="bar"></nav>
+<script src="../../../course-module-ui/templates/vendor/three.min.js"></script>
+<script src="tank.js"></script>
+</body>
+</html>

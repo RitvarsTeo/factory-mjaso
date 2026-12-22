@@ -574,8 +574,8 @@
     counts();
   }
   steps.forEach(function (li) {
-    $('.sim-yes', li).addEventListener('click', function () { mark(li, 'done'); }, false);
-    $('.sim-no', li).addEventListener('click', function () { mark(li, 'not'); }, false);
+    $('.sim-yes', li).addEventListener('click', function () { mark(li, 'done'); if (JOB) { JOB.marked(li); } }, false);
+    $('.sim-no', li).addEventListener('click', function () { mark(li, 'not'); if (JOB) { JOB.marked(li); } }, false);
   });
 
   /* the report */
@@ -675,8 +675,142 @@
       if (c) { c.textContent = say('fields_left', { n: l.filter(answered).length, of: l.length }); }
     });
     if (mine.length) { go.disabled = mine.filter(answered).length < mine.length; }
+    if (JOB) { JOB.paint(); }
   }
+
+  /* the practical in the played frame (body[data-frame="job"]): the same page and the same hand-in, one thing at a time.
+     Left: the job, the parts, the clock and the safety lines, always in sight. Right: the one step to do or the one thing to
+     record, large. A row of numbers goes back to any of them. A reading is typed on the page's own keys. */
+  var JOB = body.getAttribute('data-frame') === 'job' ? (function () {
+    function make(tag, c, par, text) {
+      var n = D.createElement(tag);
+      if (c) { n.setAttribute('class', c); }
+      if (text !== undefined) { n.textContent = text; }
+      if (par) { par.appendChild(n); }
+      return n;
+    }
+    var main = $('.sim-wrap'), side = make('aside', 'jb-side'), run = $('#simRun'), rep = $('#simRep'), cur = { run: 0, rep: 0 };
+    body.insertBefore(side, main);
+    side.appendChild($('.sim-id'));
+    make('h1', 'jb-job', side, TITLE);
+    side.appendChild($('.sim-path'));
+    side.appendChild($('#simClock'));
+    var lim = $('.sim-limits');
+    if (lim) {
+      var box = make('div', 'jb-safe', side);
+      make('p', 'jb-lab', box, say('safe'));
+      box.appendChild(lim.cloneNode(true));
+    }
+    /* the whole job is in sight; the step to do now is open, a tap opens another */
+    tog(run, 'many', steps.length > 6);
+    steps.forEach(function (li, i) {
+      tog(li, 'has-pic', !!$('.bench-photo', li));
+      li.addEventListener('click', function (e) { if (i !== cur.run && !e.target.closest('.sim-mark')) { cur.run = i; counts(); } }, false);
+    });
+    /* a reading and what it opens (its verdict and the reason) are one thing to record */
+    var groups = [];
+    $$('.sim-f', rep).forEach(function (f) {
+      var g = groups[groups.length - 1];
+      if (f.getAttribute('data-when') && g) { g.push(f); } else { groups.push([f]); }
+    });
+    function full(g) { return g.every(answered); }
+    function strip(list, sec, to) {
+      var ol = make('ol', 'jb-strip');
+      sec.insertBefore(ol, sec.firstChild);
+      return list.map(function (x, i) {
+        var b = make('button', '', make('li', '', ol), String(i + 1));
+        b.type = 'button';
+        b.addEventListener('click', function () { to(i); }, false);
+        return b;
+      });
+    }
+    var rb = strip(groups, rep, function (i) { cur.rep = i; counts(); });
+    $$('.sim-num', rep).forEach(function (lab) {
+      var inp = $('input', lab), pad = make('div', 'jb-pad');
+      inp.setAttribute('inputmode', 'none');
+      inp.readOnly = true;
+      lab.parentNode.appendChild(pad);
+      ['7', '8', '9', '⌫', '4', '5', '6', '±', '1', '2', '3', '.', '0'].forEach(function (k) {
+        var b = make('button', k === '0' ? 'zero' : '', pad, k);
+        b.type = 'button';
+        b.addEventListener('click', function () {
+          var v = inp.value;
+          if (k === '⌫') { v = v.slice(0, -1); } else if (k === '±') { v = v.charAt(0) === '-' ? v.slice(1) : '-' + v; } else if (k === '.') { v = v.indexOf('.') < 0 ? (v.replace('-', '') ? v : v + '0') + '.' : v; } else if (v.length < 9) { v += k; }
+          inp.value = v;
+          inp.dispatchEvent(new Event('input'));
+        }, false);
+      });
+    });
+    function fit() {                                   /* drawn for 1280 x 800; not re-fitted while the tablet's keyboard is open */
+      var a = D.activeElement;
+      if (a && a.tagName === 'TEXTAREA' && fit.w === W.innerWidth) { return; }
+      fit.w = W.innerWidth;
+      var k = Math.min(W.innerWidth / 1280, W.innerHeight / 768);
+      body.style.zoom = k;
+      body.style.width = W.innerWidth / k + 'px';
+      body.style.height = W.innerHeight / k + 'px';
+    }
+    /* a long briefing: its photograph stands beside the words, the words a step smaller */
+    function snug() {
+      var b = $('#simBrief');
+      if (has(b, 'on') && b.scrollHeight > b.clientHeight + 2) { tog(b, 'tight', true); }
+    }
+    W.addEventListener('resize', function () { fit(); snug(); }, false);
+    W.addEventListener('load', snug, false);
+    fit();
+    function open(id) { return ORDER[at] === id; }
+    /* a closed button says what it waits for */
+    var wait = make('p', 'jb-wait');
+    go.parentNode.insertBefore(wait, go);
+    return {
+      paint: function () {
+        steps.forEach(function (li, i) { tog(li, 'now', i === cur.run); });
+        groups.forEach(function (g, i) {
+          g.forEach(function (f) { tog(f, 'now', i === cur.rep); });
+          rb[i].setAttribute('class', (i === cur.rep ? 'now ' : '') + (full(g) ? 'done' : ''));
+        });
+        var left = steps.filter(function (li) { return !li.getAttribute('data-state'); }).length;
+        tog(go, 'quiet', open('simRun') && left > 0);
+        if (open('simRun')) { $('#simSteps').textContent = left ? say('steps_left', { n: steps.length - left, of: steps.length }) : say('all_marked'); }
+        if (open('simRep') && groups.length) {
+          go.disabled = !full(groups[cur.rep]);
+          go.textContent = groups.every(full) ? (ORDER[at + 1] === 'simDone' ? say('hand_in') : say('go_sign')) : say('next');
+        }
+        wait.textContent = !go.disabled ? '' : open('simSign') ? say('wait_sign') : say($('.sim-f.now.is-flag', rep) ? 'wait_flag' : 'wait_one');
+      },
+      marked: function (li) {                          /* on to the next step not yet marked */
+        var i, n = steps.length, k = steps.indexOf(li);
+        if (!li.getAttribute('data-state')) { return; }
+        for (i = 1; i < n; i++) { if (!steps[(k + i) % n].getAttribute('data-state')) { cur.run = (k + i) % n; setTimeout(counts, 350); return; } }
+      },
+      forward: function () {                           /* true when it stayed on this part */
+        var i, n = groups.length;
+        if (!open('simRep') || groups.every(full)) { return false; }
+        for (i = 1; i <= n; i++) { if (!full(groups[(cur.rep + i) % n])) { cur.rep = (cur.rep + i) % n; break; } }
+        counts();
+        return true;
+      },
+      back: function () {
+        if (open('simRep') && cur.rep > 0) { cur.rep--; counts(); return true; }
+        return false;
+      },
+      began: function (id) { if (id === 'simRun' && body.getAttribute('data-kind') === 'bench') { startClock(); } },
+      done: function (items) {
+        var sec = $('#simDone'), dl = make('dl', 'jb-gave');
+        items = items.slice(0, items.length - $$('#simSign .sim-f').length).map(function (x, i) {
+          var u = $('.sim-num .u', fields[i]);         /* a number is read with its unit */
+          return { t: x.t, a: u && x.a !== '' ? x.a.replace(/^\S+/, '$& ' + u.textContent.replace(/\$/g, '$$$$')) : x.a };
+        }).filter(function (x) { return x.a !== ''; });
+        if (!items.length) { return; }
+        make('h2', '', sec, say('gave'));
+        sec.appendChild(dl);
+        items.forEach(function (x) { var d = make('div', '', dl); make('dt', '', d, x.t); make('dd', '', d, x.a); });
+      }
+    };
+  }()) : null;
+
   function show(i) {
+    if (JOB) { body.setAttribute('data-part', ORDER[i]); }
     at = i;
     ORDER.forEach(function (id, j) { var s = D.getElementById(id); if (s) { tog(s, 'on', j === i); } });
     $$('.sim-path li').forEach(function (li) {
@@ -695,10 +829,12 @@
     try { W.scrollTo(0, 0); } catch (e) { /* no window to scroll */ }
   }
   go.addEventListener('click', function () {
+    if (JOB && JOB.forward()) { return; }
     if (ORDER[at + 1] === 'simDone') { handIn(false); return; }
     show(at + 1);
+    if (JOB) { JOB.began(ORDER[at]); }
   }, false);
-  back.addEventListener('click', function () { if (at > 0 && !sent) { show(at - 1); } }, false);
+  back.addEventListener('click', function () { if (at > 0 && !sent && !(JOB && JOB.back())) { show(at - 1); } }, false);
   (function () {                                       /* the Android Back button clicks the hidden link: one screen back */
     var b = $('.gbt-topback');
     if (b) {
@@ -737,6 +873,7 @@
       sim: { sim: body.getAttribute('data-sim') || '', elapsed: Math.floor(elapsed()), steps: st, report: rep } };
     if (bench) { msg.bench = { flags: flags, pass: judged.length ? judged.every(observed) : null, missed: missed }; }
     if ($('#simDoneLine')) { $('#simDoneLine').textContent = say('done_line', { d: done, of: steps.length, t: clock(elapsed()) }); }
+    if (JOB) { JOB.done(items); }
     show(ORDER.indexOf('simDone'));
     W.GB_SIM_LAST = msg;                               /* what was sent, for a check that opens the page on its own */
     try { if (W.parent !== W) { W.parent.postMessage(msg, '*'); } else { W.postMessage(msg, '*'); } } catch (e) { /* no classroom */ }
@@ -2214,6 +2351,18 @@
     var done1 = false, done2 = false;
     var tq = { sec: tryScr, chips: [chip], zones: [zone], tray: tray, locked: false, sel: null, id: 'try' };
     function both() { if (done1 && done2) { add(hello, 'on'); } }
+    var picks2 = $$('#tryPick button');                      /* a played set: the second try is a choice, not a card */
+    if (picks2.length) {
+      tap.addEventListener('click', function () { if (!done1) { done1 = true; add(s1, 'done'); both(); killHand(); } }, false);
+      each(picks2, function (b) {
+        b.addEventListener('click', function () {
+          each(picks2, function (x) { del(x, 'on'); }); add(b, 'on');
+          if (!done2) { done2 = true; add(s2, 'done'); both(); }
+        }, false);
+      });
+      later(600, function () { if (!done1) { demoTap(centre(tap)); } });
+      return;
+    }
     tap.addEventListener('click', function () {
       if (done1) { return; }
       done1 = true; add(s1, 'done'); both();

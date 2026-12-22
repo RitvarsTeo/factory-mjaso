@@ -217,6 +217,7 @@
   "single_choice": {
    "family": "choose",
    "hands_on": false,
+   "engine": "ask",
    "en": "Choose one answer",
    "lv": "Izvēlies vienu atbildi",
    "ru": "Выбери один ответ",
@@ -225,6 +226,7 @@
   "multi_select": {
    "family": "choose",
    "hands_on": false,
+   "engine": "ask",
    "en": "Choose all that are right",
    "lv": "Izvēlies visas pareizās",
    "ru": "Выбери все верные",
@@ -233,6 +235,7 @@
   "choose_and_justify": {
    "family": "decide",
    "hands_on": false,
+   "engine": "ask",
    "en": "Choose the action, then the reason",
    "lv": "Izvēlies rīcību, tad iemeslu",
    "ru": "Выбери действие, затем причину",
@@ -241,7 +244,8 @@
   "order": {
    "family": "arrange",
    "hands_on": false,
-   "en": "Put the steps in order (drag)",
+   "engine": "nextstep",
+   "en": "Put the steps in order",
    "lv": "Sakārto soļus pareizā secībā (velc)",
    "ru": "Расставь шаги по порядку (перетаскивание)",
    "answer": "one step per line, in the right order - the tablet shuffles them"
@@ -249,7 +253,8 @@
   "match": {
    "family": "arrange",
    "hands_on": false,
-   "en": "Match the pairs (drag)",
+   "engine": "stream",
+   "en": "Match the pairs",
    "lv": "Savieno pārus (velc)",
    "ru": "Соедини пары (перетаскивание)",
    "answer": "one pair per line: left = right"
@@ -257,7 +262,8 @@
   "categorise": {
    "family": "arrange",
    "hands_on": false,
-   "en": "Sort into groups (drag)",
+   "engine": "stream",
+   "en": "Sort into groups",
    "lv": "Sašķiro grupās (velc)",
    "ru": "Распредели по группам (перетаскивание)",
    "answer": "one group per line: Group: item; item; item"
@@ -265,6 +271,7 @@
   "cloze": {
    "family": "choose",
    "hands_on": false,
+   "engine": "ask",
    "en": "Complete the sentence (choose the missing words)",
    "lv": "Pabeidz teikumu (izvēlies trūkstošos vārdus)",
    "ru": "Дополни предложение (выбери пропущенные слова)",
@@ -273,6 +280,7 @@
   "hotspot": {
    "family": "locate",
    "hands_on": true,
+   "engine": "showme",
    "en": "Tap the right place on the picture",
    "lv": "Pieskaries pareizajai vietai attēlā",
    "ru": "Коснись нужного места на изображении",
@@ -281,7 +289,8 @@
   "label_diagram": {
    "family": "locate",
    "hands_on": true,
-   "en": "Drag the labels onto the drawing",
+   "engine": "showme",
+   "en": "Show each part on the drawing",
    "lv": "Uzvelc nosaukumus uz rasējuma",
    "ru": "Перетащи подписи на чертёж",
    "answer": "one label per line, each the name of a part the drawing shows"
@@ -289,6 +298,7 @@
   "spot_the_hazard": {
    "family": "locate",
    "hands_on": true,
+   "engine": "inspect",
    "en": "Find the hazards in the scene",
    "lv": "Atrodi bīstamības ainā",
    "ru": "Найди опасности на сцене",
@@ -297,6 +307,7 @@
   "read_instrument": {
    "family": "operate",
    "hands_on": true,
+   "engine": "ask",
    "en": "Read the instrument",
    "lv": "Nolasi mēraparātu",
    "ru": "Сними показание прибора",
@@ -305,7 +316,8 @@
   "set_value": {
    "family": "operate",
    "hands_on": true,
-   "en": "Set the value (slider or dial)",
+   "engine": "number",
+   "en": "Set the value",
    "lv": "Iestati vērtību (slīdnis vai skala)",
    "ru": "Установи значение (ползунок или шкала)",
    "answer": "one line: value unit ± tolerance, range low-high - e.g. -42 °C ± 2, range -60 to 20"
@@ -313,6 +325,7 @@
   "panel_operate": {
    "family": "operate",
    "hands_on": true,
+   "engine": "system",
    "en": "Operate the panel or line up the valves",
    "lv": "Darbini paneli vai sagatavo vārstu līniju",
    "ru": "Управляй панелью или выставь клапаны",
@@ -321,6 +334,7 @@
   "scenario": {
    "family": "decide",
    "hands_on": true,
+   "engine": "incident",
    "en": "Scenario - decide, see what happens, decide again",
    "lv": "Scenārijs - izlem, redzi sekas, izlem atkal",
    "ru": "Сценарий - реши, увидь последствия, реши снова",
@@ -329,6 +343,7 @@
   "find_the_fault": {
    "family": "investigate",
    "hands_on": true,
+   "engine": "parts",
    "en": "Find the fault - check the parts, then name it",
    "lv": "Atrodi kļūmi - pārbaudi daļas, tad nosauc to",
    "ru": "Найди неисправность - проверь узлы, затем назови её",
@@ -337,6 +352,7 @@
   "spot_the_error": {
    "family": "investigate",
    "hands_on": true,
+   "engine": "paper",
    "en": "Spot the errors in the filled-in document",
    "lv": "Atrodi kļūdas aizpildītajā dokumentā",
    "ru": "Найди ошибки в заполненном документе",
@@ -346,6 +362,7 @@
   "build_the_plan": {
    "family": "build",
    "hands_on": false,
+   "engine": "nextstep",
    "en": "Build the plan from the cards - not every card belongs",
    "lv": "Saliec plānu no kartītēm - ne visas kartītes der",
    "ru": "Собери план из карточек - не все карточки подходят",
@@ -354,6 +371,7 @@
   "timeline": {
    "family": "arrange",
    "hands_on": false,
+   "engine": "tape",
    "en": "Rebuild the incident - order the events, then tap where it should have stopped",
    "lv": "Atjauno incidentu - sakārto notikumus, tad pieskaries, kur tas bija jāaptur",
    "ru": "Восстанови инцидент - расставь события и коснись момента, где его надо было остановить",
@@ -362,6 +380,7 @@
   "compare": {
    "family": "decide",
    "hands_on": true,
+   "engine": "ask",
    "en": "Compare the options side by side, then choose",
    "lv": "Salīdzini variantus blakus, tad izvēlies",
    "ru": "Сравни варианты рядом, затем выбери",
@@ -370,6 +389,7 @@
   "fill_matrix": {
    "family": "build",
    "hands_on": false,
+   "engine": "table",
    "en": "Fill the table yourself (tap a value, then the cells)",
    "values": "the values to choose from, separated by commas - e.g. R, A, C, I, - (at least two)",
    "answer": "the first line is the header: row title | column | column; then one row per line: row name | right value | right value - every row the same number of cells as the header has columns, every value one of 'values'. Up to 6 rows by 5 columns fit the tablet. Bloom 3 (Apply): the trainee builds the grid, e.g. a RACI matrix"
@@ -377,8 +397,9 @@
   "true_false": {
    "family": "choose",
    "hands_on": false,
+   "engine": "stream",
    "part": "check",
-   "en": "True or false - flick the card",
+   "en": "True or false, one at a time",
    "lv": "Patiesi vai nepatiesi - pavelc kartīti",
    "ru": "Верно или неверно - смахни карточку",
    "answer": "one statement per line: statement => why; the true ones marked *; at least four, both kinds"
@@ -386,6 +407,7 @@
   "critique": {
    "family": "investigate",
    "hands_on": false,
+   "engine": "ask",
    "part": "challenge",
    "en": "Check a colleague - keep or correct each claim",
    "lv": "Pārbaudi kolēģi - atstāj vai izlabo katru apgalvojumu",
@@ -395,6 +417,7 @@
   "calculate": {
    "family": "operate",
    "hands_on": true,
+   "engine": "number",
    "part": "challenge",
    "en": "Work it out - read, look up, calculate",
    "lv": "Aprēķini - nolasi, sameklē, aprēķini",
@@ -404,19 +427,121 @@
   "where_it_sits": {
    "family": "locate",
    "hands_on": true,
+   "engine": "showme",
    "en": "Tap where it sits on the map, then see its real photo",
    "answer": "one line: the part's name as a spot of the map figure names it; the build sheet's \"figure\" is that map (.n2d.json, form map) - a right tap opens the part's real photo, or its photo still to take"
+  },
+  "operate_system": {
+   "family": "operate",
+   "hands_on": true,
+   "engine": "system",
+   "play_only": true,
+   "task_types": ["fixed_sequence", "real_time_judgement"],
+   "en": "Operate the system: stop the flow, or isolate the fault",
+   "answer": "system: line, board or network, then its lines - see references/play.md"
+  },
+  "read_meter": {
+   "family": "operate",
+   "hands_on": true,
+   "engine": "instrument",
+   "play_only": true,
+   "task_types": ["fixed_sequence", "real_time_judgement"],
+   "en": "Read the instrument as it settles, then decide",
+   "answer": "unit, one reading range a place, then what each band means - see references/play.md"
+  },
+  "find_the_limit": {
+   "family": "investigate",
+   "hands_on": true,
+   "engine": "probe",
+   "play_only": true,
+   "task_types": ["fixed_sequence", "real_time_judgement", "decision"],
+   "en": "Find the limit by testing",
+   "answer": "test, scale, zones, results, find - see references/play.md"
+  },
+  "predict_curve": {
+   "family": "decide",
+   "hands_on": true,
+   "engine": "predict",
+   "play_only": true,
+   "task_types": ["fixed_sequence", "real_time_judgement", "decision"],
+   "en": "Predict the curve, then see it",
+   "answer": "x, y, curve, given, ask - see references/play.md"
+  },
+  "fill_form": {
+   "family": "build",
+   "hands_on": true,
+   "engine": "form",
+   "play_only": true,
+   "task_types": ["fixed_sequence", "real_time_judgement", "decision", "team_behaviour"],
+   "en": "Fill the real form, then decide",
+   "answer": "form title, one row a line: name | limit | readings, decide - see references/play.md"
+  },
+  "radio_call": {
+   "family": "decide",
+   "hands_on": true,
+   "engine": "radio",
+   "play_only": true,
+   "task_types": ["real_time_judgement", "decision", "team_behaviour"],
+   "en": "Make the radio call, part by part",
+   "answer": "me, then calls with choices, the right one marked * - see references/play.md"
+  },
+  "tank_test": {
+   "family": "operate",
+   "hands_on": true,
+   "engine": "tanktest",
+   "play_only": true,
+   "course_made": true,
+   "en": "Test the tank at three heights",
+   "answer": "limits, then one case a line: safe or unsafe | top | middle | bottom - see references/play.md (gas and fuel courses)"
+  },
+  "radar_traffic": {
+   "family": "decide",
+   "hands_on": true,
+   "engine": "radar",
+   "play_only": true,
+   "course_made": true,
+   "en": "Read the radar and the traffic",
+   "answer": "ships: five or more names - see references/play.md (VTS and bridge courses)"
+  },
+  "clear_inbox": {
+   "family": "investigate",
+   "hands_on": true,
+   "engine": "inbox",
+   "play_only": true,
+   "course_made": true,
+   "en": "Clear the inbox: real or false",
+   "answer": "one message a block: from, body, link, real or false - see references/play.md (IT courses)"
+  },
+  "dock_plan": {
+   "family": "build",
+   "hands_on": true,
+   "engine": "plan",
+   "play_only": true,
+   "course_made": true,
+   "en": "Plan the dock against the deadline",
+   "answer": "due, late, crane, then job | days | after | crane | first day - see references/play.md (project courses)"
+  },
+  "open_phase": {
+   "family": "investigate",
+   "hands_on": true,
+   "engine": "probes",
+   "play_only": true,
+   "course_made": true,
+   "en": "Find the open phase",
+   "answer": "note, volts - see references/play.md (electrical courses)"
   }
  },
  "answer_kinds": {
-  "_what": "How the trainee answers - the measure of task variety beside the family. Every mechanic is in exactly one kind (course-task-ux/scripts/task_variety.py counts a script or built pages by it).",
-  "tap_option": {"en": "Tap an option", "mechanics": ["single_choice", "multi_select", "cloze", "true_false", "read_instrument", "critique"]},
-  "drag": {"en": "Drag cards into place", "mechanics": ["order", "match", "categorise", "label_diagram", "timeline"]},
-  "set_value": {"en": "Type or set a value", "mechanics": ["calculate", "set_value"]},
-  "tap_picture": {"en": "Tap the picture or document", "mechanics": ["hotspot", "spot_the_hazard", "spot_the_error", "where_it_sits"]},
-  "operate": {"en": "Operate equipment", "mechanics": ["panel_operate"]},
-  "build": {"en": "Build a plan or a table", "mechanics": ["build_the_plan", "fill_matrix"]},
-  "decide": {"en": "Decide and see what follows", "mechanics": ["scenario", "choose_and_justify", "compare", "find_the_fault"]}
+  "_what": "What the trainee's hands do - the measure of task variety beside the family. Every mechanic is in exactly one kind and has one engine (its \"engine\"); every engine is in exactly one kind. A kind is a different thing to do, never a different label on tapping rows: scenario, compare and find_the_fault only count as deciding or finding where their engine makes them so (course-task-ux/scripts/task_variety.py counts a script or built pages by it).",
+  "_limits": {"max_run": 1, "max_engine_share": 0.34, "max_ask_share": 0.25, "_what": "in a set no engine twice in a row; in a module no engine over a third of its questions and the plain engine ask at most a quarter (a module of fewer than four questions may use one of each)"},
+  "tap_option": {"en": "Pick an answer", "engines": ["ask"], "mechanics": ["single_choice", "multi_select", "choose_and_justify", "compare", "critique", "cloze", "read_instrument"]},
+  "one_at_a_time": {"en": "Judge or sort one card at a time", "engines": ["stream"], "mechanics": ["categorise", "match", "true_false"]},
+  "next_step": {"en": "Do the next step, or stop the tape", "engines": ["nextstep", "tape"], "mechanics": ["order", "build_the_plan", "timeline"]},
+  "tap_picture": {"en": "Tap on the thing itself", "engines": ["showme", "inspect", "paper", "parts"], "mechanics": ["hotspot", "label_diagram", "where_it_sits", "spot_the_hazard", "spot_the_error", "find_the_fault"]},
+  "set_value": {"en": "Work out a number", "engines": ["number"], "mechanics": ["calculate", "set_value"]},
+  "operate": {"en": "Operate or test a live thing", "engines": ["system", "instrument", "probe", "predict", "tanktest", "radar", "probes"], "mechanics": ["panel_operate", "operate_system", "read_meter", "find_the_limit", "predict_curve", "tank_test", "radar_traffic", "open_phase"]},
+  "fill": {"en": "Fill in a real document or plan", "engines": ["table", "form", "inbox", "plan"], "mechanics": ["fill_matrix", "fill_form", "clear_inbox", "dock_plan"]},
+  "decide": {"en": "Decide and see what follows", "engines": ["incident", "radio"], "mechanics": ["scenario", "radio_call"]}
  },
  "trainee_tablet_experience": {
   "first_try_screen_seconds": 20,
@@ -557,7 +682,7 @@
   "count_from": 3,
   "fits": [
    "equipment and structures whose shape, inside or arrangement in space is what is taught - cargo tanks and containment systems, hull sections and spaces, pumps, compressors, valves, manifolds, piping runs, the reliquefaction plant, an enclosed space and its access",
-   "something the trainee must later recognise or operate on board, seen from every side",
+   "something the trainee must later recognise or operate at work, seen from every side",
    "a cut-open view, where the inside is the lesson"
   ],
   "does_not_fit": [
@@ -623,6 +748,7 @@
    "layout",
    "arrangement",
    "where on board",
+   "where on site",
    "location",
    "placement"
   ],

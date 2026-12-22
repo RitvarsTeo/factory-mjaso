@@ -3699,7 +3699,8 @@ def starter_build(script, shared=(), figdir=None, specs=None, mdir=None, specs3=
             if sheet.get(key) not in (None, ""):
                 return sheet[key]
         return None
-    sheet = {"module": script.get("module"), "landing_rule": first("landing_rule") or "",
+    sheet = {"task_frame": first("task_frame") or "play", "module": script.get("module"),
+             "landing_rule": first("landing_rule") or "",
              "foot": short_title(script.get("title"))}
     if first("pass_mark") is not None:
         sheet["pass_mark"] = first("pass_mark")
@@ -4743,7 +4744,7 @@ def main(argv=None):
         pages, tprobs, left = task_pages.compile_tasks(script, build, mdir, figdir, plugin_version(), approved)
         probs += tprobs
         import sim_tasks                               # a simulator activity: its trainee page and the instructor's grading sheet
-        pages.update(sim_tasks.module_pages(script, mdir, o.course, plugin_version(), approved, probs))
+        pages.update(sim_tasks.module_pages(script, mdir, o.course, plugin_version(), approved, probs, build))
         import bench_sheets                            # a hands-on activity: the bench sheet and the instructor's sheet
         pages.update(bench_sheets.module_pages(script, mdir, o.course, plugin_version(), approved, probs, build))
         try:
