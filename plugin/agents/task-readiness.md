@@ -19,7 +19,7 @@ You are a trainee who sat through the module's slides and knows nothing else. No
 
 1. `C readiness <c> --module <n>` - one packet per question: `slides` (the words of every slide before its task opens:
    what the screen shows, "In its drawing:" the names and readings inside its picture, and the instructor's cue of a
-   slide of short points), `question`, `mechanic`, `items` (what
+   slide of short points), `situation` (what is said above the question; empty when there is none), `question`, `mechanic`, `items` (what
    the screen offers, nothing marked right). Read nothing else - not the script, not the review page, not the sources.
 2. For each question, from its own `slides` only:
    - Try to answer it. Can you not - a fact, a number, a rule or a worked method it needs is on none of those slides -
@@ -29,7 +29,7 @@ You are a trainee who sat through the module's slides and knows nothing else. No
    - Then judge whether it is obvious what to do. A finding of kind **unclear**, one line each, with its fix, when:
      the action is not said (what to tap, drag, type or set); a multi-select does not say how many to pick; a
      calculation does not give the unit or the rounding; one question asks two things; a negative question ("which is
-     NOT") does not stress the NOT; the longest option, or the only precise one, gives the answer away.
+     NOT") does not stress the NOT; the longest option, the only precise one, or the `situation` gives the answer away.
    A question you can answer and know how to answer gets no finding. Judge what is written, not what the writer meant.
 3. Write the findings as a JSON list `[{"id", "kind": "missing" | "unclear", "what", "fix"}]` to a file in the system temp
    folder (`[]` when there are none), then `C readiness <c> --module <n> --record <file>`. A refused list says why -

@@ -370,6 +370,25 @@ def readiness_part():
         grid = cs.cold_items({"mechanic": "fill_matrix", "values": "LNG, LPG, -162, -0.5", "answer": "Cargo | Group | Boils at\nMethane | LNG | -162\nButane | LPG | -0.5"})
         check("... a table to fill is given with its cells empty, no row with its answers", len(grid) == 3 and "Methane; Butane" in grid[1]
               and "LNG" not in grid[1] and "-0.5; -162; LNG; LPG" in grid[2], grid)
+        for q, want in (
+                ({"mechanic": "scenario", "answer": "The alarm sounds. => Stop the pump* -> The flow dies away | Shut the valve -> The pressure jumps"},
+                 ["The alarm sounds. => Shut the valve | Stop the pump"]),
+                ({"mechanic": "calculate", "answer": "3.21 bar ± 0.02\n!The gauge shows 2.00 bar\n#Quantity | Value\n#Start | 288 K"},
+                 ["The gauge shows 2.00 bar", "Quantity | Value", "Start | 288 K", "The answer in bar"]),
+                ({"mechanic": "critique", "answer": "The budget is spent. => * | It is half spent | It is not opened\nThe plan is late. => It is on time* | It is early\n"
+                                                    "The team is full. => One is missing* | Two are missing"},
+                 ["The budget is spent. => Keep it: it is right | It is half spent | It is not opened",
+                  "The plan is late. => Keep it: it is right | It is early | It is on time",
+                  "The team is full. => Keep it: it is right | One is missing | Two are missing"]),
+                ({"mechanic": "compare", "options": ["Plan A", "Plan B"], "correct": "A", "answer": "Cost: 10 | 12\nDays: 4 | 3"},
+                 ["Plan A", "Plan B", "Compared by Cost: 10 | 12", "Compared by Days: 4 | 3"]),
+                ({"mechanic": "where_it_sits", "answer": "Tank dome"}, ["A place to tap on its picture"])):
+            got = cs.cold_items(dict(q, id="q01"))
+            check("... %s: all that is shown before the answer, and no more" % q["mechanic"], got == want, got)
+        with_sit = cs.load(cs.paths(c, 1)["script"])
+        screen(with_sit, "q01")["situation"] = "You stand at the manifold."
+        got = {x["id"]: x["situation"] for x in cs.readiness_packets(with_sit)}
+        check("... the situation above a question is given with it", got["q01"] == "You stand at the manifold." and got["q03"] == "", got)
         figs = os.path.join(cs.workspace.claude_path(c, "figures"), "M01")
         os.makedirs(figs, exist_ok=True)
         cs.save(os.path.join(figs, "s01.n2d.json"), {"form": "tree", "say": "Not on the screen", "why": "comparison", "root": {"id": "r", "is": "tank",

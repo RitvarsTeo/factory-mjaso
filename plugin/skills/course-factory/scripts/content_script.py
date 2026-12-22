@@ -148,6 +148,7 @@ import workspace  # noqa: E402  - the factory works in course\ beside the operat
 import bloom_map  # noqa: E402  - what level each question reaches, against its Sub-ILO (L48)
 import design_choices  # noqa: E402  - the operator's design choices are theirs, not must-fixes (L26, 2.30.0)
 import interact_formats  # noqa: E402  - the interactive task types' formats (2.74.0), read in one place
+import play_formats  # noqa: E402
 import ilo_map  # noqa: E402  - what this module owes: its rows of the ILO map (2.42.0)
 import course_gate  # noqa: E402  - no module starts before the ILO map is approved and the KB decided (2.42.0)
 import activity_formats as af  # noqa: E402  - the practical-activity formats, chosen by task type (L68, 2.128.0)
@@ -3048,9 +3049,19 @@ def cold_items(q):
     """what the trainee's screen offers: the options or the items, the right ones not marked and in no telling order"""
     if q.get("options"):
         then = lines_of(as_text(q.get("answer"))) if mech(q) == "choose_and_justify" else []
-        return [as_text(x) for x in q["options"]] + ["Then the reason: %s" % x for x in sorted(x.replace("*", "").strip() for x in then)]
-    if mech(q) in ("calculate", "set_value", "predict"):
+        rows = lines_of(as_text(q.get("answer"))) if mech(q) == "compare" else []       # the columns side by side
+        return [as_text(x) for x in q["options"]] + ["Compared by " + x for x in rows] + ["Then the reason: %s" % x for x in sorted(x.replace("*", "").strip() for x in then)]
+    if mech(q) in ("set_value", "predict"):
         return []                                   # the trainee types or sets the value
+    if mech(q) in play_formats.TYPES:
+        return play_formats.shown(mech(q), q)
+    if mech(q) == "where_it_sits":
+        return ["A place to tap on its picture"]    # the one line of its answer is that place
+    if mech(q) in ("calculate", "critique"):
+        d = interact_formats.parse(mech(q), q)[1]
+        if mech(q) == "calculate":
+            return (d.get("reads") or []) + [" | ".join(r) for r in d.get("rows") or []] + (["The answer in " + d["unit"]] if d.get("unit") else [])
+        return ["%s => %s" % (x["text"], " | ".join(["Keep it: it is right"] + sorted(o for o in x["opts"] if o))) for x in d.get("claims") or []]
     if mech(q) == "fill_matrix":                    # the cells stand empty: the table's names, then the values to choose from
         vals, head, rows = matrix_of(q)
         return ["Columns: " + " | ".join(head), "Rows, their cells empty: " + "; ".join(r for r, _ in rows),
@@ -3060,6 +3071,7 @@ def cold_items(q):
         x = x.replace("*", "").strip()
         if "=>" in x:
             head, tail = x.split("=>", 1)
+            tail = "|".join(c.partition("->")[0] for c in tail.split("|"))      # what an action leads to is shown after it
             out.append(head.strip() + (" => " + " | ".join(sorted(c.strip() for c in tail.split("|") if c.strip())) if "|" in tail else ""))
         elif " = " in x:
             out += [p.strip() for p in x.split(" = ", 1)]
@@ -3105,7 +3117,7 @@ def figure_words(course, module, sid):
 
 
 def readiness_packets(script, course=None):
-    """[{id, where, mechanic, slides, question, items}] - for each self-check and module-check question, the words of every
+    """[{id, where, mechanic, slides, situation, question, items}] - for each self-check and module-check question, the words of every
     slide before its task opens (on screen, in its drawing, or the instructor's cue of a slide of short points) and the
     question as the trainee sees it - never its answer"""
     slide_no, sets, set_of = plan_of(script)
@@ -3118,7 +3130,7 @@ def readiness_packets(script, course=None):
             st = set_of.get(s.get("opens"))
             for q in st["questions"] if st and st["kind"] in ("self-check", "module-check") else []:
                 out.append({"id": q["id"], "where": place(script, q["id"]), "mechanic": mech(q), "slides": list(seen),
-                            "question": as_text(q.get("question")), "items": cold_items(q)})
+                            "situation": as_text(q.get("situation")), "question": as_text(q.get("question")), "items": cold_items(q)})
     return out
 
 

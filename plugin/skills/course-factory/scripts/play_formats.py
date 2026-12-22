@@ -462,6 +462,52 @@ def parse(m, q):
     return r.probs, d, [x for x in right if x], wrong, [x for x in items if x]
 
 
+def shown(m, q):
+    """the words and numbers a played question shows before the trainee answers: never a limit to find, a verdict, what a choice
+    leads to or why - what a cold reader may see"""
+    d = parse(m, q)[1]
+    if not d:
+        return []
+    g = lambda x: "%g" % x
+    if m == "operate_system":
+        if d["system"] == "line":
+            return ["The line: " + " > ".join(d["parts"]), "Flow: %s %s" % (g(d["flow"]), d["flow_unit"]),
+                    "Pressure: %s %s, red from %s" % (g(d["bar"]), d["bar_unit"], g(d["red"]))]
+        out = ["%s feeds: %s" % (d["source"], "; ".join(b["name"] for b in d["branches"]))]
+        return out + (["The meter shows %s %s. A healthy board shows %s %s" % (g(d["sick"]), d["unit"], g(d["well"]), d["unit"])] if d["system"] == "board" else [])
+    if m == "read_meter":
+        return ["%s: the display settles %s %s. Choose: %s" % (p["place"], "at " + g(p["gen"][0]) if p["gen"][0] == p["gen"][1]
+                else "between %s and %s" % (g(p["gen"][0]), g(p["gen"][1])), d["unit"],
+                " | ".join(sorted({b["act"] for b in p["bands"]}))) for p in d["places"]]
+    if m == "find_the_limit":
+        return ["%s, %d tests, from %s to %s %s in steps of %s" % (d["word"], d["tests"], g(d["min"]), g(d["max"]), d["unit"], g(d["step"])),
+                "A test shows one of: " + " | ".join(sorted(set(d["results"])))] + ["To mark: " + f["name"] for f in d["find"]]
+    if m == "predict_curve":
+        real = dict(d["curve"])
+        return ["Across: %s. Up: %s, %s to %s" % (d["x"], d["y"], g(d["lo"]), g(d["hi"]))] + \
+            ["Given: %s at %s" % (g(real[x]), g(x)) for x in d["given"] if x in real] + ["To set: the value at " + ", ".join(g(x) for x in d["ask"])]
+    if m == "fill_form":
+        return [" - ".join(x for x in (d["title"], d["ref"]) if x)] + ["%s, limit %s: the display shows %s" % (r["name"], r["limit"], " or ".join(
+            g(a) if a == b else "%s to %s" % (g(a), g(b)) for a, b in r["gen"])) for r in d["rows"]] + [d["decide"]]
+    if m == "radio_call":
+        return ["You are " + d["me"]] + [x for t in d["turns"] for x in ["%s: %s" % (t["who"], t["says"])] + [
+            "%s: %s" % (s["label"], " | ".join(sorted(o["w"] for o in s["opts"]))) for s in t["slots"]]]
+    if m == "tank_test":
+        L = d["limits"]
+        return ["This permit allows entry at: oxygen %s to %s %%, flammable gas %s %% LEL or less, at every level" % (g(L[0]), g(L[1]), g(L[3])),
+                "The meter is lowered to the top, the middle and the bottom", "Entry: yes | no"]
+    if m == "radar_traffic":
+        return ["Ships: " + "; ".join(d["names"])]
+    if m == "clear_inbox":
+        return ["From %s <%s>, \"%s\": %s%s. Real | false" % (x["from"], x["addr"], x["subject"], x["body"],
+                " [%s -> %s]" % (x["link"], x["url"]) if x["link"] else "") for x in d["mails"]]
+    if m == "dock_plan":
+        return ["Due on day %d; each day late costs %s %s; the crane: %s" % (d["due"], g(d["cost"]), d["money"], d["crane"])] + [
+            "%s: %d days%s%s, first planned from day %d" % (j["w"], j["len"], ", after " + " and ".join(j["after"]) if j["after"] else "",
+                                                         ", needs the crane" if j["crane"] else "", j["at"]) for j in d["jobs"]]
+    return [d["note"], "Between two healthy phases: %s V" % g(d["volts"])]          # open_phase
+
+
 def key_lines(m, q):
     """the answer key's lines for a played question: what is right, and what the task draws anew each time"""
     probs, d, right, _, _ = parse(m, q)
