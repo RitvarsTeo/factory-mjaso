@@ -457,6 +457,8 @@ def fields_of(screen, lang="en"):
     answer is, so it goes through the chat."""
     out = []
     if screen["kind"] in TASKS:
+        if screen.get("situation"):
+            out.append(("situation", screen["situation"]))
         out.append(("question", screen.get("question", "")))
         if uses(screen, "visual"):
             out += [("visual_kind", kind_label(screen.get("visual_kind", ""), lang)), ("visual", screen.get("visual", ""))]
@@ -548,6 +550,9 @@ def read_answer(s):
     opts = s.get("options", [])
     if m not in USES:
         return ["%s: unknown way of answering %r - use one of: %s" % (sid, s.get("mechanic"), ", ".join(MECHANICS))], [], []
+    if s.get("kind") == "final" and m in interact_formats.play_formats.TYPES:
+        return ["%s: %s is played, and a final assessment keeps the quiet page - ask it there with another way of answering"
+                % (sid, m)], [], []
     if uses(s, "options"):
         L = correct_letters(s)
         if len(opts) < 2:
@@ -814,7 +819,7 @@ def team_line(script, t):
 # the words a skeleton leaves to write (module_skeleton.py): a word field there and empty. The checks that read those words
 # wait for them (WAIT_FOR_WORDS) - the structure is checked from the first run
 WORD_FIELDS = ("title", "text", "points", "notes", "visual", "ask", "reveal", "choices", "why", "right", "claim", "asks", "before",
-               "roles", "safety", "observe", "events", "question", "options", "correct", "answer", "values", "feedback", "brief")
+               "roles", "safety", "observe", "events", "situation", "question", "options", "correct", "answer", "values", "feedback", "brief")
 WAIT_FOR_WORDS = ("t_before_sc", "t_no_worked_example", "t_not_taught", "t_room_not_taught",
                   "t_calc_unit", "t_task_on_slide", "t_thin_notes", "t_merge_neighbours", "i_no_sources", "i_clause_not_checked",
                   "v_no_what", "p_shows", "r_recap_points", "t_level_below", "t_long_key", "t_no_wrong_why",
@@ -1870,7 +1875,7 @@ def text_findings(script):
     found, seen = [], set()
     for s in script.get("screens", []):
         course_facing = ["title", "text"] if s["kind"] not in TASKS else \
-            ["question"] + ["opt." + L for L in letters(len(s.get("options", [])))] + (["values"] if uses(s, "values") else []) + (["answer"] if uses(s, "answer") else []) + ["feedback"]
+            (["situation"] if s.get("situation") else []) + ["question"] + ["opt." + L for L in letters(len(s.get("options", [])))] + (["values"] if uses(s, "values") else []) + (["answer"] if uses(s, "answer") else []) + ["feedback"]
         opening = ("%s\n%s" % (s.get("title", ""), s.get("text", ""))) if s["id"] == first_slide else ""
         for f, kind in [(x, "presentation") for x in course_facing] + [("notes", "instructor"), ("visual", "instructor")]:
             text = get_field(s, f) or ""
@@ -2779,7 +2784,7 @@ def ship_findings(course, script):
     have = "; ".join("%s: %s" % kv for kv in prof["rows"] if not NOT_ON_BOARD.match(kv[0]))
     found = []
     for s in script.get("screens", []):
-        said = " ".join(as_text(s.get(f)) for f in ("title", "text", "notes", "visual", "question", "options", "answer", "feedback"))
+        said = " ".join(as_text(s.get(f)) for f in ("title", "text", "notes", "visual", "situation", "question", "options", "answer", "feedback"))
         for t in prof["absent"]:
             if re.search(r"(?i)(?<![\w-])%ss?(?![\w-])" % re.escape(t), said):
                 found.append({"where": place(script, s["id"]), "screen": s["id"], "field": "", "level": NOTE, "rule": "sp_absent",
@@ -3734,6 +3739,8 @@ def task_body(e, V, script, s):
             steps.append('<div class="step"><p><b>%d.</b> %s</p>%s</div>' % (n, V(sit.strip()), "".join(
                 '<div class="opt%s">%s</div>' % (" right" if starred(a) else "", V(unstar(a))) for a in acts.split("|") if a.strip())))
         out.append('<p class="mh">%s</p>%s' % (e(T(script, "mm_scenario")), "".join(steps)))
+    elif ls and m in interact_formats.TYPES:            # a played question: everything its task is made of, line by line
+        out.append("<ul>%s</ul>" % "".join("<li%s>%s</li>" % (' class="ok"' if starred(x) else "", V(unstar(x))) for x in ls))
     return "".join(out)
 
 
@@ -3923,7 +3930,9 @@ h1,h2{color:var(--navy)} @media (max-width:640px){dl{grid-template-columns:1fr}.
                 e(T(script, "s_question_n", q=qn, of=len(st["questions"]))), " hands" if hands else "",
                 e(mech_label(mech(s), script.get("operator_language", "en"))),
                 ' <span class="grp">%s</span>' % e(T(script, "s_group", group=group_label(script, s))) if group_of(s) else "", e(s["id"])))
-            o.append('<div class="tablet"><p><b>%s</b></p>%s</div>' % (V(s.get("question")), task_body(e, V, script, s)))
+            o.append('<div class="tablet">%s<p><b>%s</b></p>%s%s</div>' % (
+                "<p>%s</p>" % V(s["situation"]) if s.get("situation") else "", V(s.get("question")), task_body(e, V, script, s),
+                "<ul>%s</ul>" % "".join("<li>%s: %s</li>" % (e(k), V(v)) for k, v in s["says"].items()) if s.get("says") else ""))
             tn = taught_on.get(s["id"])
             o.append('<dl>%s<dt>%s</dt><dd>%s</dd><dt>%s</dt><dd>%s</dd>%s</dl></div>' % (
                 ("<dt>%s</dt><dd>%s</dd>" % (e(T(script, "s_correct")), e(s.get("correct", "")))) if uses(s, "options") else "",
@@ -4005,7 +4014,7 @@ def build_docx(course, script):
                     f["where"], (" · " + f["field"]) if f["field"] else "", f["detail"],
                     (" %s: %s" % (T(script, "s_textcheck_instead"), f["fix"])) if f["fix"] else "",
                     level_word(script, f["level"])), color="B4453A")
-    names = {"title": "s_title", "text": "s_text", "visual": "s_visual", "notes": "s_notes", "minutes": "s_minutes",
+    names = {"situation": "s_situation", "title": "s_title", "text": "s_text", "visual": "s_visual", "notes": "s_notes", "minutes": "s_minutes",
              "question": "s_question", "correct": "s_correct", "feedback": "s_feedback", "mechanic": "s_mechanic",
              "visual_kind": "s_visual_kind", "answer": "s_answer", "values": "s_values"}
     names.update({f: "s_" + f for f in SLIDE_EXTRA + TASK_SLIDE_EXTRA})
@@ -4238,7 +4247,7 @@ def describe(script, ch):
     if f.startswith("opt."):
         return "%s: answer %s becomes \"%s\" (was \"%s\")" % (where, f[4], short(ch["new"]), short(ch["old"]))
     name = {"title": "the title", "text": "the slide text", "visual": "the planned picture", "notes": "the instructor notes",
-            "minutes": "the minutes", "question": "the question", "feedback": "the feedback", "mechanic": "how the trainee answers",
+            "minutes": "the minutes", "situation": "the situation", "question": "the question", "feedback": "the feedback", "mechanic": "how the trainee answers",
             "visual_kind": "the kind of picture", "answer": "the answer", "values": "the values to choose from"}.get(f, f)
     old, new = as_text(ch["old"]), as_text(ch["new"])
     if len(old) > 60 or len(new) > 60:

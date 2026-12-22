@@ -10,7 +10,7 @@
   },
   "B3": {
    "rule": "The job sets the level. A higher level is not a better outcome. A must-know rule stays at Remember, however critical; it is stated plainly and drilled.",
-   "where": "bloom/GUIDE.md 5 ('Remember is a right answer'); pedagogy_review.py refuses a level above the outcome without the task on board that needs it"
+   "where": "bloom/GUIDE.md 5 ('Remember is a right answer'); pedagogy_review.py refuses a level above the outcome without the task at work that needs it"
   },
   "B4": {
    "rule": "Check for tags that are too low - the common error. An outcome written as 'knows' or 'describes' whose real job task is a decision belongs at Evaluate, and gets a sub-outcome that says so.",
@@ -38,7 +38,7 @@
  },
  "verb_guide": {
   "steps": [
-   "Name the job task: what the person does on board with this knowledge, in one line.",
+   "Name the job task: what the person does at work with this knowledge, in one line.",
    "Set the Bloom level from that task. Recalling a limit is Remember; deciding whether to allow entry is Evaluate.",
    "Pick a verb from that level's row ('levels' 'write'), the plainest that fits. If none fits, the level is probably wrong: go back a step before reaching for another row.",
    "Finish the sentence: verb + object + condition + standard. 'Decides whether to allow entry, given a completed permit and gas readings, in line with the company procedure.'",
@@ -940,6 +940,61 @@
    "typical": 1,
    "ceiling": 2,
    "higher": "ask for the part a job needs - where you would go to close the gas supply - not the part's name"
+  },
+  "operate_system": {
+   "typical": 3,
+   "ceiling": 4,
+   "higher": "stop what must stop and keep what must stay on, with the cost of each wrong move shown"
+  },
+  "read_meter": {
+   "typical": 3,
+   "ceiling": 3,
+   "higher": "a reading that sits near a limit, so the decision is the hard part, not the number"
+  },
+  "find_the_limit": {
+   "typical": 4,
+   "ceiling": 4,
+   "higher": "a test the trainee designs by choosing where to try next, with a limited number of tries"
+  },
+  "predict_curve": {
+   "typical": 2,
+   "ceiling": 4,
+   "higher": "predict a point before it is shown, then say why the line bends"
+  },
+  "fill_form": {
+   "typical": 3,
+   "ceiling": 4,
+   "higher": "a form whose readings pull different ways, so the decision needs every row"
+  },
+  "radio_call": {
+   "typical": 4,
+   "ceiling": 5,
+   "higher": "a call under pressure where each wrong choice has a cost"
+  },
+  "tank_test": {
+   "typical": 4,
+   "ceiling": 4,
+   "higher": "a case where the safe-looking reading at one height hides the danger at another"
+  },
+  "radar_traffic": {
+   "typical": 4,
+   "ceiling": 5,
+   "higher": "traffic that changes each time, so the trainee reads it and cannot recall it"
+  },
+  "clear_inbox": {
+   "typical": 4,
+   "ceiling": 4,
+   "higher": "messages where the false one looks as real as the true one"
+  },
+  "dock_plan": {
+   "typical": 4,
+   "ceiling": 5,
+   "higher": "a deadline and a shared resource, so the plan has to trade one against the other"
+  },
+  "open_phase": {
+   "typical": 4,
+   "ceiling": 4,
+   "higher": "a fault that is different each time, found by measuring, not by recall"
   }
  },
  "floors": {

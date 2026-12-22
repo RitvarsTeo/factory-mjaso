@@ -70,7 +70,8 @@ MECHS = [k for k in json.load(open(os.path.join(SKILLS, "course-factory", "knowl
 OWN = ("order", "categorise", "match", "cloze", "find_the_fault", "spot_the_error", "build_the_plan", "fill_matrix",
        "panel_operate", "timeline")
 SPECIAL = ("multi_select", "hotspot", "spot_the_hazard", "calculate")
-gap = [m for m in MECHS if m not in tp.SAY and m not in OWN and m not in SPECIAL and m not in tp.ip.fm.FRAMED]
+gap = [m for m in MECHS if m not in tp.SAY and m not in OWN and m not in SPECIAL
+       and m not in tp.pp.pf.TYPES]                       # a played question has its job and its steps (gb_play.js)
 check("every way of answering in media-and-tasks.json says what to do", not gap, gap)
 W = tp.WORDS["en"]
 check("a multi-select says how many to tap, from its answer",

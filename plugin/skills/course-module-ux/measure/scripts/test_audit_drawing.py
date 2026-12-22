@@ -249,6 +249,13 @@ def main():
         check("the outline kept while its geometry is unchanged (2.61.0) finds exactly what sampling it every time found - "
               "%d findings on 8 pages" % n, not diffs and n >= 20, diffs)
 
+        un = page_out(exe, FIX / "deck_figure_undrawn.html", prof) or {}
+        nd = [x["where"] for x in un.get("findings", []) if x["check"] == "not drawn"]
+        check("a figure whose slide comes up without a browser frame is drawn by the resize event, and judged",
+              un.get("svg") and un.get("drawings") == 2 and not any("late" in w for w in nd), un)
+        check("a table's items still to come wait inside it: none is cut off", not [x for x in un.get("findings", []) if "table" in x["where"]], un)
+        check("a figure that is still not drawn is a finding, never a clean slide", nd == ["slide 3 (never)"], un)
+
         small = [f for f in (page_out(exe, FIX / "deck_drawing_labels.html", prof) or {}).get("findings", [])
                  if f.get("check") == "small text"]
         check("a label of an authored drawing under 18 px on a slide is a finding, with the way out",

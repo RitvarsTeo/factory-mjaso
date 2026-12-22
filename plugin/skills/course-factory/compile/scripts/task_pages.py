@@ -74,9 +74,11 @@ import sys
 import compile_module as cm
 import kit3d_still
 import content_script as cs
+import play_pages as pp           # a module whose questions are played (gb_play.js)
 import interact_pages as ip       # the GB_MECH mechanics of gb_task.js
 
 ENGINE = ("gb_task.css", "gb_task.js")                 # the one task engine (course-task-ux/assets)
+PLAY = ("gb_play.css", "gb_play.js")                   # the played questions (play_pages.py)
 PAGE_CSS = ("tokens.css", "gb_page.css", "gb_task.css")
 # the two looks of a task screen (gb_task.css): white, the page's one surface, and Navy for a screen whose photograph
 # needs the dark; a question's build sheet asks for it ("theme": "white" | "navy")
@@ -119,6 +121,7 @@ WORDS = {"en": {
     "back": "Back", "try_title": "Try your tablet first", "try_tap": "Tap here",
     "try_1": "Tap the big blue circle.", "try_drag": "Drag me",
     "try_2": "Drag the box into the frame. Or tap the box, then tap the frame.",
+    "try_pick": "Tap one of the two. Tap the other one to change your mind.", "try_this": "This one", "try_that": "Or this one",
     "try_hello": "Well done. You are ready for the self-check.",
     "pass": "Pass mark {pass} % – {need} of {total} right",
     "score": "Your score", "score_note": "Your score is for you only. Look at the questions below and ask your instructor about any you missed.",
@@ -1612,7 +1615,15 @@ def question_html(n, q, b, mdir, figdir, figs, probs, w=None):
 
 
 # ------------------------------------------------------------------ the page
-def try_screen(w):
+def try_screen(w, play=False):
+    """step 2 is what the set's own questions ask of the hands: choosing in a played set, placing a card in the others"""
+    second = ['        <div class="try-pick" id="tryPick">', '          <button type="button">%s</button>' % e(w["try_this"]),
+              '          <button type="button">%s</button>' % e(w["try_that"]), "        </div>"] if play else [
+        '        <div class="try-drop">',
+        '          <div class="tray" id="tryTray"><button type="button" class="chip" id="tryChip">%s</button></div>' % e(w["try_drag"]),
+        '          <span class="try-arrow">&#10140;</span>',
+        '          <div class="zone slot" id="tryZone" data-cap="1"></div>',
+        "        </div>"]
     return "\n".join([
         '  <!-- first screen of the course\'s first task: try the tablet (not scored, never repeated) -->',
         '  <section class="scr th-w" id="tryScr">',
@@ -1623,13 +1634,8 @@ def try_screen(w):
         '        <p class="txt"><b>1.</b> %s</p>' % e(w["try_1"]),
         '        <span class="tick">&#10003;</span>',
         "      </div>",
-        '      <div class="try-step" id="try2">',
-        '        <div class="try-drop">',
-        '          <div class="tray" id="tryTray"><button type="button" class="chip" id="tryChip">%s</button></div>' % e(w["try_drag"]),
-        '          <span class="try-arrow">&#10140;</span>',
-        '          <div class="zone slot" id="tryZone" data-cap="1"></div>',
-        "        </div>",
-        '        <p class="txt"><b>2.</b> %s</p>' % e(w["try_2"]),
+        '      <div class="try-step" id="try2">'] + second + [
+        '        <p class="txt"><b>2.</b> %s</p>' % e(w["try_pick" if play else "try_2"]),
         '        <span class="tick">&#10003;</span>',
         "      </div>",
         "    </div>",
@@ -1799,7 +1805,19 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     figs, sections = {"_bands": {((sheet.get(q["id"]) or {}).get("figure") or "").strip() for q in qs
                                  if cs.mech(q) == "label_diagram" and (sheet.get(q["id"]) or {}).get("label_bands") is not False}}, []
     last = "th-w"                                       # the opening screen is white
+    # a final assessment variant records and never shows, so it keeps the quiet page; every other set is played
+    play = pp.on(build) and not cm.FINAL_SET.match(code or "")
+    if not play and any(cs.mech(q) in pp.pf.TYPES for q in qs):
+        probs.append("%s: %s - these are played: put \"task_frame\": \"play\" at the top of the build sheet (never in a final assessment)"
+                     % (code, ", ".join(sorted({cs.mech(q) for q in qs} & set(pp.pf.TYPES)))))
+        qs = [q for q in qs if cs.mech(q) not in pp.pf.TYPES]
     for n, q in enumerate(qs, 1):
+        if play:
+            html_q = pp.section(n, q, dict(sheet.get(q["id"]) or {}, _lang=lang), mdir, figdir, figs, probs)
+            if cs.group_of(q):
+                html_q = html_q.replace(' data-script="%s"' % q["id"], ' data-script="%s" data-group="%s"' % (q["id"], a(cs.group_of(q))), 1)
+            sections.append(("  <!-- %s : %s -->\n" % (q["id"], cs.mech(q))) + html_q)
+            continue
         last = theme_of(q, sheet.get(q["id"]) or {}, last, probs)
         # a framed task's page takes its screen's theme and the course's language
         html_q = question_html(n, q, dict(sheet.get(q["id"]) or {}, _theme=last, _lang=lang), mdir, figdir, figs, probs, w)
@@ -1838,10 +1856,10 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
             probs.append("the module's copy of %s is not the factory's current one - run course-module-ui\\scripts\\"
                          "design_system.py install --update on the module folder" % x)
     head += ['<link rel="stylesheet" href="../assets/%s">' % x for x in PAGE_CSS[:-1] + (("kit.css",) if kit else ())
-             + (("kit3d.css",) if three else ()) + (("n2d.css",) if n2d else ()) + PAGE_CSS[-1:]]         # the task's own sheet last
+             + (("kit3d.css",) if three else ()) + (("n2d.css",) if n2d else ()) + PAGE_CSS[-1:]] + (['<link rel="preload" as="style" href="../assets/gb_play.css">'] if play else [])         # the task's own sheet last
     head.append("</head>")
     groups = cs.groups_of(script) if any(cs.group_of(q) for q in qs) else {}
-    first = try_screen(w) if try_tablet else intro_screen(slide, short, len(qs), pass_mark, w,
+    first = try_screen(w, play) if try_tablet else intro_screen(slide, short, len(qs), pass_mark, w,
                                                           counts_by_group(qs, groups) if groups else None) if is_check else ""
     if team and cs.team_roles(team):                    # a team task opens on its roles (in place of trying the tablet)
         first = team_screen(slide, short, team, w)
@@ -1857,7 +1875,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     # 2.74.0 (owner, 2026-10-28) - a wrong answer is told "not right" and its brief reason; the right answer is shown in the
     # debrief, where the class checks it together. "feedback": "now" at the top of the build sheet keeps the old reveal.
     reveal = "" if blind or (build.get("feedback") or "").lower() == "now" else ' data-reveal="debrief"'
-    body = ['<body data-code="%s" data-title="%s" data-pass="%d"%s%s>' % (a(code), a(short), pass_mark, blind, reveal),
+    body = ['<body data-code="%s" data-title="%s" data-pass="%d"%s%s>' % (a(code), a(short), pass_mark, blind, reveal + (' data-frame="play"' if play else "")),
             '<a class="gbt-topback" href="#"><span class="gbt-ico">&#9664;</span> %s</a>' % e(w["back"]), ""]
     if team:                                            # filled by the engine from the classroom's gb-team
         body += ['<div class="teambar" id="teamBar" hidden><span class="tname" id="teamName"></span><span class="trole" id="teamRole">'
@@ -1880,6 +1898,8 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
         body += ['<script src="../%s"></script>' % cm.THREE_JS, '<script src="../assets/kit3d.js"></script>']
     if n2d:
         body += ['<script src="../assets/n2d-things.js"></script>', '<script src="../assets/n2d.js"></script>']
+    if play:                                            # before the set's engine, which asks it for each question's group
+        body.append('<script src="../assets/gb_play.js"></script>')
     body.append('<script src="../assets/gb_task.js"></script>')
     if pictures:                                        # the full-screen picture viewer (it brings its own look)
         body.append('<script src="../assets/gb_deck.js"></script>')
@@ -1899,7 +1919,7 @@ def page_path(mdir, slide, code, script=None):
 def compile_tasks(script, build, mdir, figdir, version, approved):
     """{path: page} for every set the engine can build, the problems, and the sets left as they are"""
     probs, pages, left = [], {}, []
-    for x in ENGINE:
+    for x in ENGINE + (PLAY if pp.on(build) else ()):
         canon, mine = os.path.join(cm.SKILLS, "course-task-ux", "assets", x), os.path.join(mdir, "assets", x)
         if not os.path.isfile(mine) or io.open(mine, "rb").read() != io.open(canon, "rb").read():
             probs.append("the module's copy of %s is not the factory's current one - run course-module-ui\\scripts\\"

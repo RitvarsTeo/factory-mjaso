@@ -153,6 +153,7 @@
   "s_visual": "Planned picture",
   "s_notes": "Instructor panel only - not on the slide (also in the module's INSTRUCTOR_NOTES.md)",
   "s_minutes": "Minutes",
+  "s_situation": "Situation",
   "s_question": "Question",
   "s_options": "Answers the trainee can choose",
   "s_correct": "Correct answer",

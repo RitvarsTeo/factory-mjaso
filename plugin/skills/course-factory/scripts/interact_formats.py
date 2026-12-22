@@ -23,9 +23,13 @@ import base64
 import json
 import re
 
-TYPES = ("true_false", "critique", "calculate", "where_it_sits")
+import play_formats
+
+CLASSIC = ("true_false", "critique", "calculate", "where_it_sits")
+TYPES = CLASSIC + play_formats.TYPES                     # the played ways are read by play_formats.py
 FRAMED = ()                                             # no mechanic is a page of its own any more
 USES = {"true_false": {"answer"}, "critique": {"answer"}, "calculate": {"answer"}, "where_it_sits": {"answer"}}
+USES.update(play_formats.USES)
 NUM = r"-?\d+(?:[.,]\d+)?"
 
 
@@ -66,6 +70,8 @@ def parse(m, q):
     """(problems, data, right words, wrong words, items) for a question of a GB_MECH mechanic. data is what the page is
     built from; right / wrong feed the 'taught before it is asked' check; items are the pieces the built page must show
     with data-script-field="answer" (check_script_match.py)."""
+    if m in play_formats.TYPES:
+        return play_formats.parse(m, q)
     sid, ls, probs = q.get("id"), lines_of(q.get("answer")), []
     f = globals().get("_" + m) if m in TYPES else None
     if not f:

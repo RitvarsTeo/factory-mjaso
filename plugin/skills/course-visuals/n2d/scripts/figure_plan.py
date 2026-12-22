@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """figure_plan.py - code chooses what a drawing slide gets, from the slide's own words, before the writer writes a figure:
-one of the 2D forms (path, zones, steps, options, amounts, layers, timeline, cycle, tree, matrix, gantt, chart, screen, map),
+one of the 2D forms (path, zones, steps, options, amounts, layers, timeline, cycle, tree, matrix, gantt, chart, screen, map, bars),
 a named scene, a custom figure (a planned drawing no form or scene fits: the factory draws it), a real photo, the task
 screen, or no figure.
 The writer then fills in only what the chosen form asks for (SPEC.md). --init-build writes the starter it returns.
@@ -21,6 +21,8 @@ WRITES = {
              "starts (bug) and what is marked",
     "steps": "each action (2-7): a picture from the library, 4 words or less, and a reading when there is one",
     "options": "the options (2-3) with their pictures, and up to 3 qualities each rated 1-3 from the slide's own words",
+    "bars": "the items (2-12) each with its measured amount from zero, one or two series, a limit if the source has one, and "
+            "for each step how many bars are shown (show) and which is marked or tagged",
     "amounts": "the measured points from the source and the axes' names and units; code works out every change",
     "layers": "the layers (2-6) from the bottom up, each a name, a short real example and a picture, and for each step "
               "what is built (show), what travels up or down (go) and what fails (fail)",
@@ -106,6 +108,9 @@ def _choices(s, t):
     yield (bool(re.search(r"timeline|chronolog|hour by hour|day by day|what happened when|history of", str(s.get("title") or ""), re.I))
            or sum(1 for x in L if re.match(r"^(\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2}|(day|week|month) \d+|\d{1,2} (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(19|20)\d\d)\b", x, re.I)) >= 3,
            "timeline", "Events in time: marks on a time axis, shown one by one, and code measures the time between two.")
+    per_item = re.findall(r"\b\d+(?:[.,]\d+)?\s?(?:h|hours?|days?|eur|usd|€|\$|pcs|pieces|people|persons?|tasks?|incidents?|items?)\b|[€$]\s?\d", t)
+    yield (len(per_item) >= 3 and bool(re.search(r"\bper\b|\beach\b|\bby (day|week|month|item|person|task|type|category)\b|\bbooked\b|\bcost|\bbudget|\bcount|\bhow many|\bover-?alloc|\bcapacity", t)),
+           "bars", "An amount for each of several items: bars from zero, side by side, so the difference is seen at once. A change over time is a line, not bars.")
     m = re.findall(r"\b\d+(?:[.,]\d+)?\s?(?:hpa|bar|%|°c|kn|nm|m|t|h|kw|kv|v|a)\b", t)
     yield (len(m) >= 4, "amounts", "Numbers that change: drawn to scale, and code measures the change.")
     yield (bool(re.search(r"\bmatrix|\braci\b|likelihood|heat ?map|access rights|who can (?:read|see|change|open)", t)), "matrix",
@@ -187,6 +192,8 @@ def starter(s, choice=None):
         steps = [dict(x, **{"is": "", "do": ""}) for x in steps]
     elif form == "options":
         spec.update(options=[], qualities=[])
+    elif form == "bars":
+        spec.update(y={"name": "", "unit": ""}, bars=[])
     elif form == "amounts":
         spec.update(x={"name": "", "unit": ""}, y={"name": "", "unit": ""}, series=[])
     elif form == "chart":

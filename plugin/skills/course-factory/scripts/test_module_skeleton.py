@@ -14,7 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import bloom_map  # noqa: E402
 import content_script as cs  # noqa: E402
-import module_skeleton as ms  # noqa: E402
+import module_skeleton as ms
+import task_plan as task_plan_  # noqa: E402
 
 FAILS = []
 STRUCTURE = ("t_sc_small", "t_sc_mix", "t_mc_small", "m_mix", "m_too_much_choice", "m_no_hands_on", "t_overfull",
@@ -580,6 +581,46 @@ def main():
         check("with a shelf only the point with a kept photograph is a photo slide, on what that photograph shows",
               [(s["visual_kind"] == "photo", s["picture"].get("shelf"), s["picture"]["shows"]) for s in yes]
               == [(False, None, ""), (True, 4, "A cargo pump being stopped"), (False, None, "")], [s["picture"] for s in yes])
+
+        print("\n-- the play mechanics: the signed activity leads, a course gets only its own course-made one, the engine limits hold")
+        sc_ = lambda sk_: [s for s in sk_["screens"] if s["kind"] in ("self-check", "module-check")]
+        sk_sig = ms.build(ts, 3)
+        sim = [s["mechanic"] for s in sc_(sk_sig) if s["kind"] == "self-check" and "3.4" in cs.sub_ilos_of(s)]
+        check("a signed desktop-sim: its self-check is operate_system or read_meter", sim and sim[0] in ("operate_system", "read_meter"), sim)
+        pl_subs = [("5.1", "Decides which vessel is at risk of collision from the radar traffic picture"),
+                   ("5.2", "Responds to a vessel not under command in the traffic area"),
+                   ("5.3", "Operates the radar to track a target and decides on the traffic watch"),
+                   ("5.4", "Explains the reports of a traffic watch"), ("5.5", "Determines the closest point of approach")]
+        gas_subs = [("5.1", "Decides whether the tank atmosphere is safe from the oxygen and flammable gas readings"),
+                    ("5.2", "Responds to a gas alarm in the enclosed space"),
+                    ("5.3", "Tests the atmosphere of a tank before entry"), ("5.4", "Explains the reports of a cargo watch"),
+                    ("5.5", "Determines the purge time of a tank")]
+        every = {}
+        for name, title, subs_ in (("vts-radar-watch", "VTS", pl_subs), ("gas-lng-tankers", "Gas", gas_subs),
+                                   ("vts-radar-gas", "VTS gas", gas_subs), ("fire-basic", "Fire", pl_subs)):
+            cc = course(tmp, name, subs_, 3, 2, module=5)
+            for mo in (5,):
+                every[name] = ms.build(cc, mo)
+        got = lambda n: {s["mechanic"] for s in sc_(every[n])}
+        made = lambda n: {m for m in got(n) if task_plan_.is_course_made(m)}
+        check("a VTS course gets radar_traffic in a module about traffic, once",
+              made("vts-radar-watch") == {"radar_traffic"} and [s["mechanic"] for s in sc_(every["vts-radar-watch"])].count("radar_traffic") == 1,
+              made("vts-radar-watch"))
+        check("a gas course gets tank_test where the module is about tank atmospheres, never radar_traffic",
+              made("gas-lng-tankers") == {"tank_test"}, made("gas-lng-tankers"))
+        check("a course that is not a gas or a VTS course gets no course-made mechanic",
+              not made("fire-basic"), made("fire-basic"))
+        check("a course with both words gets the one its module's own words fit, not both: tank_test for a tank module",
+              made("vts-radar-gas") == {"tank_test"}, made("vts-radar-gas"))
+        bad = {}
+        for n, sk_ in list(every.items()) + [("fire", ms.build(c, 3)), ("signed", sk_sig)]:
+            sets_ = {}
+            for s in sc_(sk_):
+                sets_.setdefault(s["set"], []).append(s["mechanic"])
+            f_ = task_plan_.engine_findings(list(sets_.values()))
+            if f_:
+                bad[n] = f_
+        check("over every module of these fixtures: no engine twice in a row, none over a third, ask at most a quarter", not bad, bad)
 
         print("\n-- the command")
         code, out = quiet(ms.main, ["make", c, "--module", "3"])

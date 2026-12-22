@@ -101,7 +101,9 @@ class _Page(HTMLParser):
         key = a.get("data-key")
         if not key or not re.fullmatch(r"[0-9a-f]{8}", key or ""):
             return
-        if " sw-card " in c:
+        if a.get("data-pick"):                          # a played question (play_pages.py): its label is given, its key as an option's
+            self.out[self.q].append(("choose", key, a["data-pick"]))
+        elif " sw-card " in c:
             self.out[self.q].append(("swipe", key, getattr(self, "_st", "")))
         elif " cr-o " in c:
             self.out[self.q].append(("critique", key, self.claim, a.get("data-o", "")))

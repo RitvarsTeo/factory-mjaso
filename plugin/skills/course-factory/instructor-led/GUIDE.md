@@ -71,7 +71,7 @@ invented (L4).
 
 - `task_type` - the dominant task type: `fixed_sequence`, `decision`, `real_time_judgement` or `team_behaviour` (R2). It
   picks the TLA. A blended exercise stays whole.
-- `must_know` - the few facts kept in the head: when it matters on board, there is no aid at hand or no time to use it
+- `must_know` - the few facts kept in the head: when it matters at work, there is no aid at hand or no time to use it
   (R3). An empty list is a fine answer.
 - `lookup` - every other fact the exercise uses, with the aid it is practised with: `{"fact": ..., "aid": "the SDS"}`.
 - `evidence` - `{"practice": [...], "scored": [...]}`: how we will see it, inside the hours, with our equipment.

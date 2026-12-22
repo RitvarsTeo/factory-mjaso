@@ -1,0 +1,837 @@
+{
+ "_what": "One task of every way of answering, all played (task_frame: play): render_tasks.py --fixture and test_play_pages.py build it.",
+ "script": {
+  "module": 1,
+  "title": "Every kind of task",
+  "course_language": "English",
+  "operator_language": "en",
+  "minutes_allocated": 30,
+  "screens": [
+   {
+    "id": "s01",
+    "kind": "slide",
+    "title": "Bunkering at the manifold",
+    "sub_ilo": "1.a",
+    "minutes": 4,
+    "text": "Bunkering at the manifold\nThe line is blanked until the transfer starts."
+   },
+   {
+    "id": "t01",
+    "kind": "task-slide",
+    "opens": "SC1",
+    "title": "Self-check 1 - every way of answering",
+    "text": "Self-check on your tablet now.",
+    "minutes": 8
+   },
+   {
+    "id": "q01",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "single_choice",
+    "sub_ilo": "1.a",
+    "confidence": true,
+    "question": "Before the bunker hose is connected, what isolates the manifold line?",
+    "options": [
+     "A spectacle blind turned to its closed side",
+     "The hose's own dry-break coupling",
+     "The drip tray"
+    ],
+    "correct": "A",
+    "wrong": {
+     "B": "The coupling only seals the hose end once it is made up - it does not isolate the ship's line.",
+     "C": "A drip tray catches leaks; it isolates nothing."
+    },
+    "feedback": "The blind's closed side blanks the line positively until the transfer starts.",
+    "brief": "Look again at what blanks a line positively before anything is connected."
+   },
+   {
+    "id": "q02",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "order",
+    "sub_ilo": "1.a",
+    "question": "Put the steps of connecting the bunker hose in order.",
+    "answer": "Check the blind is closed\nConnect the hose to the flange\nPressure-test the connection\nTurn the blind to its open side\nOpen the manifold valve",
+    "feedback": "Test the joint while the line is still blanked, then open the blind, then the valve.",
+    "brief": "Think about when the joint can still be tested safely."
+   },
+   {
+    "id": "q03",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "calculate",
+    "sub_ilo": "1.b",
+    "question": "How long will the bunkering take at the agreed rate?",
+    "answer": "2.5 h ± 0.1\n! Agreed transfer rate: 400 m³/h\n# Tank | Volume to load\n# Fuel tank 1 | 600 m³\n# Fuel tank 2 | 400 m³",
+    "feedback": "1,000 m³ at 400 m³/h is 2.5 hours.",
+    "brief": "Add both tanks first, then divide by the rate."
+   },
+   {
+    "id": "q04",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "hotspot",
+    "sub_ilo": "1.a",
+    "visual": "photo of the spectacle blind",
+    "question": "Tap the spectacle blind on the photograph.",
+    "answer": "The spectacle blind *\nThe pipe flange bolts\nThe pipe support",
+    "wrong": {
+     "The pipe flange bolts": "The bolts hold the flanges together - the blind is the plate between them.",
+     "The pipe support": "The support carries the pipe's weight; it is not in the line."
+    },
+    "feedback": "The figure-of-eight plate between the two flanges is the blind.",
+    "brief": "The blind is a plate that sits in the line itself."
+   },
+   {
+    "id": "q05",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "spot_the_error",
+    "sub_ilo": "1.c",
+    "question": "Check the bunker checklist the night watch filled in.",
+    "answer": "Ship: MV Example\nCommunication with the bunker vessel: tested, channel 12\nDrip trays under the manifold: in place\nEmergency shutdown tested: no * => the ESD is tested before transfer, or nothing starts\nSmoking ban: in force\nGas detection: off for maintenance * => gas detection is on throughout the transfer",
+    "feedback": "Two lines stop the transfer: the ESD test and the gas detection.",
+    "brief": "Read each line again: which safety system is missing or off?"
+   },
+   {
+    "id": "q06",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "scenario",
+    "sub_ilo": "1.c",
+    "question": "You are on watch at the manifold. Decide at each step.",
+    "answer": "A small vapour cloud appears at the flange => press the ESD* -> the transfer stops and the valves close in seconds | tighten the bolts while it runs -> you work inside a gas cloud with the line still under pressure | carry on and watch it -> the cloud grows and reaches the deck\nThe transfer has stopped => report to the officer of the watch* -> the leak is logged and the joint is inspected before restart | restart at half rate -> the joint leaks again under pressure",
+    "feedback": "Stop first with the ESD, then report: the joint is inspected before anyone restarts.",
+    "brief": "What stops the transfer fastest, from where you stand?"
+   },
+   {
+    "id": "q07",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "fill_matrix",
+    "sub_ilo": "1.d",
+    "question": "Who does what during bunkering? Fill the table.",
+    "values": "R, A, C, I",
+    "answer": "Task | Chief engineer | Person in charge | Watchkeeper\nAgree the transfer rate | A | R | I\nWatch the manifold | I | A | R\nPress the ESD | I | A | R",
+    "feedback": "The person in charge is accountable on deck; the watchkeeper acts at the manifold.",
+    "brief": "One person is accountable for each task; look at who stands at the manifold."
+   },
+   {
+    "id": "q08",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "true_false",
+    "sub_ilo": "1.a",
+    "question": "True or false?",
+    "answer": "The blind is turned to open only after the joint is tested * => a leak test needs the line blanked\nThe drip tray may be removed once the hose is connected => it stays until the hose is disconnected\nThe ESD stops the transfer from the ship's side * => it closes the ship's valves and signals the bunker vessel\nGas detection can be off for a short transfer => it is on throughout every transfer",
+    "feedback": "Blank, test, open; trays and detection stay throughout.",
+    "brief": "Which of these stay in place for the whole transfer?"
+   },
+   {
+    "id": "q11",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "critique",
+    "sub_ilo": "1.c",
+    "question": "A colleague wrote the handover notes. Keep each sentence that is right; correct the ones that are not.",
+    "answer": "The ESD closes the manifold valve => * | it opens the vent | it starts the spray\nThe drip tray may come off once the hose is connected => it stays until the hose is disconnected* | it comes off after the leak test\nGas detection may be off for a short transfer => it stays on throughout every transfer* | it may be off below 100 m³",
+    "feedback": "Only the first sentence is right as written.",
+    "brief": "Which safety measures stay for the whole transfer?"
+   },
+   {
+    "id": "q12",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "where_it_sits",
+    "sub_ilo": "1.a",
+    "question": "Tap where the LNG fuel tank is.",
+    "answer": "LNG fuel tank",
+    "feedback": "On this ferry the fuel tank stands on the open deck, aft of the accommodation.",
+    "brief": "Look for the long rounded vessel low in the hull."
+   },
+   {
+    "id": "q13",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "where_it_sits",
+    "sub_ilo": "1.a",
+    "question": "Tap where the gas valve unit is.",
+    "answer": "Gas valve unit",
+    "feedback": "The gas valve unit sits just before the engine room, the last valves before the engine.",
+    "brief": "The last valves before the engine are close to the engine."
+   },
+   {
+    "id": "q09",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "build_the_plan",
+    "sub_ilo": "1.d",
+    "question": "Build the bunkering plan. Not every card belongs.",
+    "answer": "Hold the safety meeting with the bunker vessel *\nTest the ESD and the communication *\nConnect and pressure-test the hose *\nStart at a low rate and check for leaks *\nRaise to the agreed rate *\nSwitch the gas detection off to avoid false alarms\nStart before the checklist is signed",
+    "feedback": "Meeting, tests, connection, slow start, full rate.",
+    "brief": "Two cards switch a safety barrier off - those never belong in a plan."
+   },
+   {
+    "id": "q10",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "compare",
+    "sub_ilo": "1.b",
+    "question": "Which transfer plan do you sign?",
+    "options": [
+     "Plan A",
+     "Plan B"
+    ],
+    "correct": "B",
+    "wrong": {
+     "A": "Plan A ends with the tank above its filling limit."
+    },
+    "answer": "Transfer rate: 600 m³/h | 400 m³/h\nTank level at the end: 98 % | 90 %\nTime: 1.7 h | 2.5 h",
+    "feedback": "Plan B stays inside the filling limit; the time is not the deciding figure.",
+    "brief": "Compare the tank level at the end with the filling limit."
+   },
+   {
+    "id": "q14",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "multi_select",
+    "question": "Which two readings stop the entry?",
+    "answer": "",
+    "feedback": "Oxygen must be close to 20.9 %, and flammable gas close to nothing.",
+    "options": [
+     "Oxygen 19.0 %",
+     "Flammable gas 6 % LEL",
+     "Oxygen 20.9 %",
+     "Flammable gas 0 % LEL"
+    ],
+    "correct": "A, B"
+   },
+   {
+    "id": "q15",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "choose_and_justify",
+    "question": "You smell gas at the manifold. What do you do first?",
+    "answer": "*Every minute adds more gas to the deck\nThe officer has to see it first\nThe pump would be damaged",
+    "feedback": "Stop first. A leak that is not fed gets smaller.",
+    "options": [
+     "Stop the transfer",
+     "Go and look for the leak",
+     "Call the shore office"
+    ],
+    "correct": "A"
+   },
+   {
+    "id": "q16",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "cloze",
+    "question": "Complete the rule for the hose connection.",
+    "answer": "Before the hose is opened, the line must be [*drained|heated|painted] and [*purged with nitrogen|filled with air|washed].",
+    "feedback": "Liquid left in the line sprays out, and air in the line burns with the gas."
+   },
+   {
+    "id": "q17",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "timeline",
+    "question": "Watch the spill as it happened. Stop it at the right moment.",
+    "answer": "14:02 | The hose is connected and tested\n*14:10 | Frost shows on one flange bolt\n14:16 | A thin white cloud drifts from the flange\n14:21 | Liquid runs onto the deck",
+    "feedback": "Frost on a bolt is the first sign that cold liquid is getting out.",
+    "says": {
+     "Frost shows on one flange bolt": "Cold liquid had found a way past the gasket. Stopping here loses nothing."
+    }
+   },
+   {
+    "id": "q18",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "categorise",
+    "question": "Sort each cargo by how it is carried.",
+    "answer": "Fully refrigerated: Propane at −42 °C; Ammonia at −33 °C\nFully pressurised: Propane at 45 °C and 17 bar; Butane at 7 bar",
+    "feedback": "A cold cargo needs insulation. A warm one needs a strong tank."
+   },
+   {
+    "id": "q19",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "match",
+    "question": "Match each alarm to what it tells you.",
+    "answer": "High level = The tank is close to full\nHigh-high level = The valve is closing now\nLow temperature = The hull steel is getting cold",
+    "feedback": "Each alarm asks for a different action."
+   },
+   {
+    "id": "q20",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "label_diagram",
+    "question": "Show each part of the instrument.",
+    "answer": "The display\nThe switch\nThe alarm lamp",
+    "feedback": "The display and the switch are the two parts you use on every round.",
+    "visual": "the explosimeter, front view"
+   },
+   {
+    "id": "q21",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "spot_the_hazard",
+    "question": "Find what is wrong on this deck.",
+    "answer": "*Frost on the flange\nThe support\nThe flange bolts",
+    "feedback": "Frost means that cold liquid is getting out.",
+    "says": {
+     "Frost on the flange": "White frost on warm steel: cold liquid is leaving here.",
+     "The support": "The support is painted and dry.",
+     "The flange bolts": "All bolts are in place and tight."
+    },
+    "visual": "a flange with a spectacle blind on deck"
+   },
+   {
+    "id": "q22",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "find_the_fault",
+    "question": "The motor hums and does not turn. Find the fault.",
+    "answer": "!The motor hums\n!The fuse is hot\nThe breaker: closed, all three phases live\n*The contactor: one contact burnt, no voltage below it\nThe cable: dry and tight",
+    "feedback": "One phase is missing below the contactor.",
+    "visual": "the starter panel of the motor"
+   },
+   {
+    "id": "q23",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "set_value",
+    "question": "Set the pressure where the relief valve opens.",
+    "answer": "4.5 bar ± 0.2, range 0 to 8",
+    "feedback": "The valve is set to open at 4.5 bar.",
+    "visual": "the relief valve gauge"
+   },
+   {
+    "id": "q24",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "panel_operate",
+    "question": "Set the manifold ready for the transfer.",
+    "answer": "Manifold valve = open\nDrain valve = closed\nESD push button = ready",
+    "feedback": "The drain is closed before the manifold is opened.",
+    "visual": "the manifold panel"
+   },
+   {
+    "id": "q25",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "read_instrument",
+    "situation": "The explosimeter shows 0 % LEL at the hatch.",
+    "question": "What does this reading allow?",
+    "answer": "",
+    "feedback": "A reading of 0 % LEL allows the work, and the next test is in 30 minutes.",
+    "options": [
+     "Work may start",
+     "Work must stop",
+     "Test again with another instrument"
+    ],
+    "correct": "A",
+    "visual": "the explosimeter display showing 0 % LEL"
+   },
+   {
+    "id": "p01",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "operate_system",
+    "situation": "Discharge is finished. Cargo is still running to the shore tank at full rate.",
+    "question": "Stop the transfer without a pressure surge.",
+    "answer": "system: line\nparts: Ship tank > Cargo pump > Manifold valve > Shore ESD valve > Shore tank\nflow: 600 m³/h\npressure: 6 bar, red from 10, scale 16\nend: Cargo pump stopped; Manifold valve shut; Shore ESD valve shut\nnever: The moving cargo has nowhere to go, so the pressure jumps.",
+    "feedback": "Liquid moving through a long line cannot stop at once. Shut a valve in front of it and the pressure jumps.",
+    "brief": "What makes the liquid move, and what happens to it when the way is shut?"
+   },
+   {
+    "id": "p02",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "read_meter",
+    "situation": "You carry the explosimeter round the deck before work starts.",
+    "question": "Take three readings and act on each one.",
+    "answer": "unit: % LEL\nAt the pump room door: 0-1\nBeside the drip tray: 3-9\nBehind the compressor house: 34-62\nto 1: Work may go on => It is within the limit on the permit.\nto 10: Stop work and ventilate => It cannot burn yet, but there is a source of gas here.\nabove: Leave and raise the alarm => It is close to burning.",
+    "feedback": "The sensor needs time. A number taken while it still climbs is too low, and too low is the dangerous direction.",
+    "brief": "Look at the limit on the permit, and at whether the number has stopped.",
+    "visual": "the explosimeter"
+   },
+   {
+    "id": "p03",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "find_the_limit",
+    "situation": "A closed chamber, propane, air and one spark.",
+    "question": "Find the lowest and the highest mixture that burns.",
+    "answer": "test: Spark, 9 tries\nscale: 0-14 % propane, step 0.5\nzones: Too lean | 2 | It burns | 9.5 | Too rich\nresults: nothing, there is too little propane | it burns | nothing, there is too little air\nfind: Lower limit = 2; Upper limit = 9.5",
+    "feedback": "Vapour burns only between its two limits. A tank that is too rich is not safe: air that gets in brings it back into the range.",
+    "brief": "Test close to where the result changed."
+   },
+   {
+    "id": "p04",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "predict_curve",
+    "situation": "A closed tank of propane sits in the sun.",
+    "question": "Predict the pressure as the propane gets warmer.",
+    "answer": "x: Temperature of the propane, °C\ny: Pressure in the tank, bar absolute, 0-18\ncurve: -42=1.0; -20=2.4; 0=4.7; 20=8.4; 40=13.7\ngiven: -42\nask: -20; 0; 20; 40",
+    "feedback": "More liquid turns to vapour with each degree, so the pressure does not rise in a straight line.",
+    "brief": "Does each degree add the same?"
+   },
+   {
+    "id": "p05",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "fill_form",
+    "situation": "The gas test is done. The display shows the readings from inside the space.",
+    "question": "Fill in the permit and decide if entry may go ahead.",
+    "answer": "form: Enclosed space entry permit | Part 3: atmosphere\nOxygen (O₂) | 20.8-21.0 % | 20.9; 18.9-20.2\nFlammable gas (LEL) | 0-1 % | 0-1; 3-8\nHydrogen sulphide (H₂S) | 0-5 ppm | 0-4\ndecide: May entry go ahead?",
+    "feedback": "Every line has to pass. One good reading never makes up for a bad one.",
+    "brief": "Compare each reading with its own limit."
+   },
+   {
+    "id": "p06",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "radio_call",
+    "situation": "Channel 12, in fog. You are the one voice everybody hears.",
+    "question": "Answer so that nobody can misunderstand you.",
+    "answer": "me: Harbour VTS\n> Baltic Star: Harbour VTS, this is Baltic Star. I am not under command.\nCall: Baltic Star, this is Harbour VTS.* | All ships, this is Harbour VTS. => Baltic Star did not answer.\nMessage: Question. Can you anchor in your position?* | Do you maybe need something? => That gave them nothing to answer.\n< Answer. Yes. I can anchor in my position in five minutes.",
+    "feedback": "Say who you call, say what kind of message it is, then say one thing.",
+    "brief": "Who has to hear this, and what should they do next?"
+   },
+   {
+    "id": "p07",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "tank_test",
+    "situation": "A cargo tank has carried propane. It was washed with air, and a surveyor wants to go in.",
+    "question": "Test the air at three levels and decide if anybody may enter.",
+    "answer": "limits: O₂ 20.8-21.0; LEL 0-1\nunsafe | 20.9, 0 | 20.8-20.9, 0-1 | 19.2-19.8, 24-41 => The top was clean. The gas was lying on the bottom.\nsafe | 20.9, 0 | 20.9, 0 | 20.9, 0-1 => All three levels were within the permit.",
+    "feedback": "Propane vapour is heavier than air, so it stays at the bottom. One test at the hatch tells you about the hatch.",
+    "brief": "Where does a heavy vapour go?"
+   },
+   {
+    "id": "p08",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "radar_traffic",
+    "situation": "You have just taken over the watch. Five ships are under way in your area.",
+    "question": "Find the two ships that will come too close.",
+    "answer": "ships: BALTIC STAR; NORD WIND; AMBER BAY; KURSA; SOLVEIG; RIGA TRADER",
+    "feedback": "Look where the ships will be at the same time, not where they are now.",
+    "brief": "Look ahead with the vectors."
+   },
+   {
+    "id": "p09",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "clear_inbox",
+    "situation": "You are the ship's IT contact. The inbox must be cleared before the port call.",
+    "question": "Decide which messages are real, without opening a bad one.",
+    "answer": "Port Agency Riga | arrivals@portagency-riga.example | Crew list for arrival\nbody: Please send the updated crew list by 12:00.\nreal => The address is the agency's own, and it asks for the usual thing.\nMicrosoft Account Team | support@micros0ft-verify.example | Your mailbox closes today\nbody: Your mailbox is full and will be deleted in 2 hours.\nlink: Keep my mailbox -> http://login.micros0ft-verify.example/ship\nfalse => A zero instead of an o, a rushed deadline, and a link to the same false address.\nFleet Manager | fleet.manager.office@freemail.example | Quick favour, urgent\nbody: I am in a meeting, do not call. Pay the attached invoice today.\nfalse => A private address, a reason not to call, and money.\nChart Service | updates@chartservice.example | Weekly chart update\nbody: Update week 51 is ready for your vessel.\nlink: Open the update page -> https://portal.chartservice.example/week51\nreal => The sender and the link belong to the same company, and nobody is rushing you.",
+    "feedback": "The name in a message can say anything. The address, and the place a link goes to, cannot hide.",
+    "brief": "Look at the address, and at where the link goes."
+   },
+   {
+    "id": "p10",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "dock_plan",
+    "situation": "The dock is booked for ten days. The first plan needs twelve, and uses the crane twice at once.",
+    "question": "Make the work fit into ten days.",
+    "answer": "due: 10\nlate: 38000 euro\ncrane: one job at a time\nDock and wash | 2 | - | - | 1\nBlast the hull | 3 | Dock and wash | - | 3\nSteel repair | 4 | Dock and wash | crane | 5\nSea valves | 3 | Dock and wash | crane | 6\nPaint the hull | 3 | Blast the hull, Steel repair | - | 9\nUndock | 1 | Paint the hull, Sea valves | - | 12",
+    "feedback": "You gain time where jobs can run side by side. What stops you is their order and the crane they share.",
+    "brief": "Which jobs can run at the same time?"
+   },
+   {
+    "id": "p11",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "open_phase",
+    "situation": "A pump motor hums and does not turn. The motor cable is off, the contactor is held in.",
+    "question": "Find the part that is open with as few measurements as you can.",
+    "answer": "note: Set to V AC. Live work: gloves, insulated probes and a second person.\nvolts: 400",
+    "feedback": "Measure in the middle, not from the top down: one reading tells you which half the fault is in.",
+    "brief": "Where does one measurement split the circuit in two?"
+   },
+   {
+    "id": "p12",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "operate_system",
+    "situation": "The insulation meter has dropped. One branch has an earth fault.",
+    "question": "Isolate the faulty branch and keep the ship running.",
+    "answer": "system: board\nsource: Main switchboard\nbranch: Cooling pumps, must stay on => The engine overheats.\nbranch: Windlass\nbranch: Air conditioning\nfault: 0.02 MΩ, healthy 4.4 MΩ",
+    "feedback": "Open one breaker at a time and watch the meter."
+   },
+   {
+    "id": "p13",
+    "kind": "self-check",
+    "set": "SC1",
+    "mechanic": "operate_system",
+    "situation": "One device on the network shows a ransom note. It spreads to the next device after a short time.",
+    "question": "Cut off the infected device and keep the ship working.",
+    "answer": "system: network\nsource: Network switch\nbranch: Bridge, must stay on => The charts stop updating.\nbranch: Office PC\nbranch: Crew laptop\nbranch: Engine control PC, never reached => The engine room loses its screens.\nspread: 16 s",
+    "feedback": "Cut the network first. Cleaning comes later."
+   }
+  ]
+ },
+ "build": {
+  "module": 1,
+  "screens": {
+   "t01": {
+    "try_tablet": false
+   },
+   "q04": {
+    "figure": "assets/img/spectacle_blind.jpg",
+    "areas": {
+     "The spectacle blind": [
+      40,
+      56,
+      29,
+      38
+     ],
+     "The pipe flange bolts": [
+      49,
+      24,
+      16,
+      28
+     ],
+     "The pipe support": [
+      82,
+      42,
+      18,
+      56
+     ]
+    }
+   },
+   "q05": {
+    "document": {
+     "title": "Bunker checklist - Part B",
+     "ref": "LNG bunkering, before transfer"
+    },
+    "figure": "assets/img/checking_a_sheet.jpg"
+   },
+   "q07": {
+    "legend": {
+     "R": "Responsible - does it",
+     "A": "Accountable - answers for it",
+     "C": "Consulted - asked first",
+     "I": "Informed - told after"
+    }
+   },
+   "q12": {
+    "figure": "m01_ship.n2d.json"
+   },
+   "q13": {
+    "figure": "m01_ship.n2d.json"
+   },
+   "q20": {
+    "figure": "assets/img/play_explosimeter.jpg",
+    "areas": {
+     "The display": [
+      32,
+      33,
+      16,
+      24
+     ],
+     "The switch": [
+      50,
+      40,
+      10,
+      14
+     ],
+     "The alarm lamp": [
+      55,
+      20,
+      9,
+      14
+     ]
+    }
+   },
+   "q21": {
+    "figure": "assets/img/spectacle_blind.jpg",
+    "areas": {
+     "Frost on the flange": [
+      40,
+      56,
+      29,
+      38
+     ],
+     "The support": [
+      82,
+      42,
+      18,
+      56
+     ],
+     "The flange bolts": [
+      49,
+      24,
+      16,
+      28
+     ]
+    }
+   },
+   "q25": {
+    "figure": "assets/img/play_explosimeter.jpg"
+   },
+   "q14": {
+    "figure": "assets/img/play_explosimeter.jpg"
+   },
+   "q17": {
+    "figure": "assets/img/bergensfjord_lng_truck_bunkering.jpg"
+   },
+   "q06": {
+    "figure": "assets/img/bergensfjord_lng_truck_bunkering.jpg",
+    "effect": {
+     "at": [
+      52,
+      60
+     ],
+     "kind": "cloud"
+    }
+   },
+   "q18": {
+    "figure": "assets/img/viking_grace_lng_fuel_tanks.jpg"
+   },
+   "p02": {
+    "instrument": "oldham_ex2000"
+   },
+   "p03": {
+    "scene": "flame"
+   },
+   "p05": {
+    "figure": "assets/img/play_explosimeter.jpg"
+   },
+   "p06": {
+    "figure": "assets/img/play_ecdis.jpg"
+   },
+   "p07": {
+    "instrument": "draeger_xam5600"
+   },
+   "p11": {
+    "instrument": "unit_ut61d"
+   },
+   "p12": {
+    "pictures": {
+     "Cooling pumps": "assets/img/play_pumps.jpg",
+     "Windlass": "assets/img/play_windlass.jpg",
+     "Air conditioning": "assets/img/play_aircon.jpg"
+    }
+   },
+   "p13": {
+    "pictures": {
+     "Bridge": "assets/img/play_ecdis.jpg",
+     "Office PC": "assets/img/play_desk.jpg",
+     "Crew laptop": "assets/img/play_laptop.jpg",
+     "Engine control PC": "assets/img/play_ecr.jpg"
+    }
+   },
+   "q24": {
+    "states": {
+     "ESD push button": [
+      "ready",
+      "pressed"
+     ]
+    }
+   },
+   "q15": {
+    "figure": "assets/img/bergensfjord_lng_truck_bunkering.jpg"
+   },
+   "q01": {
+    "figure": "assets/img/spectacle_blind.jpg"
+   },
+   "q11": {
+    "figure": "assets/img/checking_a_sheet.jpg"
+   },
+   "q02": {
+    "figure": "assets/img/bergensfjord_lng_truck_bunkering.jpg"
+   },
+   "q09": {
+    "figure": "assets/img/bergensfjord_lng_truck_bunkering.jpg"
+   },
+   "q19": {
+    "figure": "assets/img/play_ecr.jpg"
+   },
+   "q08": {
+    "figure": "assets/img/viking_grace_lng_fuel_tanks.jpg"
+   }
+  },
+  "task_frame": "play"
+ },
+ "figures": {
+  "m01_ship.n2d.json": {
+   "form": "map",
+   "map": "lng_ferry",
+   "say": "An LNG-fuelled ferry: where each part of its fuel system sits.",
+   "spots": [
+    {
+     "at": "bunker",
+     "name": "Bunkering station",
+     "note": "Road tanker, quay side",
+     "img": "assets/img/bergensfjord_lng_truck_bunkering.jpg",
+     "credit": "Tholme, CC BY-SA 4.0, Wikimedia Commons",
+     "box": [
+      0.558,
+      0.531,
+      0.842,
+      0.816
+     ]
+    },
+    {
+     "at": "tank",
+     "name": "LNG fuel tank",
+     "note": "On the open deck",
+     "img": "assets/img/viking_grace_lng_fuel_tanks.jpg",
+     "credit": "Falk2, CC BY-SA 4.0, Wikimedia Commons",
+     "box": [
+      0.125,
+      0.188,
+      0.483,
+      0.963
+     ]
+    },
+    {
+     "at": "gvu",
+     "name": "Gas valve unit",
+     "take": "The enclosure door and its signs, then the valves inside"
+    },
+    {
+     "at": "engine",
+     "name": "Dual-fuel engine",
+     "take": "The engine from the walkway, the gas pipe coming in"
+    },
+    {
+     "at": "vent",
+     "name": "Vent mast",
+     "take": "The mast from the weather deck, the deck in the frame"
+    }
+   ],
+   "steps": [
+    {
+     "line": 1
+    },
+    {
+     "line": 2,
+     "mark": 2
+    }
+   ]
+  }
+ },
+ "photo_meta": {
+  "bergensfjord_lng_truck_bunkering.jpg": {
+   "_file": "../../course-visuals/n2d/demo-img/bergensfjord_lng_truck_bunkering.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:MF_Bergensfjord_filling_LNG_in_Arsv%C3%A5gen.jpg",
+   "author": "Tholme",
+   "licence": "CC BY-SA 4.0",
+   "attribution_required": true,
+   "description": "The ferry Bergensfjord alongside, an LNG road tanker on the quay and the hose to the ship.",
+   "shows": "bunkering station, LNG, road tanker, hose, ferry"
+  },
+  "viking_grace_lng_fuel_tanks.jpg": {
+   "_file": "../../course-visuals/n2d/demo-img/viking_grace_lng_fuel_tanks.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:C01_227_MFS_Wiking_Grace,_Fl%C3%BCssiggaskessel.jpg",
+   "author": "Falk2",
+   "licence": "CC BY-SA 4.0",
+   "attribution_required": true,
+   "description": "Two white cylindrical LNG fuel tanks on the open aft deck of the ferry Viking Grace.",
+   "shows": "LNG fuel tank, tank, deck, ferry"
+  },
+  "checking_a_sheet.jpg": {
+   "source": "Wikimedia Commons (US Air Force, 130313-F-FE537-0009), https://commons.wikimedia.org/wiki/File:100th_CES_mixes_%E2%80%98oil_and_water%27_130313-F-FE537-0009.jpg",
+   "author": "U.S. Air Force photo by Gina Randall",
+   "licence": "Public domain",
+   "attribution_required": false,
+   "description": "A person checks a safety data sheet before a fuels job.",
+   "shows": "checklist, sheet, check, document, transfer, fuel, safety, bunker"
+  },
+  "spectacle_blind.jpg": {
+   "source": "Wikimedia Commons, https://commons.wikimedia.org/wiki/File:SpectacleBlindFlange.JPG",
+   "author": "Arne Hückelheim",
+   "licence": "CC BY-SA 3.0",
+   "attribution_required": true,
+   "description": "A spectacle blind between two flanges of a gas pipeline.",
+   "shows": "spectacle blind, flange, manifold, line, blind, pipe, bunkering, bolts"
+  },
+  "play_pumps.jpg": {
+   "_file": "play_img/play_pumps.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Angoumois_-_Engine_room_4_-_Pumps.jpg",
+   "author": "Rémi Kaupp",
+   "licence": "CC BY-SA 3.0",
+   "description": "Cooling water pumps in an engine room.",
+   "shows": "cooling water pumps in an engine room"
+  },
+  "play_windlass.jpg": {
+   "_file": "play_img/play_windlass.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Port_anchor_windlass_of_Hapag-Lloyd_Container_ship_Hamburg_Express.jpg",
+   "author": "Buonasera",
+   "licence": "CC BY-SA 3.0",
+   "description": "Anchor windlass.",
+   "shows": "anchor windlass"
+  },
+  "play_aircon.jpg": {
+   "_file": "play_img/play_aircon.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:NS_Savannah_air_conditioning_plant_MD1.jpg",
+   "author": "Acroterion",
+   "licence": "CC BY-SA 4.0",
+   "description": "Air conditioning plant.",
+   "shows": "air conditioning plant"
+  },
+  "play_ecdis.jpg": {
+   "_file": "play_img/play_ecdis.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Cap_San_Diego_Br%C3%BCcke_Radar_ECDIS.jpg",
+   "author": "Michael Krahe",
+   "licence": "see source",
+   "description": "ECDIS and radar on a bridge.",
+   "shows": "ECDIS and radar on a bridge"
+  },
+  "play_desk.jpg": {
+   "_file": "play_img/play_desk.jpg",
+   "source": "generated (Gemini app)",
+   "author": "NOVIKONTAS (generated)",
+   "licence": "generated",
+   "description": "Office desk with a computer.",
+   "shows": "office desk with a computer"
+  },
+  "play_laptop.jpg": {
+   "_file": "play_img/play_laptop.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Student_with_computer.JPG",
+   "author": "Courtcourtwest",
+   "licence": "see source",
+   "description": "Laptop computer.",
+   "shows": "laptop computer"
+  },
+  "play_ecr.jpg": {
+   "_file": "play_img/play_ecr.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Nieuw_Statendam_-_engine_control_room.jpg",
+   "author": "Akela NDE",
+   "licence": "see source",
+   "description": "Engine control room screens.",
+   "shows": "engine control room screens"
+  },
+  "play_switchboard.jpg": {
+   "_file": "play_img/play_switchboard.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:MS_Bleichen_Maschinenraum_Hauptschalttafel.jpg",
+   "author": "Michael Krahe",
+   "licence": "CC BY-SA 4.0",
+   "description": "Main switchboard.",
+   "shows": "main switchboard"
+  },
+  "play_quay.jpg": {
+   "_file": "play_img/play_quay.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Viking_XPRS_Turku_Repair_Yard_Jan_2014.jpg",
+   "author": "Boroduntalk",
+   "licence": "see source",
+   "description": "Ship at a repair yard quay.",
+   "shows": "ship at a repair yard quay"
+  },
+  "play_explosimeter.jpg": {
+   "_file": "../assets/instruments/instr_oldham_ex2000.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:OldhamEX2000.jpg",
+   "author": "Drahkrub",
+   "licence": "CC BY-SA 3.0",
+   "description": "Oldham EX2000 portable explosimeter: yellow and black case with its display, switch and alarm lamp",
+   "shows": "portable explosimeter, its display and switch"
+  }
+ }
+}
