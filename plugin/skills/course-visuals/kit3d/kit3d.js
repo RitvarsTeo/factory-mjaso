@@ -1487,21 +1487,40 @@
     S.list.setAttribute('role', 'list');
     S.listKey = '';
     S.listLay = { lw: 0, lh: 0 };
+    S.listSync(S.labels.filter(function (l) { return l.pin; }));
   };
   /* where the list stands and how much of the box is left to the model: beside it in a wide box with room for every row,
      else under it in as many columns as fit */
   P.listLayout = function (WW, HH) {
-    var S = this, n = S.pinN, rowH = 44, lay, cols, ov = S.chromeOverlap();
+    var S = this, n = S.pinN, rowH = 44, ov = S.chromeOverlap();
     if (!S.list || !n) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
-    var right = null, under, sz = new T.Vector3(), asp = 1.6;
-    if (WW >= 700 && n * rowH + 64 + ov.h <= HH) { right = { lw: clamp(Math.round(WW * 0.22), 230, 300), lh: 0, mode: 'right', cols: 1, lb: ov.h, lr: 0 }; }
-    cols = clamp(Math.floor((WW - 16 - ov.w) / 190), 1, 4);
-    under = { lw: 0, lh: Math.ceil(n / cols) * rowH + 8, mode: 'under', cols: cols, lb: 0, lr: ov.w };
+    var key = [WW, HH, S.listKey, ov.h, ov.w].join('|');
+    if (S.listLayKey === key) { return S.listLayC; }
+    var right = null, under = null, sz = new T.Vector3(), asp = 1.6, c, need, best = 1e9, lw = clamp(Math.round(WW * 0.22), 230, 300);
+    /* every row is measured as it will stand: a name may take two lines, and none may be cut at the foot */
+    if (WW >= 700) {
+      need = S.listMeasure(lw, 1, 0);
+      if (need + 60 + ov.h <= HH) { right = { lw: lw, lh: 0, mode: 'right', cols: 1, lb: ov.h, lr: 0 }; }
+    }
+    for (c = clamp(Math.floor((WW - 16 - ov.w) / 200), 1, 4); c >= 1; c--) {
+      need = S.listMeasure(0, c, WW - ov.w);
+      if (need < best - 1) { best = need; under = { lw: 0, lh: Math.ceil(need) + 6, mode: 'under', cols: c, lb: 0, lr: ov.w }; }
+    }
     if (S.box) { S.box.getSize(sz); asp = clamp((sz.x * 0.9 + sz.z * 0.5) / Math.max(0.01, sz.y + sz.z * 0.5), 0.4, 4); }
     /* the one that leaves the model the larger picture (a wide model keeps its width, a tall one its height) */
     function scale(l) { return Math.min((WW - l.lw) / asp, HH - l.lh); }
-    lay = right && scale(right) >= scale(under) ? right : under;
-    return lay;
+    S.listLayC = right && scale(right) >= scale(under) ? right : under;
+    S.listLayKey = key;
+    return S.listLayC;
+  };
+  /* the height the rows take in a list of this width and this many columns (the list drawn once, unseen) */
+  P.listMeasure = function (lw, cols, width) {
+    var S = this, L = S.list, st = L.style, old = st.cssText, h;
+    st.cssText = 'display:block;position:absolute;visibility:hidden;left:0;top:0;right:auto;bottom:auto;height:auto;overflow:visible;box-sizing:border-box;column-gap:24px;padding:' +
+      (lw ? '0 14px 8px 12px' : '4px 14px 0') + ';width:' + (lw || width) + 'px;column-count:' + cols;
+    h = L.offsetHeight;
+    st.cssText = old;
+    return h;
   };
   /* in a deck, a picture that runs to the screen's corner has Back and Next over it: how much of the box they cover */
   P.chromeOverlap = function () {
@@ -1546,6 +1565,7 @@
       l.row = row;
     });
     S.pillsLit();
+    S.schedule();
   };
   P.pillsLit = function () {
     var S = this;
@@ -1572,10 +1592,19 @@
      Its pill dims (CSS .k3-occ) instead of floating over the part in front. The label's own part, its kids and its
      group let the ray through, so does anything see-through or cut away (the same rule a tap uses). Judged again only
      when the camera or a state moved; while the model moves, every fourth frame. */
+  P.triCount = function () {
+    var n = 0;
+    this.root.traverse(function (m) { if (m.isMesh && m.geometry) { n += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; } });
+    return n;
+  };
   P.occluded = function (l) {
     var S = this, v = S.view, sig = [v.az, v.el, v.zoom, v.tx, v.ty, v.tz, S.step, S.W, S.H, l.v.x, l.v.y, l.v.z].join(',');
     if (S.sel && S.keysOf(S.sel).indexOf(l.key) >= 0) { return false; }          /* a tapped part is named whatever lies before it */
     if (l.occSig === sig && !S.tween) { return !!l.occ; }
+    /* a scene of many triangles: a ray through it costs milliseconds, so while the view or a state moves the last answer stands and
+       every label is judged once the picture rests (the frame after asks again) */
+    if (S.heavyRay == null) { S.heavyRay = S.triCount() > 30000; }
+    if (S.heavyRay && (S.labMoving || S.tween) && !S.exact && l.occSig) { S.occSkipped = true; return !!l.occ; }
     if (S.tween && !S.exact && S.frames % 4 !== 0 && l.occSig) { return !!l.occ; }
     /* the camera is moving (a drag, a turn): each label is judged every third frame, in turn; the frame after it stops
        judges every label (updateLabels asks for it), so a picture at rest is always exact */
@@ -7379,18 +7408,16 @@
     /* the liquid: the section face and its surface, level 0..1 of the diameter. Deeper blue towards the bottom, a bright
        line where it meets the air; see-through, clipped at the level */
     k.sub(id + '_liquid', { name: 'Liquid cargo' });
-    var lim = k.clip([0, -1, 0], 0), lim2 = k.clip([0, -1, 0], 0);
-    var lm = k.basic('#62b4ea', 0.55, { clippingPlanes: [lim.plane] }), lm2 = k.basic('#0f4f96', 0.42, { clippingPlanes: [lim2.plane] });
+    var lim = k.clip([0, -1, 0], 0), lm = k.basic('#4f9fdc', 0.55, { clippingPlanes: [lim.plane] });
     var ls = new T.Shape(); ls.moveTo(-HL, -R); ls.lineTo(HL, -R); ls.absarc(HL, 0, R, -PI / 2, PI / 2, false); ls.lineTo(-HL, R); ls.absarc(-HL, 0, R, PI / 2, 3 * PI / 2, false); ls.closePath();
     var lg = new T.ShapeGeometry(ls, 40);
     k.add(lg, lm, 0, 0, 0.012, { cast: false, keep: true });
-    k.add(lg, lm2, 0, 0, 0.014, { cast: false, keep: true });
     var surf = k.add(new T.BoxGeometry(1, 0.012, 1), k.basic('#cfe9f8', 0.75), 0, 0, 0, { cast: false, keep: true });
     var line = k.add(new T.BoxGeometry(1, 0.04, 0.01), k.basic('#f4fbff', 0.95), 0, 0, 0.02, { cast: false, keep: true });
     k.anchor('label', [-HL * 0.3, -R * 0.6, 0.05]);
     k.state(id + '.level', num(p.level, 0.7), function (v) {
       var h = -R + v * 2 * R, c = Math.sqrt(Math.max(0, R * R - h * h));
-      lim.set(h); lim2.set(h - 1.6);
+      lim.set(h);
       surf.scale.set(Math.max(0.01, 2 * HL + 2 * c), 1, Math.max(0.01, c)); surf.position.set(0, h, -c / 2);
       line.scale.set(Math.max(0.01, 2 * HL + 2 * c), 1, 1); line.position.set(0, h, 0.02);
       surf.visible = line.visible = v > 0.02 && v < 0.98;

@@ -66,7 +66,7 @@ def run(plan, *args):
         json.dump(plan, f)
     try:
         p = subprocess.run(["node", SHOT, f.name] + list(args), capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=400)
+                           errors="replace", timeout=3000)
     finally:
         os.remove(f.name)
     out = []
@@ -106,6 +106,8 @@ PLANS = {}
 
 
 def plan(name, shots, *args):
+    if "--all" in sys.argv and not name.startswith("listfit"):
+        return                                           # the full run measures the lists only
     PLANS[name] = (shots, args)
 
 
@@ -229,6 +231,24 @@ plan("round2", [
                    "return {rows:rs.length,hit:hit,btnUnder:bs};})()")},
 ], "--w=1280", "--h=800")
 
+# ---------------------------------------------------------------- every name of the list whole, inside its row, its box and the panel
+LISTFIT = J % ("(function(){var S=k3.scene,w=S.wrap.getBoundingClientRect(),l=S.list,bad=[],rs=[].slice.call(S.wrap.querySelectorAll('.k3-row'));"
+               "if(!S.pinN)return {none:true};var lr=l.getBoundingClientRect(),exp=S.labels.filter(function(x){return x.pin&&S.labelShown(x);}).length;"
+               "rs.forEach(function(r){var q=r.getBoundingClientRect(),t=r.querySelector('.k3-rt'),g=document.createRange();g.selectNodeContents(t);var b=g.getBoundingClientRect();"
+               "if(b.height<1||b.bottom>q.bottom+1||b.top<q.top-1||b.right>q.right+1||b.left<q.left-1||q.bottom>lr.bottom+1||q.right>lr.right+1||q.bottom>w.bottom+1||q.right>w.right+1||q.top<w.top-1)bad.push(r.textContent);});"
+               "return {rows:rs.length,exp:exp,bad:bad,mode:S.wrap.className,fs:parseFloat(getComputedStyle(rs[0]).fontSize)};})()")
+LIST_SIZES = ((690, 418), (800, 480), (1100, 640), (560, 720))
+LIST_NAMES = ["kit_airlock", "kit_dcp_installation", "kit_cargo_manifold_short", "kit_cargo_control_room", "kit_tank_c_hold", "m01_hull"]
+if "--all" in sys.argv:
+    LIST_NAMES = sorted(f[:-len(".kit3d.json")] for f in os.listdir(os.path.join(SKILLS, "course-visuals", "kit3d", "examples"))
+                        if f.endswith(".kit3d.json") and not f.startswith("catalogue"))
+for _a in sys.argv:
+    if _a.startswith("--names="):
+        LIST_NAMES = _a[8:].split(",")
+for _w, _h in LIST_SIZES:
+    plan("listfit%dx%d" % (_w, _h), [{"url": STUDIO % (n, _w, _h), "wait": "window.k3ready", "settle": 1000, "probe": LISTFIT} for n in LIST_NAMES],
+         "--w=%d" % (_w + 20), "--h=%d" % (_h + 20))
+
 try:
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
@@ -236,6 +256,21 @@ try:
         R = {name: fu.result() for name, fu in futures.items()}
 finally:
     pass
+
+if "--all" in sys.argv:                                    # the full run: the lists of every example at the four sizes, nothing else
+    for _w, _h in LIST_SIZES:
+        probs = []
+        for n, x in zip(LIST_NAMES, R["listfit%dx%d" % (_w, _h)]):
+            p = x.get("probe") or {}
+            if p.get("none"):
+                continue
+            if not p or p.get("rows") != p.get("exp") or p.get("bad") or (p.get("fs") or 0) < 14:
+                probs.append((n, p if p else x.get("error")))
+        check("lists: at %dx%d every name is whole, inside its row and the panel, no row missing (%d examples)" % (_w, _h, len(LIST_NAMES)), not probs, probs[:6])
+    srv.shutdown()
+    shutil.rmtree(TMP, ignore_errors=True)
+    print("ALL PASS" if not FAILS else "%d FAILED" % len(FAILS))
+    sys.exit(1 if FAILS else 0)
 
 r = R["labels"]
 a, b, c, hid, n, plain, words = [(x.get("probe") or {}) for x in r]
@@ -299,6 +334,17 @@ for what, f in (("the hydrant", f1), ("the compressor", f2), ("the hull", f3), (
 for what, f in (("the studio page", fo1), ("a deck", fo2)):
     check("round 2: in %s the list and the buttons are set in Inter, and Inter is loaded" % what,
           (f.get("loaded") or what == "a deck") and "Inter" in (f.get("row") or "") and "Inter" in (f.get("btn") or ""), f)
+
+for _w, _h in LIST_SIZES:
+    res = R["listfit%dx%d" % (_w, _h)]
+    probs = []
+    for n, x in zip(LIST_NAMES, res):
+        p = x.get("probe") or {}
+        if p.get("none"):
+            continue
+        if not p or p.get("rows") != p.get("exp") or p.get("bad") or (p.get("fs") or 0) < 14:
+            probs.append((n, p if p else x.get("error")))
+    check("lists: at %dx%d every name is whole, inside its row and the panel, no row missing (%d scenes)" % (_w, _h, len(LIST_NAMES)), not probs, probs[:4])
 
 srv.shutdown()
 shutil.rmtree(TMP, ignore_errors=True)
