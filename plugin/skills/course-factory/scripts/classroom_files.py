@@ -152,6 +152,8 @@ def module_items(arch_module, tasks, pracs):
         if t.get("where") == "tablet":
             continue
         add(out, item("%s: %s %s - %s" % (W["print"], t["code"], W["paper"], short(t["title"], 80)), "document"))
+        for x in t.get("cards") or []:
+            add(out, item("%s: %s" % (W["print"], x), "document"))
         entry = pracs.get(t.get("il_key") or "")
         if entry:
             add(out, item("%s: %s - %s" % (W["print"], W["cards"], t["code"]), "document"))

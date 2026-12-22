@@ -820,6 +820,8 @@ course\
       MNN_<code>_<title>_PREBRIEF.pdf / .docx      the pre-brief card, read aloud before the run
       MNN_<code>_<title>_DEBRIEF.pdf / .docx       the debrief card, the observation card under it
       MNN_<code>_<title>_ASSESSMENT.pdf / .docx    the assessment form of a recorded run, one per candidate
+      MNN_<code>_<title>_CARDS.pdf / .docx         the cards and sheets an activity hands out (`scripts/activity_cards.py`,
+                                                   from working_claude\cards\MNN.json), whether instructor_led.json is there or not
     practical-kit\EMPLOYER_SHEET_<course>.pdf / .docx   one page for the company (`instructor-led/GUIDE.md`)
     day-sheets\Day_N_<title>.html / .pdf / .docx       what is done on day N, in order, no clock times; the tasks and
     day-sheets\Course_on_one_page.*                    their requirements; and the course on one page

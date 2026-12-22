@@ -252,6 +252,12 @@ demonstration, planted-defect, closed-loop, challenge-response, ...), `"roles"`,
 across the module; a team outcome is trained in a team format, a hands-on one at the equipment. A simulator activity
 adds `"simulator"` (the code in `coverage/knowledge/simulators.json`), `"scenario"`, `"start"`, `"goal"`,
 `"run_minutes"`, `"steps"`, `"report"` fields and `"criteria"` (the full block: `compile/scripts/sim_tasks.py`).
+**Printed cards and sheets.** What an activity hands out on paper (case cards, role cards, sheets with planted errors) is
+written, never left to the instructor: `working_claude/cards/MNN.json`, `{"a01": [{"title", "kind": "card" | "sheet", "text",
+"rows", "picture", "blank", "copies": "pair"}]}` (every field: `scripts/activity_cards.py`). It stands beside the script, so a
+card reopens no approval and no build. `activity_cards.py check <course> --module N` names the activities without one and prints
+their set-up and case data; `approve` records who read them. A card holds the values the trainee works on, never which one is
+planted or wrong. Paper that exists already (the ship's own plan, a page of the Code): `{"none": "<which one>"}`.
 **Real equipment.** A module that teaches an instrument or a piece of equipment (a multimeter, an insulation tester, an
 oscilloscope, a gas detector ...) has at least one activity where the trainee uses the real one and records what it shows.
 The activity names `"instrument"` (the real tool), `"equipment"` (the rig, a string or a list), `"setup"` (what the

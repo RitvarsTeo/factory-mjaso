@@ -701,6 +701,19 @@ def framework_problems(given):
             % (where, c["id"], c["item"]) for where, c, st, _ in rows if st == "no"]
 
 
+def card_problems(given):
+    """(problems, notes): the activities that hand out a printed card or sheet nobody has written (activity_cards.py)"""
+    try:
+        import activity_cards as ac
+        course = workspace.work_folder(os.path.abspath(given), create=False)
+        found = ["the cards an activity hands out: " + x for x in ac.problems(course)]
+        if ac.asked_of(course):
+            return found, []
+    except Exception:
+        return [], []
+    return [], ["%d activities hand out printed cards nobody has written (activity_cards.py check)" % len(found)] if found else []
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("folder")
@@ -712,6 +725,9 @@ def main(argv=None):
     folder = course_folder(a.folder)
     probs, notes, mods = check(folder)
     probs += framework_problems(a.folder)
+    must, said = card_problems(a.folder)
+    probs += must
+    notes += said
     imp, why = (None, None) if a.no_importer else run_importer_without_drafts(folder)
     if imp:
         probs += ["the classroom's importer: " + e for e in imp.get("errors", [])]
