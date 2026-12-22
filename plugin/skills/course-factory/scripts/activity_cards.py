@@ -98,6 +98,21 @@ def hands_out(s):
     return [x for x in words(s, "equipment", "setup", "text") if PRINTED.search(NOT_OURS.sub("", x))]
 
 
+PAPER = re.compile(r"\b(?:lists?|plans?|charts?|forms?|tables?|records?|logs?|notices?|permits?|drawings?|diagrams?|graphs?|procedures?|instructions?|"
+                   r"checklists?|schedules?|registers?|letters?|reports?|scripts?)\b", re.I)
+
+
+def unwritten(s):
+    """the papers in an activity's equipment that its set-up never speaks of: does the centre have them, or has nobody written them"""
+    setup = {w[:5] for w in re.findall(r"[^\W\d_]{4,}", " ".join(words(s, "setup")).lower())}
+    out = []
+    for x in words(s, "equipment"):
+        m = [w.group(0).lower()[:5] for w in PAPER.finditer(NOT_OURS.sub("", x))]
+        if m and not any(w in setup or w.rstrip("s") in setup for w in m):
+            out.append(x)
+    return out
+
+
 def lines_of(card):
     """every line of words on a card: [(line, True for a table's cell)]"""
     out = [(str(card.get("title") or ""), False)] + [(x, False) for x in cs.lines_of(card.get("text"))]
@@ -266,6 +281,10 @@ def cmd_check(course, module):
     for mid, script in il.scripts(course):
         if module and mid != module:
             continue
+        for s in activities(script):
+            if not load(course, mid).get(str(s.get("id")).lower()):
+                for x in unwritten(s):
+                    print("LOOK: %s %s: \"%s\" - the set-up does not say where this paper comes from, and it has no card" % (mid, s.get("id"), x[:110]))
         by = {}
         for sid, p in problems_of(course, mid, script, load(course, mid)):
             by.setdefault(sid, []).append(p)

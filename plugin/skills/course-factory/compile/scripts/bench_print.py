@@ -26,6 +26,7 @@ for p in (HERE, os.path.normpath(os.path.join(HERE, "..", "..", "scripts"))):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import activity_cards  # noqa: E402
 import bench_sheets as bs  # noqa: E402
 import bloom_map  # noqa: E402
 import content_script as cs  # noqa: E402
@@ -170,7 +171,10 @@ def instructor_section(sp, module_label, code):
     rig = ([sp["instrument"]] if sp["instrument"] else []) + sp["equipment"]
     o.append(_ul(rig) if rig else gap("\"instrument\" and \"equipment\""))
     o.append("<h3>Set-up before the session</h3>")
-    o.append("<p>%s</p>" % e(sp["setup"]) if sp["setup"] else gap("\"setup\""))
+    o.append("<p>%s</p>" % "<br>".join(e(x) for x in cs.lines_of(sp["setup"])) if sp["setup"] else gap("\"setup\""))
+    if sp.get("cards"):
+        o.append("<h3>Printed cards: %d</h3>" % len(sp["cards"]) + _ul("%s (%s)" % (c.get("title"), activity_cards.COPIES.get(
+            c.get("copies", "room"), activity_cards.COPIES["room"])) for c in sp["cards"]))
     if sp["injects"]:
         o.append("<h3>Faults to plant and events to inject</h3>" + _ul(sp["injects"]))
     if sp["roles"]:
@@ -305,6 +309,8 @@ def build_books(course, outdir, pdf=False):
     for label, short, script, s in acts:
         texts, levels = st.outcomes_of(course, script)
         sp, _, _ = bs.spec(s, texts, levels)
+        cards = activity_cards.load(course, short)          # in the book only: a card written later leaves the built module as it is
+        sp["cards"] = activity_cards.of(cards, s["id"]) if activity_cards.approved(cards) else []
         items.append((label, short, st.activity_code(s), sp))
     toc = "<section class='toc'><h2>Contents</h2><table>%s</table></section>" % "".join(
         "<tr><td class='c'>%s %s</td><td>%s</td><td class='m'>%s</td></tr>" % (e(sh), e(c), e(sp["title"]), ("%g min" % float(sp["minutes"])) if sp["minutes"] else "")

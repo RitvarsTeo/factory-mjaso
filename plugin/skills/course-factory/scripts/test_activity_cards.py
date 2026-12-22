@@ -42,7 +42,7 @@ def check(name, ok, detail=""):
 # a project-management activity: nothing in it is equipment
 RISK = {"id": "a02", "kind": "activity", "sub_ilo": ["1.1"], "title": "Find the wrong scores in the risk register", "minutes": 10,
         "text": "1 Sheet 1: read the register and find the two wrong scores.\n2 Agree one response for each risk.",
-        "equipment": ["One printed risk register per pair", "Three stakeholder cards"], "setup": "Hand out the register.",
+        "equipment": ["One printed risk register per pair", "Three stakeholder cards"], "setup": "Hand out the register.\nKeep the answers face down.",
         "notes": "- Pairs compare.",
         "case_data": [{"value": "Supplier delay, likelihood 4, impact 5, score 9", "where": "a02 sheet 1",
                        "what": "planted wrong score: the score is likelihood times impact, so 20"}]}
@@ -65,6 +65,9 @@ def main():
                dict(SHEET, text="Remember: the score is likelihood times impact.")]
         check("... one that calls a value planted or wrong, or repeats what the case data says of it, does",
               all(ac.gives_away(b, RISK) for b in bad), [ac.gives_away(b, RISK) for b in bad])
+
+        got = ac.unwritten({"equipment": ["A sample muster list", "The fire control plan", "Pens", "The cargo data sheet"], "setup": "Hang the plan on the wall."})
+        check("a paper in the equipment that the set-up never speaks of is pointed at", got == ["A sample muster list"], got)
 
         c = tam.course(tmp, minutes=30)
         sp = os.path.join(c, "working_claude", "script", "M01.json")
@@ -119,6 +122,10 @@ def main():
         sheet = tam.docx_text(next(os.path.join(dp, f) for dp, _, fs in os.walk(os.path.join(c, am.FOLDER, "practical-tasks"))
                                    for f in fs if f.startswith("M01_A02") and f.endswith(".docx")))
         check("the instructor's sheet says what to print and how many", "Print before the class" in sheet and "_CARDS.pdf, one per pair: Risk register, week 12" in sheet, sheet[-700:])
+        import bench_print
+        book = tam.read(bench_print.build_books(c, os.path.join(tmp, "book"))[1])
+        check("the instructor's book names the approved cards and keeps the set-up's lines", "<h3>Printed cards: 4</h3>" in book
+              and "Risk register, week 12 (one per pair)" in book and "Hand out the register.<br>Keep the answers face down." in book, book[-1500:])
         check("INDEX.html links it", os.path.basename(pdf) in tam.read(c, am.FOLDER, "INDEX.html"))
         cs.save(os.path.join(ac.folder(c), "M01.json"), dict(ac.load(c, "M01"), a02=CARDS[:2]))
         check("a card changed after the approval needs it again", any("changed since" in p for p in ac.problems(c)), ac.problems(c))
