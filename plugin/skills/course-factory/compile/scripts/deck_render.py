@@ -208,6 +208,9 @@ def short_item(x, most=6):
     return " ".join(head.split()[:most]).rstrip(",;:.")
 
 
+SAFETY_WORDS = 14                       # the first clause of a safety line: what two lines under the steps hold on a 1024 x 768 tablet
+
+
 def first_clause(x, most=8):
     """a field's first clause, at most `most` words - a line, never a paragraph"""
     m = BREAK.search(x)
@@ -874,7 +877,7 @@ def task_body(c, t, lines, field, cls):
         said += [TASK_WORDS["done"], done]
     safety = ""
     if t.get("safety"):
-        sf = first_clause(t["safety"], 10)
+        sf = first_clause(t["safety"], 999)          # whole: "... is never" with the rest cut off warns of nothing
         safety = '<p class="safety"><b data-script-ignore>%s</b> <span data-script-field="safety">%s</span></p>' % (TASK_WORDS["safety"], e(sf))
         said += [TASK_WORDS["safety"], sf]
     if meta:

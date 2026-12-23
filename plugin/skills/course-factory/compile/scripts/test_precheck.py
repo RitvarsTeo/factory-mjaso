@@ -167,8 +167,22 @@ def hotspot_part():
     check("two right places are asked for by number, never by name; one stays 'tap it'", two["any"] and not two["one"] and one["one"] and not one["any"], (two, one))
 
 
+def safety_part():
+    """an activity's safety line: whole on the slide, and named beforehand when its first clause is long"""
+    import precheck
+    import deck_render as dr
+    act = lambda i, x: {"id": i, "kind": "activity", "title": "T", "safety": x}
+    line = "The set is marked not for use and is never worn into any space. Ask first."
+    out = dr.task_body({"fig": None}, {"safety": line, "code": "", "meta": [], "before": []}, [(1, "Look")], "text", [])[0]
+    check("a safety line is never cut inside its clause", any("is never worn into any space</span>" in x for x in out), out)
+    long = "Nobody goes near " + "the open manifold " * 6 + "before the officer says so"
+    got = precheck.long_safety({"screens": [act("a01", line), act("a02", long), act("a03", "")]})
+    check("only the one too long for the slide is named", len(got) == 1 and "(a02, " in got[0], got)
+
+
 def main():
     unseen_part()
+    safety_part()
     hotspot_part()
     tmp = tempfile.mkdtemp(prefix="pre_")
     try:

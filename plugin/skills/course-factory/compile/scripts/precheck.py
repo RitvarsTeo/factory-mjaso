@@ -97,6 +97,15 @@ def svg_fit(body, kind, layout):
         pw / ph, -(-LABEL_MIN * w // pw)) if out else ""
 
 
+def long_safety(script):
+    """the activities whose safety line is too long before its first stop: the slide shows that clause whole, never cut"""
+    import content_script as cs
+    import deck_render as dr
+    count = lambda s: len(dr.first_clause(str(s.get("safety") or ""), 999).split())
+    return ["%s (%s, %d words)" % (cs.place(script, s["id"]), s["id"], count(s)) for s in script.get("screens", [])
+            if s.get("kind") == "activity" and count(s) > dr.SAFETY_WORDS]
+
+
 def unseen_pictures(script, build):
     """the played questions whose build sheet names a picture the page never shows - said before anyone draws it"""
     import content_script as cs
@@ -292,6 +301,11 @@ def check(course, module, rebuild=False):
     twin_must, twin_notes = course_twins(course, module)
     kit_must, kit_notes = old_kit(script, build, figdir)
     refused = compile_rules(course, module, script, build, mdir, figdir)
+    import deck_render
+    long = long_safety(script)
+    if long:
+        notes.append("%d safety line(s) run past %d words before the first full stop, comma or colon - the slide shows them whole: "
+                     "put what must not happen first and end it there: %s" % (len(long), deck_render.SAFETY_WORDS, "; ".join(long)))
     unseen = unseen_pictures(script, build)
     if unseen:
         notes.append("%d question(s) name a picture the played page never shows - do not draw it: give a photograph (\"photo\") "
