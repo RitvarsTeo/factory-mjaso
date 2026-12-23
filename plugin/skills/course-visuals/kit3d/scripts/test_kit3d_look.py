@@ -111,6 +111,29 @@ def plan(name, shots, *args):
     PLANS[name] = (shots, args)
 
 
+# ---------------------------------------------------------------- a list whose rows change from step to step
+_g = example("m02_tank")
+_names = [l for l in _g["labels"] if l.get("part") and not l.get("tag") and l.get("n") is None and not l.get("when")][:4]
+for _l, _s in zip(_names, ([0, 3], [1], [1, 3], [0, 1, 3])):
+    _l["steps"] = _s
+write("grow", spec_with(_g, labels=_names, label_style="pins", steps=[{}, {}, {}, {}]))
+GROW = J % r"""(function () {
+  var S = k3.scene, bad = [], rows = [];
+  function look(tag) {
+    k3.render();                                          /* one frame: what is on screen right after the step */
+    var b = S.list.getBoundingClientRect(), rs = [].slice.call(S.list.querySelectorAll('.k3-row'));
+    rows.push(rs.length);
+    rs.forEach(function (e) { var r = e.getBoundingClientRect();
+      if (r.left < b.left - 1 || r.right > b.right + 1 || r.top < b.top - 1 || r.bottom > b.bottom + 1) bad.push(tag + ': ' + e.textContent); });
+  }
+  [1, 2].forEach(function (pass) { [0, 1, 2, 3].forEach(function (n) { k3.step(n); look('visit ' + pass + ' step ' + n); }); k3.hide(); k3.show(); });
+  k3.step(3); look('Back to the last step');
+  return {rows: rows, bad: bad};
+})()"""
+GROW_SIZES = ((489, 800), (1100, 640))
+plan("grow", [{"url": TSTUDIO % ("grow", _w, _h), "wait": "window.k3ready", "settle": 800, "probe": GROW} for _w, _h in GROW_SIZES],
+     "--w=1280", "--h=900")
+
 # ---------------------------------------------------------------- step 1: pins, the list, dark words
 LABELS = r"""(function () {
   var S = k3.scene, wr = S.wrap.getBoundingClientRect(), cv = S.wrap.querySelector('canvas').getBoundingClientRect(), o = {};
@@ -358,6 +381,11 @@ for what, f in (("the hydrant", f1), ("the compressor", f2), ("the hull", f3), (
 for what, f in (("the studio page", fo1), ("a deck", fo2)):
     check("round 2: in %s the list and the buttons are set in Inter, and Inter is loaded" % what,
           (f.get("loaded") or what == "a deck") and "Inter" in (f.get("row") or "") and "Inter" in (f.get("btn") or ""), f)
+
+for (_w, _h), x in zip(GROW_SIZES, R.get("grow") or []):
+    p = x.get("probe") or {}
+    check("lists: at %dx%d a list that grows from step to step is whole in the step's first frame, on every visit" % (_w, _h),
+          p.get("rows") == [2, 3, 0, 3] * 2 + [3] and p.get("bad") == [], p or x.get("error"))
 
 for _w, _h in LIST_SIZES:
     res = R["listfit%dx%d" % (_w, _h)]

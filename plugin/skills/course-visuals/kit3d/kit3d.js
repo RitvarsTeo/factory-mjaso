@@ -1585,9 +1585,12 @@
     S.wrap.style.setProperty('--k3-ll', (lay.ll || 0) + 'px');
     S.list.style.columnCount = lay.cols > 1 ? String(lay.cols) : '';
   };
-  /* the size of the picture itself: the box less its list */
+  /* the size of the picture itself: the box less its list. The rows come first: laid out for the step before, a longer list
+     would run off its place until the next frame */
   P.viewSize = function (WW, HH) {
-    var S = this, lay = S.listLayout(WW, HH);
+    var S = this, lay;
+    S.pinsNow();
+    lay = S.listLayout(WW, HH);
     S.listApply(lay);
     return { w: Math.max(64, WW - lay.lw), h: Math.max(48, HH - lay.lh) };
   };
@@ -1607,6 +1610,19 @@
     });
     S.pillsLit();
     S.schedule();
+  };
+  /* the pins in use are numbered in turn; the list names them */
+  P.pinsNow = function () {
+    var S = this, inUse = [];
+    if (!S.pinN) { return; }
+    S.labels.forEach(function (l) {
+      if (!l.pin || !S.labelShown(l)) { return; }
+      inUse.push(l);
+      var n = l.ownN || inUse.length;
+      if (l.num0 !== n) { l.num0 = n; l.num.textContent = String(n); }
+    });
+    if (inUse.length && inUse[0].ownN) { inUse.sort(function (a, b) { return a.ownN - b.ownN; }); }
+    S.listSync(inUse);
   };
   P.pillsLit = function () {
     var S = this;
@@ -1687,17 +1703,6 @@
     ssig = vsig + '|' + S.step + '|' + (S.sel || '') + '|' + (S.labelsOff ? 1 : 0) + '|' + Object.keys(S.lit).join(',') + '|' + ssig.join(',');
     if (ssig === S.labSig && S.setFull && !S.tween && !S.occSkipped) { return; }
     S.labMoving = vsig !== S.labViewSig; S.labViewSig = vsig; S.occSkipped = false;
-    if (S.pinN) {                                      /* the pins in use are numbered in turn; the list names them */
-      var inUse = [];
-      S.labels.forEach(function (l) {
-        if (!l.pin || !S.labelShown(l)) { return; }
-        inUse.push(l);
-        var n = l.ownN || inUse.length;
-        if (l.num0 !== n) { l.num0 = n; l.num.textContent = String(n); }
-      });
-      if (inUse.length && inUse[0].ownN) { inUse.sort(function (a, b) { return a.ownN - b.ownN; }); }
-      S.listSync(inUse);
-    }
     S.labels.forEach(function (l, li) {
       l.idx = li;
       var s = S.labelShown(l);
