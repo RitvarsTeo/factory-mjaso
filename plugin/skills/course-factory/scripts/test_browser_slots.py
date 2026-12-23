@@ -68,7 +68,8 @@ def queue_time_part():
     log = os.path.join(d, "w")
     open(log, "w").write("10 20\n12 18\n19 25\n")
     check("waits that overlap count once", browser_slots.waited(log) == 15 and browser_slots.waited(os.path.join(d, "none")) == 0, browser_slots.waited(log))
-    code = "import os,sys,time;t=time.time();time.sleep(8);open(os.environ['CF_WAIT_LOG'],'a').write('%f %f\\n'%(t,time.time())) if sys.argv[1]=='q' else 0;time.sleep(6);print('done')"
+    # the tool says at once that it stood 60 s in the queue, so a busy computer's slow start changes nothing
+    code = "import os,sys,time;t=time.time();open(os.environ['CF_WAIT_LOG'],'a').write('%f %f\\n'%(t-60,t)) if sys.argv[1]=='q' else 0;time.sleep(14);print('done')"
     def go(kind, waits):
         try:
             return browser_slots.run_tree([sys.executable, "-c", code, kind], timeout=10, capture_output=True, text=True, waits=waits,
