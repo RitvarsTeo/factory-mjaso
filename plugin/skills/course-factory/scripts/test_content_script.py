@@ -1720,6 +1720,7 @@ def main():
         check("approve stops the same way", code == 2 and "cannot be approved yet" in out
               and cs.load(cs.paths(ng, 1)["script"]).get("status") == "draft", out)
         gate_fixture.open_gate(ng, approve=False, kb=False)
+        cs.course_mode.keep(ng, mode="manual", by="Anna")        # who approves the plan: a person (automatic: test_course_mode.py)
         code, out = cs_run("render", ng, "--module", "1")
         check("an ILO map nobody approved, and no KB decision: still stopped - both named",
               code == 2 and "has not approved the Stage 2 page" in out and "--approve --by" in out
@@ -1888,7 +1889,8 @@ def main():
         arch_applied = [f for f in os.listdir(cs.paths(po, 1)["old"]) if ".applied" in f]
         check("... the archived list names who confirmed it", arch_applied and cs.load(os.path.join(cs.paths(po, 1)["old"], arch_applied[-1])).get("confirmed_by") == "Aleksis", arch_applied)
         check("... and the script remembers what changed since its approval",
-              rec.get("since_approval") == [{"op": "edit", "screen": "s01", "field": "visual"}] and rec["status"] == "draft", rec.get("since_approval"))
+              [{k: e[k] for k in ("op", "screen", "field")} for e in rec.get("since_approval")] == [
+                  {"op": "edit", "screen": "s01", "field": "visual"}] and rec["since_approval"][0]["new"] and rec["status"] == "draft", rec.get("since_approval"))
         code, out = cs_run("approve", po, "--module", "1", "--by", "Aleksis")
         rec = cs.load(cs.paths(po, 1)["script"])
         check("approve: the picture-only change re-approves cleanly - the new rules stay suggestions, said so",

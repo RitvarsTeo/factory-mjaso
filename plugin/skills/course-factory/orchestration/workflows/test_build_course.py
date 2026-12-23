@@ -6,7 +6,7 @@
 
 Checks: the script parses (node --check), its phases are the meta's, every factory file a prompt names exists, no
 prompt sends an agent to a rule file, the writer reads only the writer card and the builder only the builder card, the
-reviewer is never the builder, and the AI's decisions are signed as the AI's. Standard library and node only.
+reviewer is never the builder, and nothing is approved in anybody's name. Standard library and node only.
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def main():
           and "FULL SIZE" in look and "last-stop tile" in look and "sign-visual" in look and "--built-by" in look, look[:200])
     pics = prompt_of("pictures")
     check("a picture pass finds every picture before the build, libraries first, never a hand crop",
-          "photo_search.py library" in pics and "visual-sourcer" in pics and "Never crop by hand" in pics
+          'photo_search.py" library' in pics and "visual-sourcer" in pics and "Never crop by hand" in pics
           and pics.index("subject libraries first") < pics.index("then the web")
           and JS.index("agent(pictures(n)") < JS.index("agent(pictureCheck(n)") < JS.index("agent(build(n)"), pics[:200])
     one = re.search(r"async function oneModule.*?\n\}\n", JS, re.S)
@@ -108,11 +108,11 @@ def main():
     check("the writer, picture and builder briefs carry the list of faults seen in earlier modules",
           all("${SEEN}" in prompt_of(k) for k in ("write", "pictures", "build")) and "SEEN_IN_EARLIER_MODULES.md" in JS)
     check("the package step runs the order check", 'walk_review.py" order' in JS)
-    check("the first module is built alone and the run stops for the owner's look, unless first_ok",
-          "A.first_ok" in JS and "the owner looks at the first module" in JS)
+    check("the first module is built alone; the run stops there for the expert in manual mode only",
+          "gate.first_module_waits" in JS and "first = await oneModule(A.modules[0])" in JS and "manual mode: the expert checks module 1" in JS)
     check("two looks at most: one fix round, one more look", JS.count("agent(look(") == 2 and "never a third" in JS)
-    check("the AI's decisions are signed as the AI's, only when ai is given",
-          "AI (${A.ai.session}) for ${A.ai.for}" in JS and "accept-all" in JS and JS.count("A.ai ?") >= 2)
+    check("no step approves anything in anybody's name", "A.ai" not in JS and "content_script.py\" approve" not in JS
+          and "Never use --approve" in JS and "course_mode.py" in JS)
     check("no KB, no script: the run stops when the intake built none", "no knowledge base - no script" in JS)
 
     stages = re.findall(r"^\| (\d)b? \| ([^|]+) \|", GUIDE, re.M)
