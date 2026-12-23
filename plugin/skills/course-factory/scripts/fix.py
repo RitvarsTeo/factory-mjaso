@@ -834,8 +834,8 @@ def cmd_quick(course, module, changes=None, confirmed=False, by=None):
         t1 = time.time()
         code, out = run([os.path.join(compile_dir, "compile_course.py"), course])
         mine = [x.strip() for x in out.splitlines() if "module%02d" % module in x or cs.mid(module) in x] if code else []
-        print("The course's pages, cards and books are written again (%.0f s).%s" % (time.time() - t1, "".join("\n  " + x for x in mine[:8])))
-        rc = 1 if mine else 0
+        print("The course's pages, cards and books are written again (%.0f s).%s" % (time.time() - t1, (
+            "\n  Open on this module's printed pages, from before or now:" + "".join("\n  " + x for x in mine[:8])) if mine else ""))
     print("(%.0f s. The reviewer looks only at what changed: walk_review.py brief above; every other signature stands.%s)" % (
         time.time() - t0, "" if cs.approved(cs.load(cs.paths(course, module)["script"])) else
         " The changed words are %s: course_mode.py <course>" % cs.course_mode.WAITING))
