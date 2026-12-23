@@ -166,7 +166,7 @@ def module_info(course, arch, mod, probs):
     if not title:
         probs.append("%s has no title - neither an approved script (%s) nor a row in architecture.json" % (mod, os.path.basename(sp)))
         title = "Module %d" % n
-    elif script and script.get("status") != "approved":
+    elif script and not cs.cleared(script):
         probs.append("%s: its content script is not approved - the title shown is a draft's" % mod)
     return {"n": n, "code": mod, "title": title, "minutes": script.get("minutes_allocated"), "script": script}
 

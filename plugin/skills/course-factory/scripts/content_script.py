@@ -7,7 +7,8 @@
     content_script.py read     <course> --module 1 [--docx F] [--pdf F]   what the operator changed -> PENDING
     content_script.py propose  <course> --module 1 --changes changes.json [--proposed-by "<who>"]   a chat correction / a new or removed screen / a script field -> PENDING
     content_script.py apply    <course> --module 1 --confirmed [--confirmed-by "<name>"]   apply PENDING - only after the operator said yes
-    content_script.py approve  <course> --module 1 --by "<name>"         the operator's "next" - the operator's own act (--by is the person)
+    content_script.py clear    <course> --module 1                       every check of an approval, as the build runs them: what passes may be built, waiting for approval
+    content_script.py approve  <course> --module 1 --by "<name>"         one module approved alone by a person (the course's one yes: course_mode.py --approve)
     content_script.py status   <course> --module 1
     content_script.py readiness <course> --module 1 [--record findings.json]   the cold trainee's packets / its findings (agents/task-readiness.md)
 
@@ -145,6 +146,7 @@ Q = lambda t: "{%s}%s" % (W, t)
 sys.path.insert(0, HERE)
 import check_slide_text as slide_text  # noqa: E402  - the same four rules the built slides get (L22)
 import workspace  # noqa: E402  - the factory works in course\ beside the operator's material (L40)
+import course_mode  # noqa: E402  - manual or automatic: who approves, and when
 import bloom_map  # noqa: E402  - what level each question reaches, against its Sub-ILO (L48)
 import design_choices  # noqa: E402  - the operator's design choices are theirs, not must-fixes (L26, 2.30.0)
 import interact_formats  # noqa: E402  - the interactive task types' formats (2.74.0), read in one place
@@ -301,6 +303,42 @@ def content_hash(script):
     """the screens' content - a skeleton's "to_write" hints left out (render drops them once a screen is written)"""
     screens = [{k: v for k, v in s.items() if k != "to_write"} if isinstance(s, dict) else s for s in script.get("screens", [])]
     return hashlib.sha256(json.dumps(screens, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def approved(script):
+    """a named person approved these very words"""
+    return script.get("status") == "approved" and script.get("approved_hash") == content_hash(script) and \
+        course_mode.person(script.get("approved_by"))
+
+
+def cleared(script):
+    """these very words may be built: a person approved them, or they passed every check of an approval and wait for one at
+    the end of the course (cmd_clear, course_mode.py)"""
+    hashed = {"approved": "approved_hash", "checked": "checked_hash"}.get(script.get("status"))
+    return bool(hashed) and script.get(hashed) == content_hash(script)
+
+
+def module_key(module):
+    """a module as course_mode.numbered names it: 4, or "final\""""
+    m = str(module).lower().lstrip("m")
+    return int(m) if m.isdigit() else m
+
+
+def stamp(script, state=None):
+    """how a built page names the script it was made from. state: what the builder was told of it (default: as it is)"""
+    if not (cleared(script) if state is None else state):
+        return "DRAFT - NOT APPROVED"
+    return "approved " + script["approved_hash"] if approved(script) else \
+        "checked %s - %s" % (script.get("checked_hash") or script.get("approved_hash") or "", course_mode.WAITING)
+
+
+def made_from(script, state, words, m, version):
+    """an instructor page's own line on its script, in the page's words: "made" (approved, by whom), "waiting" or "draft\""""
+    if not state:
+        return words["draft"]
+    if not approved(script):
+        return "Made from the checked script of %s - %s (course-factory %s)." % (m, course_mode.WAITING, version)
+    return words["made"].format(m=m, by=script.get("approved_by") or "", on=script.get("approved_on") or "", v=version)
 
 
 def T(script, key, **kw):
@@ -3863,8 +3901,7 @@ dl{display:grid;grid-template-columns:12em 1fr;gap:6px 14px;margin:8px 0 0} dt{c
 h1,h2{color:var(--navy)} @media (max-width:640px){dl{grid-template-columns:1fr}.slidebox{grid-template-columns:1fr}} @media print{body{background:#fff}.card{box-shadow:none}}
 """
     status = (T(script, "s_status_approved", by=script.get("approved_by", ""), on=script.get("approved_on", ""))
-              if script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
-              else T(script, "s_status_draft"))
+              if approved(script) else T(script, "s_status_checked") if cleared(script) else T(script, "s_status_draft"))
     title = T(script, "s_page_title", m=script.get("module"))
     slide_no, sets, set_of = plan_of(script)
     th_found, taught_on = theory_findings(script)
@@ -4328,8 +4365,10 @@ ILO_CHECK = "ilo_map"          # approved_checks: the approval was made with the
 
 
 def change_entry(ch):
-    """one applied change as it is remembered until the next approval: what kind, which screen, which field"""
-    return {"op": ch.get("op") or "edit", "screen": ch.get("screen", ""), "field": ch.get("field", "")}
+    """one applied change as it is remembered until the next approval: what kind, which screen, which field, and - for the
+    person who approves only what changed - the old and new words"""
+    said = {k: short(ch[k], 200) for k in ("old", "new") if isinstance(ch.get(k), str)}
+    return dict({"op": ch.get("op") or "edit", "screen": ch.get("screen", ""), "field": ch.get("field", "")}, **said)
 
 
 def touches_ilo_rules(entries):
@@ -4663,7 +4702,7 @@ def cmd_apply(course, module, confirmed, confirmed_by=None):
     os.replace(p["pending"], archive_name(p["old"], "%s.applied" % mid(module), ".json"))
     render(course, module, quiet=True)
     print("Applied %d change(s), logged in FEEDBACK_LOG.md, and made a fresh review page and Word file.%s%s"
-          % (len(pend["changes"]), " The module is back to draft: it needs the operator's \"next\" again." if was_approved and pend["changes"] else "",
+          % (len(pend["changes"]), " The next build checks these words; they wait for a person's approval (course_mode.py)." if was_approved and pend["changes"] else "",
              ("\n  %d comment(s) and note(s) were NOT applied - they are instructions, not edits. Propose the change for "
               "each (content_script.py propose), show it, and apply it when the operator confirms." % len(asked)) if asked else ""))
     return 0
@@ -4680,56 +4719,16 @@ def cmd_discard(course, module):
     return 0
 
 
-def unattended_signer(course):
-    """the one approval an unattended run may record (L70): the expert's own Ready, signed by name in the training
-    app's editor and pulled into pedagogy_review.json - "<name> (Ready in editor)". None when there is none."""
-    if os.environ.get("NOVIKONTAS_TRIAL") == "1" and os.path.isfile(os.path.join(workspace.master_of(course), "FACTORY_TRIAL.json")):
-        return "Factory trial"                 # a factory trial (factory_trial.py) has no expert; it signs its own STOPs
-    rev = workspace.claude_path(course, "pedagogy_review.json")
-    data = (load(rev) if os.path.isfile(rev) else {}) or {}
-    by = (data.get("ready") or {}).get("by", "").strip()
-    rows, answered = unanswered(data)
-    # a Ready over rows nobody answered is not a review (GAS BASIC: Ready with 0 of 124 rows answered approved every script)
-    return "%s (Ready in editor)" % by if by and rows and not answered else None
-
-
-def unanswered(rev):
-    """(rows, [module/topic not answered]) - every topic row of the experts' documents, and the ones the expert gave no
-    answer on: no OK, no note, no decision of their own"""
-    rows, left = 0, []
-    for n, m in sorted(((rev or {}).get("modules") or {}).items()):
-        for i, x in sorted(((m or {}).get("rows") or {}).items()):
-            rows += 1
-            if not (x.get("expert_review") or x.get("expert_notes") or ((x.get("proposed") or {}).get("expert"))):
-                left.append("%s/%s" % (n, i))
-    return rows, left
-
-
-def cmd_approve(course, module, by, despite=False):
-    p = paths(course, module)
-    signer = unattended_signer(course) if os.environ.get("NOVIKONTAS_AUTO_BUILD") == "1" else None
-    if signer and by != signer:
-        # the run has its signer: the refusal names it, not the expert's Ready (a factory trial's writers were told the
-        # expert had left every row unanswered, which hid the script's own findings)
-        print("Not approved - an unattended run approves with --by \"%s\" only." % signer)
-        return 1
-    if os.environ.get("NOVIKONTAS_AUTO_BUILD") == "1" and not signer:
-        rp = workspace.claude_path(course, "pedagogy_review.json")
-        rows, left = unanswered(load(rp) if os.path.isfile(rp) else {})
-        why = ("the expert pressed Ready with %d of %d topic rows unanswered (%s%s) - a Ready is a review only when every row "
-               "has the expert's answer" % (len(left), rows, ", ".join(left[:6]), " ..." if len(left) > 6 else "")) if left else \
-            "nobody pressed Ready"
-        print("Not approved - an unattended run approves only with the expert's own Ready from the editor: %s. "
-              "Build --draft and say which scripts wait (script/GUIDE.md §4)." % why)
-        return 1
-    script = load(p["script"])
-    if os.path.isfile(p["pending"]):
-        print("Not approved - there are understood changes waiting. Apply them (after the operator confirms) or discard them first.")
-        return 1
+def passes(course, module, script, despite=False, name="Not approved"):
+    """every check an approval stands on, run on the script as it is -> (None, None) when it must not be built, else
+    (the must-fix findings the operator let stand, whether the ILO map and sources rules were checked in full)"""
+    if os.path.isfile(paths(course, module)["pending"]):
+        print(name + " - there are understood changes waiting. Apply them (after the operator confirms) or discard them first.")
+        return None, None
     probs = validate(script)
     if probs:
-        print("Not approved - the script still has problems:\n" + "\n".join("  - " + x for x in probs))
-        return 1
+        print(name + " - the script still has problems:\n" + "\n".join("  - " + x for x in probs))
+        return None, None
     must = blocking(all_findings(script, course))
     # 2.49.2 (F9): a script approved before the ILO map and sources rules (2.42.0), changed in a way that does not touch what those
     # rules read (a picture, a word), is not held to them again - they stay suggestions. A new approval is checked in full.
@@ -4745,19 +4744,54 @@ def cmd_approve(course, module, by, despite=False):
     for f in waived:
         print("  %s: %s - %s" % (f["where"], f["detail"], design_choices.label(chosen[next(r for r, pre in DESIGN_FINDINGS.items() if f["rule"].startswith(pre))])))
     if must and not despite:
-        print("Not approved - the checks found %d thing(s) that must be fixed first:\n%s\n\n"
+        print(name + " - the checks found %d thing(s) that must be fixed first:\n%s\n\n"
               "  Fix them in the script (propose, confirm, apply) - or, if the operator has read them and wants the\n"
               "  script as it is (L26), approve with --despite-findings; that decision is recorded with the approval."
               % (len(must), "\n".join("  - %s%s: %s" % (f["where"], (", " + f["field"]) if f["field"] else "", f["detail"]) for f in must)))
-        return 1
-    if not despite:                                          # the words fit their slides before anybody signs them
+        return None, None
+    if not despite:                                          # the words fit their slides before anything is built from them
         import preflight
         fits = preflight.fit_for_approval(course, module, script)
         if fits:
-            print("Not approved - %d slide problem(s) in the layout, found before any picture is chosen:\n%s\n\n"
-                  "  Shorten the words or name another \"layout\" (propose, confirm, apply), then approve again - or approve with\n"
+            print(name + " - %d slide problem(s) in the layout, found before any picture is chosen:\n%s\n\n"
+                  "  Shorten the words or name another \"layout\" (propose, confirm, apply), then again - or approve with\n"
                   "  --despite-findings when the operator wants it as it is." % (len(fits), "\n".join("  - " + x for x in fits[:12])))
-            return 1
+            return None, None
+    return must, not lenient or not ilo
+
+
+def cmd_clear(course, module):
+    """the build's own check of a script nobody has approved: every check an approval stands on. What passes is "checked"
+    and waits for the one approval at the end of the course (course_mode.py) - no name is signed. Exit 0 it may be built"""
+    p = paths(course, module)
+    script = load(p["script"])
+    probs = course_gate.problems(course, module)
+    if probs:
+        print(course_gate.stop_message(module, probs, "built"))
+        return 2
+    must, full = passes(course, module, script, name="Not built")
+    if must is None:
+        return 1
+    script.update({"status": "checked", "checked_on": date.today().isoformat(), "checked_hash": content_hash(script),
+                   "based_on": course_gate.basis(course, script.get("module"))})
+    if full:
+        script["approved_checks"] = sorted(set(script.get("approved_checks") or []) | {ILO_CHECK})
+    save(p["script"], script)
+    render(course, module, quiet=True)
+    print("Module %s's script passed every check - %s." % (script["module"], course_mode.WAITING))
+    return 0
+
+
+def cmd_approve(course, module, by, despite=False):
+    if os.environ.get("NOVIKONTAS_AUTO_BUILD") == "1":
+        print("Not approved - an unattended run approves nothing, in nobody's name. The build checks the words itself, and "
+              "the finished course waits for one approval by a person: course_mode.py <course> --approve --by \"<name>\"")
+        return 1
+    p = paths(course, module)
+    script = load(p["script"])
+    must, full = passes(course, module, script, despite)
+    if must is None:
+        return 1
     script["approved_despite_findings"] = [dict(f, date=date.today().isoformat()) for f in must] if must else []
     signed = expert_list(course, script)                     # the approval signs the expert's list (knowledge/rules.json)
     script["expert_signoff"] = [{"rule": f["rule"], "where": f["where"], "detail": f["detail"], "by": by,
@@ -4767,8 +4801,9 @@ def cmd_approve(course, module, by, despite=False):
     script.pop("pictures_removed", None)                     # signed with this approval
     script.update({"status": "approved", "approved_by": by, "approved_on": date.today().isoformat(), "approved_hash": content_hash(script),
                    "based_on": course_gate.basis(course, script.get("module"))})
-    script.pop("since_approval", None)
-    if not lenient or not ilo:                       # the ILO map and sources rules were checked in full (or the script meets them)
+    for k in ("since_approval", "checked_on", "checked_hash"):
+        script.pop(k, None)
+    if full:                                         # the ILO map and sources rules were checked in full (or the script meets them)
         script["approved_checks"] = sorted(set(script.get("approved_checks") or []) | {ILO_CHECK})
     save(p["script"], script)
     render(course, module, quiet=True)
@@ -4790,8 +4825,9 @@ BASIS_NOTE = ("  note: this script was approved before the factory recorded what
 def cmd_status(course, module):
     p = paths(course, module)
     script = load(p["script"])
-    ok = script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
-    print("Module %s: %s%s" % (script.get("module"), "approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if ok else "draft - not approved",
+    ok = cleared(script)
+    print("Module %s: %s%s" % (script.get("module"), "approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if approved(script)
+                               else "checked - " + course_mode.WAITING if ok else "draft - not approved",
                                "; understood changes are waiting for confirmation" if os.path.isfile(p["pending"]) else ""))
     if ok:
         ch = basis_changes(course, script)
@@ -4818,13 +4854,14 @@ def instructor_notes_md(script):
     labelled lines per slide (theory-rules.json "notes"), the OPEN TASK prompt at every task - in the course language, and never on a slide.
     Made from the content script, so the approved script stays the one source."""
     slide_no, sets, set_of = plan_of(script)
-    ok = script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
+    ok = approved(script)
     total = sum(minutes(s) for s in script.get("screens", []) if s.get("kind") in INSTRUCTOR)
     o = ["# Module %s · %s — instructor notes" % (script.get("module"), script.get("title", "")), "",
          "<!-- Made from the content script (working_claude/script/%s.json) by content_script.py. It is shown on the "
          "instructor's panel, never on a slide. Corrections go through the review Word file or the chat, not "
          "this file. -->" % mid(script.get("module")), "",
-         "%s · %g min" % ("Approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if ok else "Draft - not yet approved", total), ""]
+         "%s · %g min" % ("Approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if ok else
+                         "Checked - " + course_mode.WAITING if cleared(script) else "Draft - not yet approved", total), ""]
     for s in script.get("screens", []):
         k = s.get("kind")
         if k not in INSTRUCTOR:
@@ -4906,7 +4943,7 @@ def cmd_check(course, module):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("render", "check", "read", "propose", "apply", "discard", "approve", "status", "readiness", "preflight"):
+    for name in ("render", "check", "read", "propose", "apply", "discard", "clear", "approve", "status", "readiness", "preflight"):
         s = sub.add_parser(name)
         s.add_argument("course")
         s.add_argument("--module", required=True)
@@ -4936,7 +4973,7 @@ def main(argv=None):
         return 2
     if a.cmd in ("render", "approve"):                      # 2.42.0 - the approved ILO map and the KB decision come first
         script = load(paths(a.course, a.module)["script"])
-        approved = script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
+        approved = cleared(script)
         probs = course_gate.problems(a.course, a.module) if (a.cmd == "approve" or not approved) else []
         if probs:
             print(course_gate.stop_message(a.module, probs, "started" if a.cmd == "render" else "approved"))
@@ -4950,7 +4987,7 @@ def main(argv=None):
     return {"render": lambda: render(a.course, a.module), "check": lambda: cmd_check(a.course, a.module), "read": lambda: cmd_read(a.course, a.module, a.docx, a.pdf),
             "propose": lambda: cmd_propose(a.course, a.module, a.changes, a.proposed_by),
             "apply": lambda: cmd_apply(a.course, a.module, a.confirmed, a.confirmed_by),
-            "discard": lambda: cmd_discard(a.course, a.module),
+            "discard": lambda: cmd_discard(a.course, a.module), "clear": lambda: cmd_clear(a.course, a.module),
             "approve": lambda: cmd_approve(a.course, a.module, a.by, a.despite_findings), "status": lambda: cmd_status(a.course, a.module),
             "readiness": lambda: cmd_readiness(a.course, a.module, a.record),
             "preflight": lambda: __import__("preflight").main(a.course, a.module, a.slides, not a.no_fit)}[a.cmd]()

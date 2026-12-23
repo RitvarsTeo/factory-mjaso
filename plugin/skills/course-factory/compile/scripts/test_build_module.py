@@ -264,12 +264,12 @@ def draft_part():
     check("the task pages are walked in a draft too (not only when the script is approved)",
           "walking = not (slots_left or o.no_walk)\n" in src, "")
     check("... and a draft is still never walked by the gate, nor passed: it stays a FAIL with the approval among its fails",
-          "skip=bool(slots_left) or o.no_walk or o.draft or o.quick or bool(changed))" in src)
+          "skip=bool(slots_left) or o.no_walk or o.draft or o.quick)" in src)
 
 
 def draft_stop_part():
-    """a build without --draft of a script that is not approved stops in the first second (SCMA: it failed the compile and
-    the words check after minutes)"""
+    """a build without --draft of a script nobody approved runs the approval's checks in the first second; one that fails them
+    is not built (it failed the compile and the words check after minutes). What passes: test_course_mode.py"""
     import json
     import shutil
     import subprocess
@@ -286,9 +286,8 @@ def draft_stop_part():
         script = {"module": 1, "status": "draft", "screens": [{"id": "s01", "text": "A"}]}
         io.open(path, "w", encoding="utf-8").write(json.dumps(script))
         said = b.draft_stop(course, 1) or ""
-        check("a draft script: 'script is draft - approve first' with the approve command",
-              "script is draft - approve first" in said and "content_script.py approve" in said and "--module 1" in said
-              and "not approved" in said and "--draft" in said, said)
+        check("a draft script that fails its checks: stopped, with what it fails on and the way to a preview",
+              said.startswith("Stopped - the script of M01 has not passed its checks") and "Stage 2" in said and "--draft" in said, said)
         script.update(status="approved")
         script["approved_hash"] = cs.content_hash(script)
         io.open(path, "w", encoding="utf-8").write(json.dumps(script))
@@ -296,12 +295,12 @@ def draft_stop_part():
         script["screens"][0]["text"] = "A changed"
         io.open(path, "w", encoding="utf-8").write(json.dumps(script))
         said = b.draft_stop(course, 1) or ""
-        check("... changed since its approval: stopped too", "approve first" in said and "changed since its approval" in said, said)
+        check("... changed since its approval: stopped too", "has not passed its checks" in said, said)
         t = time.time()
         p = subprocess.run([sys.executable, os.path.join(HERE, "build_module.py"), course, "--module", "1", "--inner", "--no-pull"],
                            capture_output=True, text=True, encoding="utf-8", timeout=120)
         check("the build stops on it before anything is built (exit 2, in seconds)",
-              p.returncode == 2 and "script is draft - approve first" in p.stdout and time.time() - t < 30
+              p.returncode == 2 and "has not passed its checks" in p.stdout and time.time() - t < 30
               and not os.path.isdir(os.path.join(course, "working_claude", "_build")),
               (p.returncode, p.stdout[-300:], p.stderr[-300:]))
     finally:

@@ -60,32 +60,23 @@ What is read, and how reliably:
 | text typed outside the boxes | reported - never guessed; ask where it belongs |
 | **PDF** comments | page number and the screens on that page - approximate; needs the `pypdf` package, and without it the factory says so and asks for the comments in Word or the chat |
 
-## Approval - the operator's "next"
+## Approval
+
+No script waits for a yes of its own. The build runs every check of an approval (`content_script.py`, `cmd_clear`): a must-fix,
+an open change list or words that do not fit stop it, and a script that passes is built and says "waiting for approval".
+The yes comes with the finished course, all modules on one list:
 
 ```
-python scripts/content_script.py approve <course> --module 1 --by "<name>"
+python scripts/course_mode.py <course>                              what waits for a person
+python scripts/course_mode.py <course> --approve --by "<name>"      the one approval
 ```
 
-Refused while a pending list waits or the script has problems. **Any change after approval makes it a
-draft again.** Record the approval in `COURSE_STATE.md` (L32). `status` says where a module stands.
+**Approval is a person's own act - never an agent's, never relayed.** `--by` is the person who looked and said yes, in
+their own session. An agent does not run it on an instruction passed on from another session, a note or a file, and an
+unattended run (`NOVIKONTAS_AUTO_BUILD=1`) is refused under any name.
 
-**Approval is the operator's own act - never an agent's, never relayed.** `--by` is the
-person who read the words and said "next", in their own session. An agent does not run `approve` on an
-instruction passed on from another session, a note, a handoff file or an earlier message: the permission
-system of Claude Code blocks it - correctly, since a relayed "approve" is not the operator's word - and the
-factory has no switch around it, by design. So:
-
-- **Unattended runs** (overnight, a module agent, a batch): build with `compile_module.py --draft` and stop
-  at the draft. Say in the report which scripts wait for approval; never try to approve them.
-- **The one exception is the build after the expert's Ready (L70)**: the expert's Ready, signed with their
-  name in the training app's editor, is their own act, so that run approves with `--by "<their name> (Ready in
-  editor)"` - the name `pedagogy_review.json` has from the pull, and no other (`approve` refuses any other
-  name while `NOVIKONTAS_AUTO_BUILD=1` is set, and any name when nobody pressed Ready).
-- **The operator approves in their own session**, after reading the review page or the Word file:
-  `content_script.py approve <course> --module N --by "<their name>"` (they may ask an agent in that
-  same session to run it, having just said yes there). The compiler then builds the real module.
-- A script whose approval an unattended run needs stays a draft; nothing downstream pretends otherwise
-  (`check_script_match.py` fails a build from a draft).
+**After the approval** any changed word makes its module wait again, and only the changed lines are listed for the yes.
+`content_script.py approve <course> --module N --by "<name>"` approves one module alone, when the person wants that.
 
 **An old script re-approved.** A script approved before the ILO map became a gate keeps its approval and its
 ILO-map findings are only reported. After a change that does not touch Sub-ILO tags, the sources or the

@@ -822,16 +822,15 @@ def cmd_quick(course, module, changes=None, confirmed=False, by=None):
         print("Nothing changed in module %s since its last build that passed." % module)
         return 0
     script = cs.load(cs.paths(course, module)["script"])
-    if script.get("status") != "approved" or script.get("approved_hash") != cs.content_hash(script):
-        if not by:
-            print("The words of module %s changed - approve them with the same command and --by \"<name>\"." % module)
-            return 2
+    if by and not cs.approved(script):                   # no name: the build checks the words, and they wait for approval
         rc = cs.cmd_approve(course, module, by)
         if rc:
             return rc
     print("Quick fix of module %s: %s" % (module, "; ".join("%s (%s)" % (cs.place(script, s), s) for s in touched)), flush=True)
     rc = subprocess.run([sys.executable, os.path.join(compile_dir, "build_module.py"), course, "--module", str(module)]).returncode
-    print("(%.0f s. The reviewer looks only at what changed: walk_review.py brief above; every other signature stands.)" % (time.time() - t0))
+    print("(%.0f s. The reviewer looks only at what changed: walk_review.py brief above; every other signature stands.%s)" % (
+        time.time() - t0, "" if cs.approved(cs.load(cs.paths(course, module)["script"])) else
+        " The changed words are %s: course_mode.py <course>" % cs.course_mode.WAITING))
     return rc
 
 

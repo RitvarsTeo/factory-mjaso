@@ -1180,8 +1180,8 @@ def ai_part(tmp):
     Path(p).write_text(json.dumps({"reviewed_by": REVIEWER, "fails": []}), encoding="utf-8")
     rc, lines = wr.sign_visual(course, 1, p, BUILDER)
     ok, kind, msg = wr.verify(course, 1)
-    check("a clean visual review of a module with an AI picture is signed but does not pass: sign-visual says so, verify refuses",
-          rc == 1 and any("not checked by a person" in x for x in lines) and not ok and kind == "ai_unchecked" and "p3.jpg" in msg, (rc, lines, kind, msg))
+    check("a clean visual review of a module with an AI picture is signed and holds no build up; the picture waits for a person: sign-visual says so, verify too",
+          rc == 0 and any("waiting for approval" in x and "p3.jpg" in x for x in lines) and not ok and kind == "ai_unchecked" and "p3.jpg" in msg, (rc, lines, kind, msg))
     for who_ in (BUILDER, REVIEWER):
         check("the builder and the reviewer cannot check it (%s)" % who_, wr.ai_check(course, 1, who_, BUILDER)[0] == 2)
     check("a check with no name is refused", wr.ai_check(course, 1, "", BUILDER)[0] == 2)

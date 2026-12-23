@@ -226,8 +226,6 @@ def main(argv=None):
             return 2
         was_approved = script.get("status") == "approved"
         approver = (a.by or "").strip()
-        if entries and was_approved and not approver:
-            raise Stop("the script is approved: say who approves the new words again with --by \"<name>\"")
         if a.dry_run:
             print("Dry run - nothing is changed.\nModule %d, slide %s (%s)" % (a.module, a.slide, s.get("title", "")))
             for e in entries:
@@ -235,7 +233,7 @@ def main(argv=None):
                 print("  script %s: %r -> %r" % (f, str(s.get(f) or "")[:60], e["new"][:60]))
             if entries:
                 print("  then: apply%s, fact check of %s's claims, %s" % (" (confirmed by %s)" % (approver or "not stated"), a.slide,
-                      "approve by %s" % approver if was_approved else "no approve (the script is a draft)"))
+                      "approve by %s" % approver if was_approved and approver else "no approve (the words wait for approval)"))
             if a.picture:
                 print("  picture: %s -> %s (record: %s)" % (a.picture, os.path.join(imgdir, name),
                       "WEB_CREDITED, " + a.credit if a.credit else "RIGHTS_REVIEW_REQUIRED, no credit given"))
@@ -264,10 +262,10 @@ def main(argv=None):
                     run("content_script.py", "discard", course, "--module", str(a.module))
                 raise
             fact_check_slide(course, a.module, a.slide)
-            if was_approved:
+            if was_approved and approver:
                 step("approve", "content_script.py", "approve", course, "--module", str(a.module), "--by", approver)
             else:
-                print("The script was a draft: not approved here.")
+                print("The words are not approved here: the build checks them, and they wait for approval (course_mode.py).")
         if a.picture:
             os.makedirs(imgdir, exist_ok=True)
             dest = os.path.join(imgdir, name)

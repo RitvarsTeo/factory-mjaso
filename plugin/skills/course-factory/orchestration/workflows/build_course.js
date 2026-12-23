@@ -6,20 +6,19 @@
  *     title:   "<the course's name>",
  *     factory: "<the course-factory skill folder>"             (optional: the installed plugin's otherwise)
  *     modules: [1, 2, 3, ...]                                   (pass 2: the module numbers to write and build)
- *     ai:      { session: "<the orchestrating session>", for: "<the expert>" }   (optional - see below)
+ *     mode:    "automatic" | "manual"                           (optional: the course's own - scripts/course_mode.py)
+ *     by:      "<who chose the mode>"                           (with mode)
  *     wave:    4                                                (optional: module pipelines at once)
- *     first_ok: true                                            (pass 2: the owner has looked at the first module)
  *     notes:   "<the operator's words for every agent>" }       (optional)
  *
- * The first module is built alone and the run stops: the owner looks at its deck before any other module starts, so a
- * fault in a layout or a rule is caught once, not in every module. Run again with first_ok when he is content.
+ * Automatic mode: one pass from the sources to the finished course, with no stop. Manual mode: the run stops twice - with
+ * the course plan, until the expert approves it, and with module 1 built, until the expert has checked it - and is run
+ * again each time; it goes on where the course stands. The first module is always built alone: what its review finds
+ * reaches the others through SEEN_IN_EARLIER_MODULES.md.
  *
- * Pass 1 (no `modules`): stage 1 (intake + KB) and stage 2 (outcomes), then STOP for the expert's approval - unless `ai`
- * is given, when the AI accepts the Sub-ILO proposals and the page for the expert, records it, and returns the modules.
- * Pass 2 (with `modules`): per module, stage 2b (the photo shelf), stage 3 (script + its two reviewers), the approval (the expert's, or the AI's with
- * `ai`), stage 4 (build) and stage 5 (the one-sheet visual review); then stage 6 for the whole course.
- * `ai` is used only when the owner said in words that the AI decides for the expert tonight; every such decision is
- * signed "AI (<session>) for <expert>" and listed for the expert's later review.
+ * Stage 1 (intake + KB), stage 2 (outcomes); then per module stage 2b (the photo shelf), stage 3 (script + its two
+ * reviewers), stage 4 (build, which runs every check of an approval) and stage 5 (the one-sheet visual review); then stage 6
+ * for the whole course. Nothing in a run is approved in anybody's name: the finished course waits for one approval.
  */
 
 export const meta = {
@@ -27,7 +26,7 @@ export const meta = {
   description: 'Build a course in six stages: intake + KB, outcomes, scripts, build, visual review, package',
   phases: [
     { title: 'Intake', detail: 'The knowledge base from source_files, unasked' },
-    { title: 'Outcomes', detail: 'Modules, minutes, ILO map, Sub-ILO proposals - then the expert approves' },
+    { title: 'Outcomes', detail: 'Modules, minutes, ILO map, Sub-ILO proposals - in manual mode the expert approves them' },
     { title: 'Script', detail: 'A photo shelf and one writer a module, then the fact-checker and the cold trainee' },
     { title: 'Build', detail: 'One builder a module, until MODULE CLEAN' },
     { title: 'Review', detail: 'One contact sheet a module, judged by someone who did not build it' },
@@ -41,7 +40,6 @@ const UX = A.factory ? `${A.factory}/../course-module-ux/measure/scripts` : '<th
 const AGENTS = A.factory ? `${A.factory}/../../agents` : '<the plugin folder>/agents'
 const C = `${A.master}/course`
 const NOTES = A.notes ? `\n\nTHE OPERATOR SAYS, FOR THIS RUN: ${A.notes}` : ''
-const AI_BY = A.ai ? `AI (${A.ai.session}) for ${A.ai.for}` : ''
 const SEEN = `\n\nSEEN IN EARLIER MODULES: if ${C}/working_claude/SEEN_IN_EARLIER_MODULES.md exists, read it first - the faults the
 visual reviewers found in the modules built before this one. This module must not have them.`
 const SONNET = { model: 'sonnet', effort: 'medium' }
@@ -56,7 +54,7 @@ const INTAKE = {
 }
 const intake = await agent(`Run, in ONE shell call, and report. ${ONE_SHELL}
 
-    python "${F}/scripts/course_memory.py" start "${A.master}" --title "${A.title}"
+    python "${F}/scripts/course_memory.py" start "${A.master}" --title "${A.title}"${A.mode ? ` --mode ${A.mode} --by "${A.by || 'the operator'}"` : ''}
 
 kb_ok = true when it printed "Knowledge base made", "refreshed", "already up to date" or "already recorded"; else false.
 skipped = each line of ${A.master}/source_files/KNOWLEDGE_BASE/SKIPPED_FILES.md that starts with "- ". output = the last
@@ -77,7 +75,12 @@ if (!A.modules) {
 ${F}/orchestration/INPUTS.md and ${F}/bloom/GUIDE.md - nothing else of the factory. Find the programme and the model course
 in source_files; search the knowledge base with ${F}/kb/scripts/kb_tool.py search (cite what you use).
 
-Write working_claude/architecture.json (modules one per programme topic, minutes adding up to the programme's, Main ILOs
+If ${A.master} holds an old course: python "${F}/scripts/old_course.py" inventory <its folder> --course "${C}"
+If ${C}/working_claude/portal.json exists, the experts may have answered in the training app: before you write or change
+anything, python "${F}/scripts/course_portal.py" pull --course "${C}" - and carry out every note it brings, writing its done.
+
+Write working_claude/programme.json (the programme as it is written: its topics, hours and outcomes) and
+working_claude/architecture.json (modules one per programme topic, minutes adding up to the programme's, Main ILOs
 verbatim, Sub-ILOs), then:
     python "${F}/scripts/make_architecture_page.py" --course "${C}" --check      until it has nothing that stops approval
     python "${F}/scripts/make_architecture_page.py" --course "${C}"
@@ -86,31 +89,35 @@ verbatim, Sub-ILOs), then:
 Propose a better Sub-ILO only where it gains a clearer verb, the right Bloom level or a measurable standard; never touch a
 Main ILO. Then:
     python "${F}/scripts/pedagogy_review.py" proposals --course "${C}"
-${A.ai ? `The owner asked the AI to decide for the expert tonight. Then run, and say so in "open":
-    python "${F}/scripts/pedagogy_review.py" accept-all --course "${C}" --ai "${A.ai.session}" --for "${A.ai.for}"
+Then, once more, for the plan as it now is:
+    python "${F}/scripts/pedagogy_review.py" render --course "${C}"
     python "${F}/scripts/make_architecture_page.py" --course "${C}"
-    python "${F}/scripts/make_architecture_page.py" --course "${C}" --approve --by "${AI_BY}"
-approved = the approve printed no stop.` : 'Do NOT approve anything: the expert does. approved = false.'}
+When portal.json exists and the page was not recorded (manual mode), send the plan to the experts:
+    python "${F}/scripts/course_portal.py" push --course "${C}" --pedagogy
+approved = it printed "Recorded: the Stage 2 page". Never use --approve: a person does, in manual mode.
 modules = the module numbers of the architecture. page = the path of ARCHITECTURE_REVIEW.html. proposals = how many
 Sub-ILO proposals. open = what the expert must still decide, in plain words.${NOTES}`,
     { label: 'outcomes', phase: 'Outcomes', schema: OUT })
-  if (!A.ai || !(outcomes && outcomes.approved)) {
-    return { stage: 2, intake, outcomes, next: 'The expert approves the page and the Sub-ILO proposals; then run again with modules.' }
+  if (!(outcomes && outcomes.approved)) {
+    return { stage: 2, intake, outcomes, next: 'Manual mode: the expert approves the course plan (make_architecture_page.py --approve --by); then run again with modules. In automatic mode: what the page stopped on is fixed first.' }
   }
   A.modules = outcomes.modules
 }
 
 /* ---------------------------------------------------------------- the gate, checked - not trusted */
-const GATE = { type: 'object', required: ['open', 'output'], properties: { open: { type: 'boolean' }, output: { type: 'string' } } }
+const GATE = {
+  type: 'object', required: ['open', 'first_module_waits', 'output'],
+  properties: { open: { type: 'boolean' }, first_module_waits: { type: 'boolean' }, output: { type: 'string' } },
+}
 const gate = await agent(`Run exactly this and report: python "${F}/scripts/course_gate.py" "${C}"
-open = true only if it exited 0. output = what it printed, word for word. Fix nothing.`,
+open = true only if it exited 0. first_module_waits = true only if it printed "MODULE 1 IS NOT CHECKED YET". output = what it printed, word for word. Fix nothing.`,
   { label: 'gate', phase: 'Script', schema: GATE, model: 'sonnet', effort: 'low' })
 if (!gate || !gate.open) return { stopped: 'the gate is closed', gate }
 
-/* ---------------------------------------------------------------- 3 · script, its reviewers, the approval */
+/* ---------------------------------------------------------------- 3 · script and its reviewers */
 const SCRIPT = {
-  type: 'object', required: ['module', 'gates_failing', 'approved'],
-  properties: { module: { type: 'number' }, gates_failing: { type: 'number' }, approved: { type: 'boolean' }, said: { type: 'string' } },
+  type: 'object', required: ['module', 'gates_failing'],
+  properties: { module: { type: 'number' }, gates_failing: { type: 'number' }, said: { type: 'string' } },
 }
 const shelf = (n) => `Make the photo shelf of module ${n}, before its script is written: the real photographs its slides can be planned
 on. Read stage 2b and "Photographs before the words" in ${F}/orchestration/GUIDE.md - nothing else. Course: ${A.master}.
@@ -125,16 +132,16 @@ factory; never a rule file (the check reads the rules and prints findings). Cour
     python "${F}/scripts/module_skeleton.py" make "${C}" --module ${n}
     python "${F}/kb/scripts/kb_tool.py" search <the KB> "<words>" --course "${C}"     for every fact; cite it in "src"
     python "${F}/scripts/content_script.py" check "${C}" --module ${n}               until no gate fails
-${ONE_SHELL} gates_failing = the gate fails check still prints. approved = false.${SEEN}${NOTES}`
+${ONE_SHELL} gates_failing = the gate fails check still prints.${SEEN}${NOTES}`
 const review = (n, who) => `Act as the ${who} agent: read ${AGENTS}/${who}.md and do exactly what it says for module ${n} of
 ${A.master} (script: ${C}/working_claude/script/M${two(n)}.json). Return its change list as "said".`
 const carryOut = (n, fc, tr) => `The two reviewers of module ${n} left these change lists. Carry out each item in the script
 (${C}/working_claude/script/M${two(n)}.json) once - the writer card ${F}/script/GUIDE.md says how; nothing else of the factory.
 Then run python "${F}/scripts/content_script.py" check "${C}" --module ${n} until no gate fails, and
 python "${F}/scripts/content_script.py" render "${C}" --module ${n}.
-${A.ai ? `The owner asked the AI to decide for the expert tonight: then run
-    python "${F}/scripts/content_script.py" approve "${C}" --module ${n} --by "${AI_BY}"
-approved = it printed no stop.` : 'Do NOT approve: the expert does. approved = false.'}
+Last, the same checks the build starts with, words that must fit their slides included - correct the script until it passes:
+    python "${F}/scripts/content_script.py" clear "${C}" --module ${n}
+gates_failing = 0 when that printed "passed every check", else how many things it still names. Never approve the script.
 
 FACT-CHECKER:
 ${(fc && fc.said) || '(nothing returned)'}
@@ -158,9 +165,9 @@ const VIS = {
   properties: { signed: { type: 'boolean' }, fails: { type: 'array', items: { type: 'string' } }, notes: { type: 'string' } },
 }
 const pictures = (n) => `Picture pass for module ${n} of ${A.master}, before its build. Act as the visual-sourcer agent: read
-${AGENTS}/visual-sourcer.md and follow it. From the approved script (${C}/working_claude/script/M${two(n)}.json) list every
+${AGENTS}/visual-sourcer.md and follow it. From the script (${C}/working_claude/script/M${two(n)}.json) list every
 slide and task that shows a thing (its "picture", "visual", a case or question about a thing, a task's rig), and find each
-picture in ONE pass: the subject libraries first - python course-visuals/scripts/photo_search.py library "<words>" searches every
+picture in ONE pass: the subject libraries first - python "${F}/../course-visuals/scripts/photo_search.py" library "<words>" searches every
 library on G:/My Drive/Course Libraries (aboard before ashore; add --place any for a slide that is not about a ship; one a subject check
 failed is left out) - then the course's found_sources, then the web (Wikimedia Commons, the makers' own pages) only for what the
 libraries lack, Commons only through photo_search.py search (its "COMMONS BUSY" means ask again at the end of the pass, not
@@ -212,7 +219,7 @@ async function oneModule(n) {
     () => agent(review(n, 'task-readiness'), { label: `cold:${n}`, phase: 'Script', model: 'sonnet' }),
   ])
   const done = await agent(carryOut(n, fc, tr), { label: `script-fix:${n}`, phase: 'Script', schema: SCRIPT })
-  if (!done || !done.approved) return { module: n, stage: 3, script: done || s, next: 'the expert approves the script' }
+  if (!done || done.gates_failing) return { module: n, stage: 3, script: done || s, next: 'the script still fails its checks' }
   const pics = await agent(pictures(n), { label: `pictures:${n}`, phase: 'Build', schema: PICS, ...SONNET })
   const seen = await agent(pictureCheck(n), { label: `picture-check:${n}`, phase: 'Build', schema: CHECKED, ...SONNET })
   if (seen && seen.failed && seen.failed.length) {            /* one more pass of the picker for the failed ones, then a new look */
@@ -236,10 +243,13 @@ async function oneModule(n) {
   return { module: n, stage: 5, done: !!(v && v.signed && !open.length), build: b, visual: v, pictures: pics, for_operator: open }
 }
 
-if (!A.first_ok && A.modules.length > 1) {                    /* the owner looks at the first module before the rest */
-  const first = await oneModule(A.modules[0]).catch((e) => ({ module: A.modules[0], error: String(e) }))
-  return { stopped: 'the owner looks at the first module before any other is built', first,
-    next: `Open module ${A.modules[0]}'s deck and judge about ten slides; fix the factory if a layout or rule is wrong, then run again with first_ok: true and the other modules.` }
+let first = null
+if (A.modules.length > 1 && (gate.first_module_waits || !A.first_ok)) {      /* module 1 alone: its faults are not made again in the others */
+  first = await oneModule(A.modules[0]).catch((e) => ({ module: A.modules[0], error: String(e) }))
+  if (gate.first_module_waits) {
+    return { stopped: 'manual mode: the expert checks module 1 before any other is built', first,
+      next: `The expert opens module ${A.modules[0]}'s deck. What they change goes into the course's standards first; after their yes: course_mode.py "${C}" --first-module-ok --by "<name>", then run again with the other modules.` }
+  }
 }
 
 const WAVE = Math.max(1, A.wave || 4)
@@ -250,7 +260,9 @@ async function place(work) {
   free--
   try { return await work() } finally { free++; const next = waiting.shift(); if (next) next() }
 }
-const results = await parallel(A.modules.map((n) => () => place(() => oneModule(n).catch((e) => ({ module: n, error: String(e) })))))
+const results = await parallel((first ? A.modules.slice(1) : A.modules).map((n) => () => place(() => oneModule(n).catch((e) => ({ module: n, error: String(e) })))))
+
+if (first) results.unshift(first)
 
 /* ---------------------------------------------------------------- 6 · package */
 phase('Package')
@@ -262,15 +274,17 @@ ${built.map((n) => `    python "${F}/compile/scripts/build_module.py" "${A.maste
     python "${F}/scripts/course_overview.py" "${C}"
     python "${UX}/walk_review.py" order "${A.master}"
     python "${F}/scripts/check_course_package.py" "${A.master}"
-Fix nothing. Say which modules printed PASS, whether walk_review order passed and whether the package check passed.`, { label: 'package', phase: 'Package', ...SONNET }) : null
+    python "${F}/scripts/course_mode.py" "${C}"
+Fix nothing. Say which modules printed PASS, whether walk_review order passed and whether the package check passed; give the last command's
+list of what waits for a person in full.`, { label: 'package', phase: 'Package', ...SONNET }) : null
 
 return {
   intake: { skipped: intake.skipped || [] },
   modules: results,
-  waiting_for_expert: results.filter((r) => r && r.stage === 3).map((r) => r.module),
+  script_fails: results.filter((r) => r && r.stage === 3).map((r) => r.module),
   not_done: results.filter((r) => r && r.stage === 5 && !r.done).map((r) => r.module),
   not_built: results.filter((r) => r && (r.stage === 4 || r.error)).map((r) => r.module),
   for_operator: results.filter((r) => r && r.for_operator && r.for_operator.length).map((r) => ({ module: r.module, fails: r.for_operator })),
-  ai_decided: A.ai ? `every approval in this run is signed "${AI_BY}"; ${C}/working_claude/AI_ACCEPTED_SUB_ILOS.md lists the Sub-ILOs` : '',
+  next: `The course waits for one approval by a person: python "${F}/scripts/course_mode.py" "${C}" shows what, --approve --by "<name>" gives it.`,
   package: pack,
 }

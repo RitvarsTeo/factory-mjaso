@@ -157,7 +157,7 @@ W = {
     "i_plans": "On the instructor's tablet: the course plan (_course_shell) and each module's step-by-step plan (instructor)",
     # the practical kit (L68)
     "i_kit": "Practical kit - pre-brief, debrief and observation cards, assessment forms, the cards an activity hands out, by day; the employer sheet",
-    "i_kit_none": "No practical kit: the course's instructor_led.json names no practical, or is not approved.",
+    "i_kit_none": "No practical kit: the course's instructor_led.json names no practical.",
     "prebrief": "Pre-brief card", "prebrief_sub": "{code} - read aloud before the run, {m} min",
     "objective": "Objective", "p_or_r": "Practice or recorded", "practice_v": "Today is practice. Nothing is marked.",
     "recorded_v": "This run is recorded on the assessment form. Changed condition: {c}.", "roles": "Roles",
@@ -223,7 +223,7 @@ WRITER = sha_file(os.path.abspath(__file__))          # this tool's own code - p
 
 # ------------------------------------------------------------------ what the course is
 def approved(script):
-    return script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script)
+    return cs.cleared(script)
 
 
 def sub_ilo_texts(course, arch, no_en=None):
@@ -840,13 +840,10 @@ def task_paper(m, t, course_title, subs, trainee=False):
 
 # ------------------------------------------------------------------ the practical kit (L68)
 def kit(course, title, mods, days, root, probs):
-    """the pre-brief, debrief and observation cards and the assessment forms of every practical the approved
+    """the pre-brief, debrief and observation cards and the assessment forms of every practical
     instructor_led.json names, by day, and the employer sheet - [(path, kind, payload)]"""
     data = il.load(course)
     if not data:
-        return []
-    if not il.approved(data):
-        probs.append("instructor_led.json is not approved - the practical kit (cards, assessment forms, employer sheet) waits for it")
         return []
     pracs = data.get("practicals") or {}
     out = []

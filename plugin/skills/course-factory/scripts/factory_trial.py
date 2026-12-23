@@ -18,7 +18,7 @@ the way the office PC builds. Then it scores what was built and sets the score b
           from the inputs: source_files and the old course are linked into each run (the factory only reads them, L14).
   run     deletes the last trial course - only a folder that carries FACTORY_TRIAL.json, and its links are removed as
           links, never their targets - makes a new one, and starts Claude Code in it (claude -p, the course-factory
-          skill, its "Auto build" rules, NOVIKONTAS_TRIAL=1). Every STOP is signed "Factory trial"; the training app is
+          skill, its "Auto build" rules, NOVIKONTAS_TRIAL=1), in automatic mode, approving nothing; the training app is
           never called; no paid picture is made; nothing is pushed. --plugin-dir builds with a plugin checkout instead of
           the installed one (a release before it is pushed). The log and the score go to runs\\<date>\\. Then report.
   report  the scorecard of each trial module, and what changed since the last trial:
@@ -52,7 +52,6 @@ import workspace  # noqa: E402
 
 TITLE = "FACTORY TRIAL"
 MARKER = "FACTORY_TRIAL.json"
-SIGNER = "Factory trial"
 DECISIONS = ("intake.json", "kb_sources.json")
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 
@@ -62,8 +61,8 @@ here, and its decisions are already in course/working_claude (intake.json, kb_so
 Use the course-factory skill and build it from scratch by its "Auto build" rules (SKILL.md), with these differences:
 - Stage 1 and Stage 2 cover the whole programme as usual. Only modules {modules} get a content script, the fact-checker,
   a build and its checks; leave every other module unscripted.
-- There is no expert: sign every STOP --by "Factory trial" (NOVIKONTAS_TRIAL=1 allows it). Never call course_portal.py -
-  a trial never goes to the training app.
+- There is no expert: approve nothing. The course is built in automatic mode and stays "waiting for approval". Never call
+  course_portal.py - a trial never goes to the training app.
 - Generate no paid pictures or videos; fill picture spaces from the free sources, and a space nobody could fill keeps its
   brief. Never push to git and never change a file outside this folder.
 End with one line: TRIAL DONE, or TRIAL STOPPED: <why>."""

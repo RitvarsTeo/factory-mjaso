@@ -521,7 +521,8 @@ def quick(tmp):
               code == 0 and "A better title" in out and raw(script) == before and not os.path.isfile(cs.paths(c, 1)["pending"])
               and not os.path.isfile(fx.batch_path(c)) and not built, out)
         code, out = quiet(fx.cmd_quick, c, 1, words, True)
-        check("no name for the approval: said, nothing built", code == 2 and '--by "<name>"' in out and not built, out)
+        check("no name for the approval: built all the same, and said to be waiting", code == 0 and "waiting for approval" in out and len(built) == 1, out)
+        del built[:]
         code, out = quiet(fx.cmd_quick, c, 1, None, False, "Anna")
         s = cs.load(script)
         check("the changed screen is named, its words approved, and the module built once by the ordinary build",

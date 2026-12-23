@@ -819,17 +819,16 @@ def main(argv=None):
         p = os.path.join(os.path.dirname(store_path(course, a.module)), "%s.changes.json" % cs.mid(a.module))
         io.open(p, "w", encoding="utf-8", newline="\n").write(json.dumps(changes, ensure_ascii=False, indent=1))
         if a.apply and changes:
-            # an unattended build has nobody to say yes: the cuts and the source's own words go in, each logged in
-            # FEEDBACK_LOG.md for the expert to see in the editor
-            if os.environ.get("NOVIKONTAS_AUTO_BUILD") != "1":
-                print("Stopped - --apply is for an unattended build (NOVIKONTAS_AUTO_BUILD=1); attended, the operator sees the "
-                      "changes first: content_script.py propose")
+            # nobody has approved these words yet: the cuts and the source's own words go in, each logged in
+            # FEEDBACK_LOG.md for the person who approves the course
+            if cs.approved(cs.load(cs.paths(course, a.module)["script"])):
+                print("Stopped - a person approved these words, so they see the changes first: content_script.py propose")
                 return 2
             if os.path.isfile(cs.paths(course, a.module)["pending"]):
                 print("Stopped - other changes wait to be applied or discarded first")
                 return 1
             code = cs.cmd_propose(course, a.module, p, "fact-checker")
-            code = code or cs.cmd_apply(course, a.module, True, "fact-checker, unattended - from the course's sources")
+            code = code or cs.cmd_apply(course, a.module, True, "fact-checker - from the course's sources")
             return code
         print("%d slide field(s) to correct - shown to the operator first:\n    python %s propose %s --module %s --changes \"%s\" "
               "--proposed-by \"fact-checker\"" % (len(changes), os.path.join(HERE, "content_script.py"), a.course, a.module, p))

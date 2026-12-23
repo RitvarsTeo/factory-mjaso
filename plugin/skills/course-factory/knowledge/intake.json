@@ -139,6 +139,18 @@
    "question": "What should this course be called in the training system? It must differ from every course already there - the same programme is often built again.",
    "options": "two suggestions: the programme's title with what makes this one different - the year, the client, the ship type or the edition, e.g. 'GAS BASIC - IGF ships 2026' - the likelier first; the operator types another with Other",
    "rule": "The classroom makes the course's ID from this name at the first build, and two courses with one name become one course there, their results mixed. Recorded as course_name; compile_course.py gives COURSE.html this title, and it never changes after the first build without --retitle. The programme's own title stays in the architecture and on every document for the auditor. Before recording it, scripts/course_portal.py name --title <name> checks it is free in the training app: a course there or a course in preparation with the same id makes it taken - ask again."
+  },
+  {
+   "n": 10,
+   "id": "mode",
+   "header": "Approval",
+   "ask_when": "always, in the first pop-up, unless the operator already said it",
+   "question": "How should this course be approved?",
+   "options": [
+    "Automatic: built from start to finish with no stop, one approval at the end",
+    "Manual: you approve the course plan, then check module 1, then the finished course"
+   ],
+   "rule": "Recorded with course_memory.py start --mode, or course_mode.py <course> --set <mode> --by \"<name>\". Automatic when nobody chose."
   }
  ],
  "never_ask": [

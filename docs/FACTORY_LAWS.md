@@ -51,8 +51,11 @@ the findings.
 - **English.** Every course is in English; the programme is quoted as written. Chat follows the operator.
 - **The old course is the foundation** of a rebuild: its order and what each slide explained are kept unless the
   operator or expert says otherwise.
-- **The factory builds and reports; people approve.** The operator approves each script in their own session; the
-  owner publishes. The one exception is the build after the expert's Ready in editor mode.
+- **The factory builds and reports; people approve.** A course is built in one of two modes, chosen once at its start
+  (`course_mode.py`). Manual: an expert approves the course plan, checks module 1, and approves the finished course.
+  Automatic, when nobody chose: from the sources to the finished course with no stop, and one approval at the end. Every
+  check of an approval runs in the build and stops a real fault. Until a named person approves, everything says "waiting
+  for approval"; the factory never approves in its own or anybody's name, and the owner publishes.
 - **Read only:** the reference course, the master folder's sources and knowledge base, and the Android app.
 - **Honest.** `UNKNOWN`, `PROVISIONAL`, `[VERIFY: ...]` are listed in `factory-notes.md`, never on a slide. A green exit
   is not proof: read the output.

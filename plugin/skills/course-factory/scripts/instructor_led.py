@@ -117,7 +117,13 @@ def content_hash(d):
 
 
 def approved(d):
-    return bool(d) and d.get("status") == "approved" and d.get("approved_hash") == content_hash(d)
+    return bool(d) and d.get("status") == "approved" and d.get("approved_hash") == content_hash(d) and \
+        cs.course_mode.person(d.get("approved_by"))
+
+
+def unapproved(course):
+    d = load(course)
+    return bool(d) and not approved(d)
 
 
 def key(mid, screen_id):

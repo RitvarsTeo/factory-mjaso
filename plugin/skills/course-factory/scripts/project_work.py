@@ -116,6 +116,11 @@ def approved(doc):
     return bool(a.get("by")) and a.get("hash") == cards_hash(doc)
 
 
+def unapproved(course):
+    doc = load(course)
+    return bool(doc) and not approved(doc)
+
+
 # ------------------------------------------------------------------ the app's rules (project-work.mjs readProjectWork)
 def problems(doc):
     """[problem] that would make the app refuse the project work - the course's file or the package's projects.json"""
@@ -169,8 +174,8 @@ def notes(doc):
         if missing:
             out.append("project card %s has no %s yet" % (code, ", ".join(m.lower() for m in missing)))
     if not approved(doc):
-        out.append("the project cards are not approved (project_work.py approve --by) - they carry DRAFT and the "
-                   "package gets no projects.json" if not (doc.get("approved") or {}).get("by") else
+        out.append("the project cards are not approved (project_work.py approve --by) - they carry DRAFT "
+                   "until then" if not (doc.get("approved") or {}).get("by") else
                    "a project card changed after its approval - approve again (project_work.py approve --by)")
     unlinked = [clean(p.get("code"), 12).upper() for p in doc.get("projects") or [] if isinstance(p, dict) and not p.get("brief")]
     if unlinked:
@@ -181,8 +186,8 @@ def notes(doc):
 
 # ------------------------------------------------------------------ what goes into the package
 def config(doc, course_title=""):
-    """the app's project work (classroom\\projects.json) - None until the cards are approved"""
-    if not doc or doc.get("_broken") or problems(doc) or not approved(doc):
+    """the app's project work (classroom\\projects.json) - None while a card is not whole"""
+    if not doc or doc.get("_broken") or problems(doc):
         return None
     projects = []
     for p in doc.get("projects") or []:

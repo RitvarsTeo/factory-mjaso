@@ -73,7 +73,7 @@ def main():
               and cs.screen_of(after, "s02")["title"] == "A new title", out)
         log = io.open(os.path.join(c, "working_claude", "FEEDBACK_LOG.md"), encoding="utf-8").read()
         check("the change is logged with who confirmed it", "confirmed by Test Person" in log and not os.path.isfile(p["pending"]), log[-300:])
-        check("a draft script is not approved by it", after.get("status") != "approved" and "not approved here" in out, out)
+        check("a draft script is not approved by it", after.get("status") != "approved" and "wait for approval" in out, out)
 
         code, out = slide(c, "--module", "1", "--slide", "s02", "--picture", jpg, "--credit", "Acme Marine Ltd, CC BY 4.0, https://acme.example/hull",
                           "--layout", "number", "--focus", "40,60", "--text-only-why", "words only on purpose", "--no-build")

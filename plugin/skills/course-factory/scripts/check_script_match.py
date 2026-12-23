@@ -197,7 +197,7 @@ def main(argv=None):
         for sid, v in c.screens.items():
             found.setdefault(sid, dict(v, file=os.path.relpath(f, mdir)))
     probs, notes = [], []
-    if not (script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script)):
+    if not cs.cleared(script):
         probs.append("the content script of module %s is not approved (or changed after approval) - the slides "
                      "must be built from an approved script (L29)" % a.module)
     ids = {s["id"] for s in script["screens"]}

@@ -221,8 +221,8 @@ def definition(entry, cards):
 
 
 def forms(course, title, mods, il_data, il):
-    """[(code, form title, definition)] - one per recorded run of the approved instructor_led.json; [] when there is none"""
-    if not il_data or not il.approved(il_data):
+    """[(code, form title, definition)] - one per recorded run of instructor_led.json; [] when there is none"""
+    if not il_data:
         return []
     pracs = il_data.get("practicals") or {}
     cards = il.KNOW["cards"]
@@ -245,7 +245,7 @@ def files(course, title, infos, mods, il_data, il):
     intake = load(workspace.claude_path(course, "intake.json"))
     dump = lambda d: json.dumps(d, ensure_ascii=False, indent=2) + "\n"
     out = []
-    doc = prepare(course, arch, intake, infos, mods, il_data if il_data and il.approved(il_data) else {})
+    doc = prepare(course, arch, intake, infos, mods, il_data or {})
     if doc:
         out.append((os.path.join(root, *PREPARE_PATH.split("/")), "json", dump(doc)))
     for code, name, d in forms(course, title, mods, il_data, il):

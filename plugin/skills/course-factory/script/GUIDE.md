@@ -1,7 +1,7 @@
 # Writer card - one module's content script (Stage 3)
 
 You write one module's script: every word the class sees and hears, every task the trainees answer. Code builds the
-deck and the task pages from it; the operator approves it before anything is built. This card is all you read besides
+deck and the task pages from it; the build checks it before it builds. This card is all you read besides
 the course's own material. The choices - layouts, visuals, task kinds, how a topic is taught - are yours.
 
 ## What good looks like
@@ -340,7 +340,7 @@ python scripts/content_script.py preflight <course> --module N  every script rul
 ```
 
 `preflight` lays every slide out with stand-in pictures, so a slide too full for its layout is found now, while the words
-are still yours: shorten it or name another layout. `approve` refuses words that do not fit.
+are still yours: shorten it or name another layout. the build refuses words that do not fit.
 
 Before any hand-over, run `preflight` and hand over only on all green (claims the fact-checker has not judged yet are noted, never red).
 
@@ -348,4 +348,4 @@ You do not need the factory's rules: `check` reads them for you and prints what 
 a `note` is a measurement (words on screen, variety, pictures, active time, Bloom reach) - act on it when it makes the
 lesson better, leave it when the content says otherwise. Then the `fact-checker` and `task-readiness` agents read the script; what they
 find comes back as corrections. Nothing changes after approval except through `content_script.py propose` / `apply`
-(`OPERATOR.md`), and approval is the operator's own act.
+(`OPERATOR.md`); a person approves it with the finished course.

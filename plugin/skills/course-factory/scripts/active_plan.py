@@ -118,6 +118,15 @@ def cmd_decide(course, keep, strike, said, by=None):
         print("Stopped - nothing changed. These are not proposals in the architecture: %s\n  Known: %s"
               % (", ".join(unknown), ", ".join(sorted(known)) or "none"))
         return 2
+    record(course, keep, strike, said, by)
+    ap.main(["--course", course])
+    return 0
+
+
+def record(course, keep, strike, said, by=None):
+    """the decisions written into architecture.json and FEEDBACK_LOG.md; the page is made again by whoever calls"""
+    arch, _ = load(course)
+    known = lines_of(arch)
     rows, today = [], date.today().isoformat()
     for xid, st, what in [(x, "approved", "kept") for x in keep] + [(x, "struck", "struck") for x in strike]:
         module, line = known[xid]
@@ -137,8 +146,6 @@ def cmd_decide(course, keep, strike, said, by=None):
     logged = append_feedback(course, rows)
     print("Recorded %d decision(s)%s." % (len(rows), " and logged them in FEEDBACK_LOG.md" if logged else
                                           " (there is no FEEDBACK_LOG.md to log them in)"))
-    ap.main(["--course", course])
-    return 0
 
 
 def main(argv=None):

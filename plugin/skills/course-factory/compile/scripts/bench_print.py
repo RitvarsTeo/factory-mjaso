@@ -312,7 +312,7 @@ def build_books(course, outdir, pdf=False):
         texts, levels = st.outcomes_of(course, script)
         sp, _, _ = bs.spec(s, texts, levels)
         cards = activity_cards.load(course, short)          # in the book only: a card written later leaves the built module as it is
-        sp["cards"] = activity_cards.of(cards, s["id"]) if activity_cards.approved(cards) else []
+        sp["cards"] = activity_cards.of(cards, s["id"])
         items.append((label, short, st.activity_code(s), sp))
     toc = "<section class='toc'><h2>Contents</h2><table>%s</table></section>" % "".join(
         "<tr><td class='c'>%s %s</td><td>%s</td><td class='m'>%s</td></tr>" % (e(sh), e(c), e(sp["title"]), ("%g min" % float(sp["minutes"])) if sp["minutes"] else "")

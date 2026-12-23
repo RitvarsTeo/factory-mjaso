@@ -39,7 +39,7 @@ of the build, or by whoever changes the build.
       and the fit walk run at 1280x800, 1024x768, 1280x720 and 1920x1080 (and any --viewport) at once, each size's findings
       said even when another size failed, and PASS / MODULE CLEAN need every size (`--quick`: 1280x800 only).
       `--slides s05,s08` (seconds, nothing built) is the iteration path. A build without `--draft` of a script that is not
-      approved (or changed since its approval) stops in the first second: "script is draft - approve first".
+      approved (or changed since its approval) is checked in the first second, and built when it passes - "waiting for approval".
       `--draft` (script not approved): the approval and what follows from it (words check, course pages, "draft - not
       packaged") are expected, never counted toward "SAME FINDING 3 BUILDS"; the deck and the task pages are walked, so
       `walk_review.py prepare` works on a draft ("DRAFT CLEAN"); a draft is never packaged, uploaded or PASS. `build_module.py`

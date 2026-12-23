@@ -3,7 +3,7 @@
 that can start now, and one line in a file for every job an agent takes, finishes or cannot do.
 
     python run_status.py status  <course>
-    python run_status.py next    <course> [--wave 4] [--builds 1] [--first-ok] [--ai "<session>" --for "<expert>"]
+    python run_status.py next    <course> [--wave 4] [--builds 1] 
     python run_status.py claim   <course> --module N --job <kind> [--by <name>]
     python run_status.py done    <course> --module N --job <kind> [--by <name>]
     python run_status.py blocked <course> --module N --job <kind> [--by <name>] --note "<one line>"
@@ -11,6 +11,10 @@ that can start now, and one line in a file for every job an agent takes, finishe
 
 <course> is the master folder or its course\\ folder. --module is a number or "final"; the course's own jobs (intake,
 outcomes, package) take no --module.
+
+How the course is approved is its mode (course_mode.py): nothing here waits for a person but, in manual mode, the course
+plan and the look at module 1. What a person decides at the end - AI pictures, a fail left after two rounds - leaves its
+module at the stage "for the end", which holds nothing up.
 
 It holds no opinion: a module's stage comes from the script and its approval, the fact check, the cold read, the picture
 verdicts, the build's record, the walk review and the package - never from what an agent says. `done` is refused when the
@@ -44,6 +48,7 @@ for p in (HERE, COMPILE, MEASURE):
         sys.path.append(p)
 import workspace  # noqa: E402
 import content_script as cs  # noqa: E402
+import course_mode  # noqa: E402
 
 STATE_FILE = "RUN_STATUS.json"
 MD_FILE = "RUN_STATUS.md"
@@ -52,8 +57,10 @@ STALL_MINUTES = 30
 LOCK_STALE = 60                       # s: a lock this old was left by a process that died
 BUILDS = ("build", "fix")             # the jobs that run a full build
 COURSE_JOBS = ("intake", "outcomes", "package")
-JOBS = ("shelf", "script", "facts", "cold", "script-fix", "approve", "pictures", "picture-check", "build", "compose", "review",
+JOBS = ("shelf", "script", "facts", "cold", "script-fix", "pictures", "picture-check", "build", "compose", "review",
         "fix") + COURSE_JOBS
+AT_END = "for the end"                # what is left is a person's, with the finished course (course_mode.py)
+FINISHED = ("complete", AT_END)
 MODELS = {None: "the session's model"}
 FINAL_STAND_IN = 987                  # the workflow numbers modules; the final assessment is asked for under this one
 
@@ -226,7 +233,7 @@ def building(course, module):
 
 
 def approved(script):
-    return script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script)
+    return cs.cleared(script)
 
 
 def review(course, module):
@@ -248,7 +255,7 @@ def shelf_of(course, module):
     return load(workspace.claude_path(course, "visuals", "%s_photo_shelf.json" % cs.mid(module)))
 
 
-def state_of(course, module, ai=None, composed=None):
+def state_of(course, module, composed=None):
     """{"module", "stage", "jobs": [kinds that may start], "waiting": who a person is needed for, "note"}"""
     def at(stage, jobs=(), waiting="", note=""):
         return {"module": module, "stage": stage, "jobs": list(jobs), "waiting": waiting, "note": note}
@@ -272,13 +279,10 @@ def state_of(course, module, ai=None, composed=None):
         if unproven or open_:
             return at("script fix", ["script-fix"], note="%d unproven line(s), %d open cold-read finding(s)"
                       % (len(unproven), len(open_)))
-        if ai:
-            return at("approval", ["approve"], note="not approved")
-        return at("approval", waiting="the expert approves the script (content_script.py approve)", note="not approved")
     import course_gate
-    changed = course_gate.basis_changes(course, module, script["based_on"]) if script.get("based_on") else []
-    if changed:
-        return at("approval", waiting="the outcomes changed since the script's approval: approve it again",
+    changed = course_gate.basis_changes(course, module, script["based_on"]) if script.get("based_on") and cs.approved(script) else []
+    if changed:                                                 # words nobody approved are checked again by the build
+        return at("approval", waiting="the outcomes changed since a person approved the script: approve it again",
                   note="; ".join(changed)[:200])
     ready = built(course, module)
     if not ready and not placed(sheet_of(course, module)):
@@ -304,10 +308,9 @@ def state_of(course, module, ai=None, composed=None):
     if specs and not rounds and (composed or {}).get(str(module)) != digest(specs):
         return at("compose", ["compose"], note="%d 3D scene(s) to compose" % len(specs))
     if kind == "ai_unchecked":
-        return at("review", waiting="a person checks the AI pictures (walk_review.py ai-check)", note=msg[:200])
+        return at(AT_END, note=msg[:200])
     if fails and rounds >= 2:
-        return at("review", waiting="the operator accepts or reopens (walk_review.py accept / reopen)",
-                  note="%d fail(s) after two rounds" % len(fails))
+        return at(AT_END, note="%d fail(s) after two rounds: a person accepts or reopens (walk_review.py accept / reopen)" % len(fails))
     if kind == "failing":
         return at("fix", ["fix"], note="%d open fail(s): %s" % (len(fails), "; ".join(fails)[:160]))
     return at("review", ["review"], note="walk review " + kind)
@@ -316,7 +319,7 @@ def state_of(course, module, ai=None, composed=None):
 def evaluate(course, module, s):
     """state_of, and a module whose files cannot be read is said so instead of ending the run's table"""
     try:
-        return state_of(course, module, s.get("ai"), s["composed"])
+        return state_of(course, module, s["composed"])
     except Exception as why:                                    # noqa: BLE001
         return {"module": module, "stage": "unreadable", "jobs": [], "waiting": "read the error", "note": repr(why)[:200]}
 
@@ -370,8 +373,9 @@ def course_row(course):
     ok = course_gate.approval(arch)
     if not arch or not ok or ok["ilo_map_hash"] != course_gate.current_hash(course)[0]:
         page = os.path.isfile(os.path.join(course, workspace.REVIEW, "ARCHITECTURE_REVIEW.html"))
+        page = page and course_mode.manual(course)
         return {"stage": "outcomes", "jobs": [] if page and arch else ["outcomes"],
-                "waiting": "the expert approves the Stage 2 page and each Sub-ILO proposal" if page and arch else "",
+                "waiting": "the expert approves the course plan (Stage 2 page)" if page and arch else "",
                 "note": "the outcomes are not approved"}
     return {"stage": "modules", "jobs": [], "waiting": "", "note": ""}
 
@@ -397,7 +401,7 @@ def snapshot(course, s, only=None):
             row = kept[str(m)]
         table.append(row)
     s["table"], s["course"] = table, course_row(course)
-    s["decks"] = decks_digest(course, mods) if table and all(r["stage"] == "complete" for r in table) else ""
+    s["decks"] = decks_digest(course, mods) if table and all(r["stage"] in FINISHED for r in table) else ""
     s["as_of"] = time.time()
     return table
 
@@ -434,7 +438,7 @@ def table_lines(s):
     lines = ["%-6s %-14s %-17s %s" % ("module", "stage", "last file", "blocks it")]
     for r in rows:
         lines.append("%-6s %-14s %-17s %s" % (cs.mid(r["module"]), r["stage"], when(r.get("activity")), blocker(s, r)[:200]))
-    done = sum(r["stage"] == "complete" for r in rows)
+    done = sum(r["stage"] in FINISHED for r in rows)
     c = s.get("course") or {}
     if c.get("stage") not in (None, "modules"):
         lines.append("course: %s - %s" % (c["stage"], c.get("waiting") or c.get("note")))
@@ -446,15 +450,12 @@ def render(course, s):
     me = 'python "%s"' % os.path.join(HERE, "run_status.py").replace("\\", "/")
     c = course.replace("\\", "/")
     flags = " --wave %d --builds %d" % (s["limits"]["wave"], s["limits"]["builds"])
-    if s.get("ai"):
-        flags += ' --ai "%s" --for "%s"' % (s["ai"]["session"], s["ai"]["for"])
     lines = ["# Run status", "", "Written by run_status.py, %s. Do not edit." % when(s.get("as_of")), "",
              "## To go on (a coordinator session: run this, start the agents it lists, end your turn)", "",
              "    %s next \"%s\"%s" % (me, c, flags), "",
              "Rules: orchestration/GUIDE.md and RUN_RULES.md of this factory. Module 1 first: %s." % (
-                 "looked at by %s" % s["first_ok"] if s.get("first_ok") else
-                 "the others start once it is signed and the owner has looked (next --first-ok \"<owner>\"; a course with "
-                 "other modules already built is past this)"), "",
+                 "in manual mode the others start once the expert has checked it (course_mode.py --first-module-ok)"
+                 if course_mode.manual(course) else "the others start once its review is signed (automatic mode)"), "",
              "## Modules", "", "```"] + table_lines(s) + ["```", ""]
     for title, d, say in (("Claimed", s["claims"], lambda v: "%s since %s" % (v["by"], when(v["at"]))),
                           ("Blocked", s["blocked"], lambda v: "%s: %s" % (v["by"], v["note"])),
@@ -514,15 +515,13 @@ def workflow_prompts(args):
     return json.loads(r.stdout)
 
 
-def args_for(course, mods, ai):
+def args_for(course, mods):
     title = str((load(workspace.claude_path(course, "intake.json"), {}) or {}).get("course_name") or
                 os.path.basename(workspace.master_of(course)))
     a = {"master": workspace.master_of(course).replace("\\", "/"), "title": title, "factory": CF.replace("\\", "/"),
          "first_ok": True, "wave": 99}
     if mods:
         a["modules"] = mods
-    if ai:
-        a["ai"] = ai
     return a
 
 
@@ -536,18 +535,18 @@ def footer(course, module, job):
             % (me, where, me, where, me, where))
 
 
-def brief(course, module, job, ai=None, rounds=0):
+def brief(course, module, job, rounds=0):
     """-> (the brief's text, the model): build_course.js's own prompt for this job, its placeholders filled from the files"""
     if job in COURSE_JOBS:
         mods = [m for m in modules(course) if m != "final"]
         if job == "package":
-            p = workflow_prompts(args_for(course, mods or [1], ai))["package"]
+            p = workflow_prompts(args_for(course, mods or [1]))["package"]
         else:
-            p = workflow_prompts(args_for(course, None, ai))["intake:kb" if job == "intake" else "outcomes"]
+            p = workflow_prompts(args_for(course, None))["intake:kb" if job == "intake" else "outcomes"]
         return p["prompt"] + footer(course, module, job), MODELS.get(p["model"], p["model"])
     n = FINAL_STAND_IN if module == "final" else module
-    got = workflow_prompts(args_for(course, [n], ai if job in ("approve", "script-fix") else None))
-    label = {"shelf": "shelf", "script": "script", "facts": "facts", "cold": "cold", "script-fix": "script-fix", "approve": "script-fix",
+    got = workflow_prompts(args_for(course, [n]))
+    label = {"shelf": "shelf", "script": "script", "facts": "facts", "cold": "cold", "script-fix": "script-fix",
              "pictures": "pictures", "picture-check": "picture-check", "build": "build", "compose": "compose3d",
              "review": "visual2" if rounds else "visual", "fix": "fix"}[job]
     failed = pictures(course, module)[1] if job == "pictures" and os.path.isfile(cs.paths(course, module)["script"]) else []
@@ -585,18 +584,19 @@ def plan(course, s):
     table = s["table"]
     if not table:
         return [], ["architecture.json names no module"]
-    if all(r["stage"] == "complete" for r in table):
+    if all(r["stage"] in FINISHED for r in table):
         due = s["decks"] and s["package"].get("decks") != s["decks"]
         return ([(None, "package")] if due and "package" not in taken else []), []
     why = []
     first, rest = table[0], table[1:]
     others_built = any(build_record(course, r["module"]) for r in rest)
-    if first["stage"] != "complete" and not others_built:
+    if first["stage"] not in FINISHED and not others_built:
         rows = [first]
         if rest:
             why.append("%s is built and looked at before any other module starts" % cs.mid(first["module"]))
-    elif rest and not s.get("first_ok") and not others_built:
-        return [], ["the owner looks at %s's deck first; then: next --first-ok \"<owner>\"" % cs.mid(first["module"])]
+    elif rest and course_mode.first_module_waits(course) and not others_built:
+        return [], ["manual mode: the expert checks %s's deck first; then: course_mode.py <course> --first-module-ok --by "
+                    "\"<name>\"" % cs.mid(first["module"])]
     else:
         rows = table
     claimed = {k.rpartition(":")[0] for k in s["claims"] if ":" in k}
@@ -649,7 +649,7 @@ def proven(course, module, job, s):
     script = load(cs.paths(course, module)["script"])
     if not isinstance(script, dict) or not script.get("screens"):
         return "there is no script"
-    row = state_of(course, module, s.get("ai"), s["composed"])
+    row = state_of(course, module, s["composed"])
     now = "it is at: %s (%s)" % (row["stage"], row["note"] or row["waiting"])
     if job == "script":
         return "" if row["stage"] != "script" else now
@@ -666,8 +666,6 @@ def proven(course, module, job, s):
             return ""
         return "" if not facts(course, module, script)[1] and not readiness(course, module)[1] else \
             "the script is unchanged and findings are open"
-    if job == "approve":
-        return "" if approved(script) else "the script is not approved"
     if job == "pictures":
         if not placed(sheet_of(course, module)):
             return "the build sheet places no picture or figure"
@@ -767,9 +765,6 @@ def main(argv=None):
         if name == "next":
             p.add_argument("--wave", type=int)
             p.add_argument("--builds", type=int)
-            p.add_argument("--first-ok", metavar="OWNER", nargs="?", const="the owner")
-            p.add_argument("--ai", help="the session that decides for the expert, only on the owner's word")
-            p.add_argument("--for", dest="expert")
         if name in ("claim", "done", "blocked"):
             p.add_argument("--module")
             p.add_argument("--job", required=True, choices=JOBS)
@@ -790,19 +785,11 @@ def main(argv=None):
         print("\n".join(lines))
         return code
     if o.cmd == "next":
-        if bool(o.ai) != bool(o.expert):
-            print("Not done - --ai and --for go together")
-            return 2
-
         def change(s):
             if o.wave:
                 s["limits"]["wave"] = max(1, o.wave)
             if o.builds:
                 s["limits"]["builds"] = max(1, o.builds)
-            if o.first_ok:
-                s["first_ok"] = o.first_ok
-            if o.ai:
-                s["ai"] = {"session": o.ai, "for": o.expert}
 
         s = refresh(course, o.minutes, change=change)
         jobs, why = plan(course, s)
@@ -810,7 +797,7 @@ def main(argv=None):
         print("%d job(s) can start now" % len(jobs))
         for module, job in jobs:
             rounds = review(course, module)[1] if job == "review" else 0
-            text, model = brief(course, module, job, s.get("ai"), rounds)
+            text, model = brief(course, module, job, rounds)
             print("\n===== %s | %s | model: %s =====\n%s" % (
                 "course" if module is None else cs.mid(module), job, model, text))
         for x in why:

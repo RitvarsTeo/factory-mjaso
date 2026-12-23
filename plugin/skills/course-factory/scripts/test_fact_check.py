@@ -221,15 +221,15 @@ def main():
         st, _, _ = fc.prepare(c, 1)
         forty = next(cid for cid, r in st["claims"].items() if "40 bar" in r["text"])
         fc.judge(c, 1, [{"id": forty, "verdict": "not_found", "fix": "cut"}])
+        sp = cs.paths(c, 1)["script"]
+        before = cs.load(sp)
+        cs.save(sp, dict(before, status="approved", approved_by="Anna", approved_hash=cs.content_hash(before)))
         buf_code = fc.main(["fixes", c, "--module", "1", "--apply"])
-        check("attended, fixes --apply is refused: the operator sees the changes first", buf_code == 2)
-        os.environ["NOVIKONTAS_AUTO_BUILD"] = "1"
-        try:
-            code = fc.main(["fixes", c, "--module", "1", "--apply"])
-        finally:
-            del os.environ["NOVIKONTAS_AUTO_BUILD"]
+        check("words a person approved: fixes --apply is refused, they see the changes first", buf_code == 2)
+        cs.save(sp, before)
+        code = fc.main(["fixes", c, "--module", "1", "--apply"])
         after = cs.load(cs.paths(c, 1)["script"])
-        check("an unattended build applies the cuts itself (nobody there to say yes)", code == 0
+        check("words nobody approved yet: the cuts go in at once", code == 0
               and "40 bar" not in after["screens"][0]["text"] and "18 bar" in after["screens"][0]["text"]
               and not os.path.isfile(cs.paths(c, 1)["pending"]), after["screens"][0])
         check("... and every finding is said in Latvian and Russian too",

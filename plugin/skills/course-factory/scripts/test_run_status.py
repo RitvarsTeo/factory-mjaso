@@ -109,8 +109,7 @@ with tempfile.TemporaryDirectory() as tmp:
     put(cs.readiness_path(c, 1), {"script_hash": "older", "findings": [finding]})
     check("the script changed since that finding: read again", stage()["jobs"] == ["cold"], stage())
     put(cs.readiness_path(c, 1), {"script_hash": "older", "findings": []})
-    check("reviewed and clean: the expert approves, no job", stage()["jobs"] == [] and "expert" in stage()["waiting"], stage())
-    check("...the AI only when it was told to decide", stage(ai={"session": "x", "for": "y"})["jobs"] == ["approve"])
+    check("reviewed and clean: on to its pictures, nobody's yes is waited for", stage()["jobs"] == ["pictures"] and not stage()["waiting"], stage())
     script_of(c, 1)
     check("approved, nothing placed: pictures", stage()["jobs"] == ["pictures"], stage())
     build = os.path.join(c, "working_claude", "script", "M01.build.json")
@@ -127,7 +126,8 @@ with tempfile.TemporaryDirectory() as tmp:
     build_of(c, 1, sign=True, fails=["stop 1: cut"])
     check("a signed fail, first round: fix", stage()["jobs"] == ["fix"], stage())
     build_of(c, 1, sign=True, rounds=2, fails=["stop 1: cut"])
-    check("a fail after two rounds is the operator's", stage()["jobs"] == [] and "operator" in stage()["waiting"], stage())
+    check("a fail after two rounds is a person's, with the finished course: it holds no other module up",
+          stage()["jobs"] == [] and stage()["stage"] == rs.AT_END and not stage()["waiting"] and "accepts" in stage()["note"], stage())
     rf = walk_review.review_file(c, 1)
     rev = json.load(io.open(rf, encoding="utf-8"))
     rev["per_unit"] = True
@@ -149,8 +149,12 @@ with tempfile.TemporaryDirectory() as tmp:
     script_of(c, 1)
     build_of(c, 1, sign=True)
     jobs, why = jobs_of(c)
-    check("module 1 signed: the others wait for the owner's look", jobs == [] and "--first-ok" in why[0], (jobs, why))
-    jobs, why = jobs_of(c, first_ok="owner", limits={"wave": 2, "builds": 1})
+    check("module 1 signed, automatic mode: the others start", [m for m, _ in jobs] == [2, 3, 4], (jobs, why))
+    rs.course_mode.keep(c, mode="manual", by="owner")
+    jobs, why = jobs_of(c)
+    check("manual mode: they wait for the expert's check of module 1", jobs == [] and "--first-module-ok" in why[0], (jobs, why))
+    rs.course_mode.keep(c, first_module={"by": "expert", "on": "2000-01-01"})
+    jobs, why = jobs_of(c, limits={"wave": 2, "builds": 1})
     check("then at most --wave modules", jobs == [(2, "script"), (3, "script")], jobs)
     for n in (2, 3, 4):
         script_of(c, n)
@@ -216,7 +220,7 @@ with tempfile.TemporaryDirectory() as tmp:
         c = course_in(tmp, "briefs", 2)
         script_of(c, 1, approve=False)
         for job, must in (("shelf", "photo_shelf.py"), ("script", "Write module 1's content script"), ("facts", "fact-checker"),
-                          ("cold", "task-readiness"), ("script-fix", "Do NOT approve"), ("pictures", "Picture pass for module 1"),
+                          ("cold", "task-readiness"), ("script-fix", "Never approve the script"), ("pictures", "Picture pass for module 1"),
                           ("picture-check", "You did NOT pick them"), ("build", "BUILDER_CARD.md"), ("compose", "scene-composer"),
                           ("review", "sign-visual"), ("fix", "fix exactly them"), ("intake", "course_memory.py"),
                           ("outcomes", "Stage 2"), ("package", "compile_course.py")):
@@ -226,7 +230,8 @@ with tempfile.TemporaryDirectory() as tmp:
                   must in text and " claim " in text and "--job %s" % job in text and "@@" not in text, text[:400])
         check("a reader's model is the workflow's", rs.brief(c, 1, "cold")[1] == "sonnet" and rs.brief(c, 1, "build")[1] == "sonnet"
               and rs.brief(c, 1, "script")[1] == "the session's model")
-        check("the approval is the AI's only with --ai", "approve \"" in rs.brief(c, 1, "approve", {"session": "x", "for": "y"})[0])
+        check("no brief approves anything", not any("approve \"" in rs.brief(c, 1, j)[0] or "--by \"AI" in rs.brief(c, 1, j)[0]
+                                                    for j in ("script", "script-fix", "build")) and "Never use --approve" in rs.brief(c, None, "outcomes")[0])
         final = rs.brief(c, "final", "build")[0]
         check("the final assessment's brief names FINAL", "--module final" in final and "987" not in final, final[:400])
         r = subprocess.run([sys.executable, me, "next", c], capture_output=True, text=True, encoding="utf-8", timeout=180)

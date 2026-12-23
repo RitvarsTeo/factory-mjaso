@@ -21,7 +21,7 @@
     pedagogy_review.py proposals  --course <course>                          each proposal: programme words, new words, state
     pedagogy_review.py accept     --course <course> --module 4 --topic 4.1 --by "<expert>"   new words into the architecture
     pedagogy_review.py reject     --course <course> --module 4 --topic 4.1 --by "<expert>" --said "<why>"   programme words back
-    pedagogy_review.py accept-all --course <course> --ai "<session>" --for "<expert>"
+    pedagogy_review.py accept-all --course <course>       every open one taken as proposed, waiting for approval (automatic mode)
                                   the orchestrating AI accepts every open one for the expert, recorded as the AI's, and
                                   lists them in working_claude\\AI_ACCEPTED_SUB_ILOS.md for the expert's later review
   Each answer is checked by code before it is attached to its outcome; one that fails is not saved and the failed
@@ -1108,9 +1108,9 @@ def write_ai_list(course):
     owner reviews later, and the commands to reject one."""
     rows = [p for p in (proposals(course) or []) if p["state"] == "accepted-by-ai"]
     path = workspace.claude_path(course, AI_LIST)
-    L = ["# Sub-ILOs the AI accepted for the expert", "",
-         "Accepted by the orchestrating AI on the expert's behalf, so the build could go on. Each is still the expert's to "
-         "reject; rejecting puts the programme's own words back:", "",
+    L = ["# Sub-ILOs taken as proposed, waiting for approval", "",
+         "Nobody has approved these words yet: they were taken so the course could be built. Rejecting one puts the "
+         "programme's own words back:", "",
          "    pedagogy_review.py reject --course <course> --module N --topic T --by \"<expert>\" --said \"<why>\"", ""]
     if not rows:
         L.append("None.")
@@ -1154,12 +1154,10 @@ def cmd_verdict(course, a, state):
     return 0
 
 
-def cmd_accept_all(course, a):
-    """The orchestrating AI accepts every open proposal on the expert's behalf - only when told to (an overnight run
-    with the owner away). Each verdict names the AI and the expert; the list goes to AI_ACCEPTED_SUB_ILOS.md."""
-    if not (a.ai.strip() and a.for_expert.strip()):
-        print("Stopped - name the AI (--ai) and the expert it accepts for (--for).")
-        return 2
+def take_all(course):
+    """automatic mode (course_mode.py): every open proposal is taken so the course can be built, signed by nobody - "waiting
+    for approval" - and listed in AI_ACCEPTED_SUB_ILOS.md for the person who approves the finished course."""
+    import course_mode
     got = proposals(course)
     if got is None:
         print("Stopped - not started yet: pedagogy_review.py draft --course <course>.")
@@ -1168,14 +1166,13 @@ def cmd_accept_all(course, a):
     for p in got:
         if p["state"] != "open":
             continue
-        err = _verdict(course, p["n"], p["id"], "accepted-by-ai", "AI (%s) for %s" % (a.ai.strip(), a.for_expert.strip()),
-                       on_behalf=a.for_expert)
+        err = _verdict(course, p["n"], p["id"], "accepted-by-ai", course_mode.WAITING)
         if err:
             print("  not accepted - " + err)
             continue
         done += 1
     path, n = write_ai_list(course)
-    print("Accepted %d proposal(s) for %s, recorded as the AI's. The expert reviews them later:\n    %s" % (done, a.for_expert.strip(), path))
+    print("Took %d Sub-ILO proposal(s) as written - %s:\n    %s" % (done, course_mode.WAITING, path))
     return 0
 
 
@@ -1251,9 +1248,6 @@ def main(argv=None):
             s.add_argument("--topic", required=True)
             s.add_argument("--by", required=True)
             s.add_argument("--said", default="")
-        if name == "accept-all":
-            s.add_argument("--ai", required=True, help="the orchestrating AI session that accepts")
-            s.add_argument("--for", dest="for_expert", required=True, help="the expert it accepts for")
     g = sub.add_parser("golden")
     g.add_argument("--set", required=True)
     g.add_argument("--packet")
@@ -1267,7 +1261,7 @@ def main(argv=None):
     if x.cmd in ("accept", "reject"):
         return cmd_verdict(course, x, "accepted" if x.cmd == "accept" else "rejected")
     if x.cmd == "accept-all":
-        return cmd_accept_all(course, x)
+        return take_all(course)
     if x.cmd == "draft":
         return draft(course, elevation=x.elevation)
     if x.cmd == "expert":

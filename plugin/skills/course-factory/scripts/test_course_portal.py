@@ -653,7 +653,7 @@ def main():
             code = cp.cmd_watch_once()
             args = json.load(io.open(os.path.join(tmp, "args.json"), encoding="utf-8"))
             check("a queued course: claimed, Claude Code runs unattended in the course folder with the expert's name",
-                  code == 0 and queue[0]["stage"] == "building" and args[0] == "-p" and "Anna Liepa (Ready in editor)" in args[1]
+                  code == 0 and queue[0]["stage"] == "building" and args[0] == "-p" and "Anna Liepa pressed" in " ".join(args[1].split()) and "Approve nothing" in args[1]
                   and os.path.samefile(io.open(os.path.join(tmp, "cwd.txt")).read(), workspace_master(c)), (code, args[:2]))
             check("... edits accepted without asking, paid pictures and git push refused",
                   "acceptEdits" in args and "mcp__plugin_nano-banana_nano-banana__generate_image" in args and "Bash(git push:*)" in args, args)

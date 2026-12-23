@@ -767,8 +767,8 @@ NO_MODULES = re.compile(r"no module folders named module01|course_map\.js lists 
 
 def draft_clean_line(m, expected, module):
     return ("DRAFT CLEAN %s - every check passed but the approval, and what follows from it (%s); the deck and the task pages are "
-            "walked: walk_review.py prepare <course> --module %s. A draft is never packaged or uploaded - approve the script and "
-            "build again for PASS" % (m, ", ".join(sorted(expected)), module))
+            "walked: walk_review.py prepare <course> --module %s. A draft is never packaged or uploaded - "
+            "build it without --draft for PASS" % (m, ", ".join(sorted(expected)), module))
 
 
 def draft_only(out, drafts=(), every=False):
@@ -897,10 +897,12 @@ def short_audits(out):
 
 
 def draft_stop(course, module):
-    """a build without --draft of a script that is not approved, or changed since its approval -> the line that stops it in
-    the first second (the compile refused it, or the words check failed on it, minutes later). None: approved, or no
-    script yet (the compiler says what is missing)"""
+    """a build without --draft of a script no person approved: the checks of an approval run here, once, and what passes is
+    built "waiting for approval" (content_script.cmd_clear, course_mode.py) -> the lines that stop the build in the first
+    second, or None: it may be built, or there is no script yet (the compiler says what is missing)"""
+    import contextlib
     import content_script as cs
+    import course_mode
     try:
         path = cs.paths(course, module)["script"]
         script = cs.load(path) if os.path.isfile(path) else None
@@ -908,12 +910,18 @@ def draft_stop(course, module):
         return None
     if script is None:
         return None
-    if script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script):
+    first = course_mode.numbered(course)[:1]
+    if first != [cs.module_key(module)] and course_mode.first_module_waits(course):
+        return ("Stopped - manual mode: module %s is built and checked by the expert before any other is built. After their yes: "
+                "course_mode.py <course> --first-module-ok --by \"<name>\"" % (first[0] if first else 1))
+    if cs.approved(script) or cs.cleared(script) and not cs.basis_changes(course, script):
         return None
-    why = "changed since its approval" if script.get("status") == "approved" else "not approved"
-    return ("Stopped - script is draft - approve first (content_script.py approve <course> --module %s --by \"<name>\"): "
-            "the content script of %s is %s, and the deck is built only from approved words (L29). For a preview build, "
-            "add --draft." % (module, cs.mid(module), why))
+    said = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")     # a real text stream: the checks' modules set it up as they load
+    with contextlib.redirect_stdout(said):
+        code = cs.cmd_clear(course, module)
+    said.seek(0)
+    return None if code == 0 else "Stopped - the script of %s has not passed its checks, so nothing is built from it (a preview: " \
+                                  "--draft).\n%s" % (cs.mid(module), said.read().strip())
 
 
 def pull_first(course):
@@ -1069,7 +1077,7 @@ def build(argv=None):
     if not o.draft and os.path.isfile(cs.paths(course, o.module)["script"]):
         script = cs.load(cs.paths(course, o.module)["script"])
         changed = cs.basis_changes(course, script) \
-            if script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script) else []
+            if cs.cleared(script) else []
         if changed:                  # the expert changed a Sub-ILO or the outcome review after the script was approved
             print(cs.course_gate.basis_message(o.module, changed, "built"))
             return 2
@@ -1540,6 +1548,8 @@ def walk_gate(course, module, alone):
     under MODULE CLEAN - the workflow's walk judge takes it from there"""
     walk_review = walk_review_py()
     w_ok, w_kind, w_msg = walk_review.verify(course, module)
+    if w_kind == "ai_unchecked":                       # a person's look, with the course's one approval (course_mode.py)
+        return "", "WALK REVIEW - passed; waiting for approval: " + w_msg
     if not alone:
         return "", "WALK REVIEW - %s" % (w_msg if w_ok else "%s: %s\n  %s" % (w_kind, w_msg, WALK_NEXT % (module, module)))
     if w_ok:

@@ -23,13 +23,12 @@ the course-factory skill folder.
 A coordinator session runs `run_status.py next <course> [--wave 4] [--builds 1]`, starts the agents it lists with the
 brief and model given, and ends its turn; a fresh session for the next wave, going on from `working_claude/RUN_STATUS.md`.
 Agents report with `run_status.py claim / done / blocked`, never by messages between sessions. `status` shows each
-module's stage, `stalled` what stopped writing. `--ai "<session>" --for "<expert>"`
-offers the approvals too.
+module's stage, `stalled` what stopped writing.
 
 ## The rules that hold it together
 
 - **Everything shared is decided at stage 2**: minutes per module, module split, ILO map, Sub-ILO wording.
-  `scripts/course_gate.py` refuses a module until the page is approved and the KB exists.
+  `scripts/course_gate.py` refuses a module until the page passed its checks (manual mode: is approved) and the KB exists.
 - **One slide changed after the build: `scripts/slide.py`.** Words (propose, apply, fact check, approve), picture, layout,
   focus and the build of that slide in one command; a step that stops says so.
 - **No KB, no script**, unless there is no source file at all.
@@ -42,8 +41,8 @@ offers the approvals too.
   <course>`. The pin holds while a job is claimed or a build runs (`--blocks-every-module "<why>"` overrides).
 - **One agent, one folder.** A module's agents write only that module's files; course pages, package and publish are
   the coordinator's alone.
-- **The owner looks at the first module before the rest are built** (`next --first-ok`): a fault in a layout or rule is
-  fixed in the factory once.
+- **The first module is built and reviewed alone**: a fault in a layout or rule is fixed once, not in every module. In
+  manual mode the expert checks it too before the others start (`course_mode.py --first-module-ok --by`).
 - **Photographs before the words (stage 2b).** The skeleton plans a photo slide where the shelf holds a kept photograph,
   a figure where it does not; the writer writes on what the photo shows. Stage 3c looks only for what is still missing.
 - **Pictures before the build (stage 3c), about 2 minutes a picture.** One pass finds every picture; the builder only
@@ -66,19 +65,15 @@ offers the approvals too.
   still fails goes on the operator's list (`walk_review.py accept` / `reopen` are the operator's own).
 - **After the build:** `fix/GUIDE.md`. **Every session's job rules:** `RUN_RULES.md`.
 
-## The expert's decisions, and the AI standing in
+## Who approves, and when
 
-The expert accepts the Stage 2 page, each Sub-ILO proposal and each script; Main ILOs never change. When the owner has
-said the AI decides for an expert, it does and records it:
+`scripts/course_mode.py` (SKILL.md, "Manual or automatic"). A run records no approval in anybody's name; Main ILOs never
+change, and a Sub-ILO taken as proposed is on the list a person approves at the end.
 
-    pedagogy_review.py accept-all --course <course> --ai "<session>" --for "<expert>"
-    make_architecture_page.py --course <course> --approve --by "AI (<session>) for <expert>"
-    content_script.py approve <course> --module N --by "AI (<session>) for <expert>"
-
-`working_claude/AI_ACCEPTED_SUB_ILOS.md` lists them; the expert may reject any later.
+`working_claude/AI_ACCEPTED_SUB_ILOS.md` lists those; the expert may reject any.
 
 ## Visual review rubric (stage 5)
 
 Gate 5 (what a trainee sees broken, empty, repeated or missing) and gate 6 (instructor-only matter on a trainee screen)
-fail; gate 7 is a person's check of every AI picture (`walk_review.py ai-check`). Full wording: `walk_review.py`
+fail; gate 7, a person's check of every AI picture, comes with the course's approval (`course_mode.py`). Full wording: `walk_review.py`
 (`VISUAL_RUBRIC`, `VISUAL_GATES`).

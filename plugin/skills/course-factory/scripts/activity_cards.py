@@ -65,6 +65,9 @@ def load(course, mid):
     return d if isinstance(d, dict) else {"_broken": True}
 
 
+NOT_APPROVED = "the cards are not approved, or changed since"
+
+
 def cards_hash(doc):
     keep = {k: v for k, v in doc.items() if k != "approved"}
     return hashlib.sha256(json.dumps(keep, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
@@ -72,7 +75,7 @@ def cards_hash(doc):
 
 def approved(doc):
     a = doc.get("approved")
-    return isinstance(a, dict) and bool(str(a.get("by") or "").strip()) and a.get("hash") == cards_hash(doc)
+    return isinstance(a, dict) and cs.course_mode.person(a.get("by")) and a.get("hash") == cards_hash(doc)
 
 
 def of(doc, sid):
@@ -195,17 +198,25 @@ def problems_of(course, mid, script, doc):
             if told:
                 out.append((sid, "%s gives the answer away: \"%s\"" % (name, told[:90])))
     if any(of(doc, s.get("id")) for s in acts) and not approved(doc):
-        out.append(("", "the cards are not approved, or changed since - they are printed with DRAFT on them "
+        out.append(("", NOT_APPROVED + " - they are printed with DRAFT on them "
                         "(activity_cards.py approve --module %s --by)" % (mid[1:].lstrip("0") if mid != "FINAL" else "final")))
     return out
 
 
 def problems(course, module=None):
-    """["M05 a01: ..."] over the course's approved scripts; the modules still being written are not judged"""
+    """["M05 a01: ..."] over the course's finished scripts; the modules still being written are not judged, and cards that only
+    wait for their approval are the final approval's (course_mode.py), not a fault"""
     import instructor_led as il
     return ["%s%s: %s" % (mid, " " + sid if sid else "", p) for mid, script in il.scripts(course)
-            if (module is None and script.get("status") == "approved") or mid == module
-            for sid, p in problems_of(course, mid, script, load(course, mid))]
+            if (module is None and cs.cleared(script)) or mid == module
+            for sid, p in problems_of(course, mid, script, load(course, mid)) if NOT_APPROVED not in p]
+
+
+def unapproved(course):
+    """the modules whose printed cards wait for a person, as course_mode.py names them"""
+    import instructor_led as il
+    return [cs.module_key(mid) for mid, script in il.scripts(course)
+            if any(NOT_APPROVED in p for _, p in problems_of(course, mid, script, load(course, mid)))]
 
 
 def asked_of(course):
@@ -315,7 +326,7 @@ def cmd_approve(course, module, by):
     if not script or not doc or doc.get("_broken"):
         print("activity_cards: no readable script or cards/%s.json" % module)
         return 1
-    bad = [(sid, p) for sid, p in problems_of(course, module, script, doc) if "not approved, or changed since" not in p]
+    bad = [(sid, p) for sid, p in problems_of(course, module, script, doc) if NOT_APPROVED not in p]
     if bad:
         for sid, p in bad:
             print("PROBLEM: %s %s: %s" % (module, sid, p))

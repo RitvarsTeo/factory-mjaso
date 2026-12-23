@@ -794,9 +794,9 @@ AUTO_PROMPT = """You are the NOVIKONTAS course factory, running unattended on th
 The course in this folder - "{title}" ({course_id}) - was answered in the training app's editor, and {expert} pressed
 Ready on its pedagogy. Their answers are already in working_claude (pedagogy_review.json, architecture.json,
 FEEDBACK_LOG.md). Use the course-factory skill and build the whole course now, by its "Auto build" rules: carry out every
-expert note and write its done, render the pedagogy documents, approve Stage 2 and every module's content script with
---by "{expert} (Ready in editor)", build every module, compile COURSE.html and run the factory's checks, fixing what they
-find. Nobody is there to answer: never stop to ask - write the question in working_claude/OPEN_EXPERT_QUESTIONS.md and
+expert note and write its done, make the course plan's page (make_architecture_page.py: it records itself), build every module, compile COURSE.html and run the factory's checks, fixing what they
+find. Approve nothing, in nobody's name: the build runs the checks of an approval itself, and the finished course waits
+for one approval by a person (course_mode.py). Nobody is there to answer: never stop to ask - write the question in working_claude/OPEN_EXPERT_QUESTIONS.md and
 carry on with the factory's best choice. Generate no paid pictures or videos. Fill the picture spaces from the free
 sources, in the order of SKILL.md "Auto build"; a space nobody could fill keeps its brief and does not stop the build.
 Never push to git and never change a file outside this folder. End with one line: AUTO BUILD DONE (AUTO BUILD DONE -
@@ -839,6 +839,10 @@ def cmd_import(course, pending=(), accepted=()):
               "this draft is published" % len(pending)] + list(pending)[:40]) if pending else []
     if accepted:
         notes += ["Walk review: %d fail(s) nobody fixed - the operator accepted them as they are" % len(accepted)] + list(accepted)[:40]
+    waits = course_mode.waiting(course)
+    if waits:
+        notes = ["WAITING FOR APPROVAL - do not publish this draft before a person has approved the course (course_mode.py): "
+                 "%d thing(s)" % len(waits)] + course_mode.listed(course, waits)[1:40] + notes
     run =subprocess.run(node + [os.path.join(HERE, "course_import.mjs"), folder, p["course_id"]], capture_output=True,
                          text=True, encoding="utf-8", errors="replace", env=dict(os.environ, NOVIKONTAS_IMPORT_NOTES=json.dumps(notes)),
                          stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -902,12 +906,12 @@ def _walked(course):
 
 def walk_problems(course):
     """the walk review (walk_review.py) of every built module with a deck, the final assessment too: missing, stale,
-    incomplete or failing stops the upload. -> ["walk review missing for M03 - ...", ...]"""
+    incomplete or failing stops the upload; an AI picture nobody has looked at waits for the course's approval. -> ["walk review missing for M03 - ...", ...]"""
     walk_review, work, nums = _walked(course)
     out = []
     for n in nums:
-        ok, _kind, msg = walk_review.verify(work, n)
-        if not ok:
+        ok, kind, msg = walk_review.verify(work, n)
+        if not ok and kind != "ai_unchecked":
             out.append(msg)
     return out
 

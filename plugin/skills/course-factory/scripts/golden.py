@@ -111,7 +111,7 @@ def add(home, course, m, name):
         print("Stopped - module %d of %s is not a built module" % (m, course))
         return 2
     script = cs.load(sp)
-    if script.get("status") != "approved" or script.get("approved_hash") != cs.content_hash(script):
+    if not cs.cleared(script):
         print("Stopped - module %d's script is not approved as it stands: a golden module is finished work" % m)
         return 2
     all_ = cards(home)

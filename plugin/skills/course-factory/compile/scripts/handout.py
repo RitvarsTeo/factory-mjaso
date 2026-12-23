@@ -201,7 +201,7 @@ def build(course, n, mdir, course_title, lang):
     if not os.path.isfile(sp):
         return None
     script = cs.load(sp)
-    if script.get("status") != "approved":
+    if not cs.cleared(script):
         return None
     script["title"] = cs.english_title(course, n, script.get("title"))
     try:

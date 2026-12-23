@@ -1237,6 +1237,13 @@ def ai_check(course, module, by, built_by=None, how=""):
     return 0, ["walk_review: %s - %s checked %d AI picture(s) (%s)" % (d.name, str(by).strip(), len(pics), ", ".join(pics))]
 
 
+def ai_check_all(course, module, by):
+    """the final approval's part of it (course_mode.py): the AI pictures of one module, checked by the person who approves"""
+    code, lines = ai_check(course, module, by, how="with the approval of the finished course")
+    print("\n".join(lines))
+    return code
+
+
 def full_size(d, wdir, unit):
     """the full-size picture a hard gate is judged on: a slide's last stop (its fullest state), a question as asked, a task
     page's last screen"""
@@ -1435,9 +1442,7 @@ def sign_visual(course, module, review_path, built_by=None):
         if why:
             return 2, ["walk_review: " + why]
         pending = ai_unchecked(course, d.module)
-        return (1 if pending else 0), ["walk_review: %s - nothing changed since the last review; every verdict stands" % d.name] + (
-            ["walk_review: NOT DONE - %s: %s not checked by a person; ai-check <course> --module %s --by \"<name>\"" % (
-                d.name, ", ".join(pending), d.module)] if pending else [])
+        return 0, ["walk_review: %s - nothing changed since the last review; every verdict stands" % d.name] + ai_waits(d, pending)
     tmp = os.path.join(walk_dir(course, d.module), "visual_signed.json")
     save_json(tmp, {"reviewed_by": rv["reviewed_by"], "built_by": rv.get("built_by"), "slides": slides})
     save_json(os.path.join(build_dir(course), "%s_visual_notes.json" % d.name),
@@ -1448,11 +1453,15 @@ def sign_visual(course, module, review_path, built_by=None):
         lines = lines + ["walk_review: fixed by the reviewer itself, not sent to the builder: %s" % "; ".join(
             "%s (%s) %s" % (m["unit"], m["kind"], m["what"]) for m in mine)]
     pending = ai_unchecked(course, d.module)
-    if pending:
-        lines = lines + ["walk_review: NOT DONE - %s: %s not checked by a person; ai-check <course> --module %s --by \"<name>\"" % (
-            d.name, ", ".join(pending), d.module)]
+    lines = lines + ai_waits(d, pending)
     lines = lines + ["walk_review: the list for the next writers and builders: %s" % seen_earlier(course)]
-    return (rc or 1 if pending else rc), lines
+    return rc, lines
+
+
+def ai_waits(d, pending):
+    """the line of a module whose AI pictures no person has looked at: it holds no build up, only the course's approval"""
+    return ["walk_review: %s - waiting for approval, with the finished course: the AI picture(s) %s (course_mode.py --approve, "
+            "or now: ai-check <course> --module %s --by \"<name>\")" % (d.name, ", ".join(pending), d.module)] if pending else []
 
 
 SEEN_FILE = "SEEN_IN_EARLIER_MODULES.md"

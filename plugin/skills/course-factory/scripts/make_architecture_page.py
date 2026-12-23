@@ -60,7 +60,8 @@ THE ILO MAP AND THE KNOWLEDGE BASE ARE APPROVED HERE (owner, 2026-10-16 - 2.42.0
 Making the page also writes working_claude/ilo_map.json (scripts/ilo_map.py) - one row per Sub-ILO per
 module - and the page shows it, with the knowledge-base decision from intake (a declined one stays on
 the page). --approve --by records the operator's "next" in architecture.json "approved", with a
-fingerprint of the ILO map. It is refused while no knowledge-base decision is recorded, a teaching
+fingerprint of the ILO map; in automatic mode (course_mode.py) making the page records it as "checked", with no
+name. It is refused while no knowledge-base decision is recorded, a teaching
 module has nothing in the map, a Main ILO is not verbatim, a programme text the course shows has no English
 rendering (L19), or a theory-as-activity proposal waits.
 No module's content script starts before it (scripts/course_gate.py).
@@ -88,6 +89,7 @@ sys.path.insert(0, HERE)
 import bloom_map  # noqa: E402  - what level the ILOs ask for and the tasks reach (L48)
 import ilo_map  # noqa: E402  - the ILO map, built from this page's own files (2.42.0)
 import rules  # noqa: E402  - one way to compare a share with its limit
+import course_mode  # noqa: E402  - who approves it, and when
 import course_gate  # noqa: E402  - no module starts before this page is approved (2.42.0)
 FAMILY_MARK = {"still": "▣", "moving": "▶", "interactive": "☝", "3d": "⬢", "video": "●"}
 MOVING = ("moving", "interactive", "3d", "video")
@@ -360,7 +362,8 @@ def gate_html(e, V, VP, P, g, EN=None):
     ok = g["approved"]
     out = ['<div class="card %s"><h3>%s</h3><p>%s</p></div>' % (
         "key" if g["fresh"] else "hot", e(P.t("ap_title")),
-        e(P.t("ap_done", by=ok["by"], on=ok.get("on", "")) if g["fresh"] else
+        e(P.t("ap_checked", on=ok.get("on", "")) if g["fresh"] and ok["by"] == course_mode.WAITING else
+          P.t("ap_done", by=ok["by"], on=ok.get("on", "")) if g["fresh"] else
           P.t("ap_stale", by=ok["by"], on=ok.get("on", "")) if ok else P.t("ap_wait")))]
     kb = g["kb"]
     if not kb:
@@ -796,6 +799,8 @@ def main(argv=None):
     import workspace
     x.course = workspace.work_folder(x.course)        # course\ beside the operator's material (L40)
     path = lambda given, name: given or workspace.claude_path(x.course, name)     # working_claude\ (L44)
+    if not x.check and not x.approve and course_mode.record(x.course).get("mode") == "automatic":
+        settle(x.course)
     try:
         prog, arch = load(path(x.programme, "programme.json")), load(path(x.architecture, "architecture.json"))
         pp = path(x.plan, "plan.json")
@@ -815,6 +820,7 @@ def main(argv=None):
             print("  (knowledge base) " + P.t("kb_declined", reason=g["kb"].get("reason", "")))
         print("  (ILO map) %d Sub-ILO row(s) in %d module(s); %s" % (
             len(g["rows"]), len({r["module"] for r in g["rows"]}),
+            course_mode.WAITING if g["fresh"] and g["approved"]["by"] == course_mode.WAITING else
             "approved by %s on %s" % (g["approved"]["by"], g["approved"].get("on", "")) if g["fresh"] else
             "approved earlier, but the Sub-ILOs changed since" if g["approved"] else "not approved yet"))
         for k, kw in a["suggestions"]:
@@ -837,16 +843,45 @@ def main(argv=None):
           % (out, len(a["modules"]), ("\n  It shows %d problem(s) at the top - they are for the operator to see before approving." % len(a["problems"]))
                                      if a["problems"] else "",
              ("\n  The ILO map is written beside it (%d Sub-ILO rows) - approved with the page:\n    %s" % (len(m["rows"]), ilo_map.path(x.course))) if m else ""))
+    if not g["fresh"] and not course_mode.manual(x.course):
+        x.by = ""
+        return approve(x, prog, arch, a, g, P, path(x.architecture, "architecture.json"))
+    if not g["fresh"] and course_gate.ready_signer(x.course):      # manual: the expert's own Ready, every row answered, is the yes
+        x.by = course_gate.ready_signer(x.course)
+        return approve(x, prog, arch, a, g, P, path(x.architecture, "architecture.json"))
     if not g["fresh"]:
         print("  When the operator says \"next\", record it - no module starts before:\n"
               "    make_architecture_page.py --course \"%s\" --approve --by \"<their name>\"" % x.course)
     return 0
 
 
+def settle(course):
+    """automatic mode, before the page is made: what a person would be asked at this stage is taken as proposed - each
+    Sub-ILO wording and each theory-as-activity line - marked as waiting for approval and listed for the one approval at the
+    end; and the experts' documents are written from the files as they are now"""
+    import active_plan
+    import pedagogy_review
+    if any(p["state"] == "open" for p in pedagogy_review.proposals(course) or []):
+        pedagogy_review.take_all(course)
+    if os.path.isfile(workspace_file(course, "architecture.json")):
+        arch, _ = active_plan.load(course)
+        keep = [i for i, (_, line) in active_plan.lines_of(arch).items() if status_of(line) == "proposed"]
+        if keep:
+            active_plan.record(course, keep, [], "taken as proposed (automatic mode)", course_mode.WAITING)
+    if not pedagogy_review.check(course)[0]:
+        pedagogy_review.render(course)
+
+
+def workspace_file(course, name):
+    import workspace
+    return workspace.claude_path(course, name)
+
+
 def approve(x, prog, arch, a, g, P, arch_path):
     """The operator's "next" on the Stage 2 page, recorded - the ILO map it approves is fingerprinted, so a later
-    change to any Sub-ILO stops new modules until the page is approved again (course_gate.py)."""
-    if not (x.by or "").strip():
+    change to any Sub-ILO stops new modules until the page is approved again (course_gate.py). With no name, from the page's
+    own run in automatic mode: the same checks, recorded as "checked" - waiting for approval."""
+    if x.approve and not (x.by or "").strip():
         print("Stopped - nothing was recorded. Say who approved the page: --approve --by \"<their name>\".")
         return 2
     must = list(g["problems"]) + [(k, kw) for k, kw in a["problems"]
@@ -860,10 +895,14 @@ def approve(x, prog, arch, a, g, P, arch_path):
     import ilo_elevation               # 2.142.0 - the three frameworks, enforced for a course judged by the elevation method
     lines += ilo_elevation.stage2_problems(x.course, prog, arch)
     if lines:
-        print("Stopped - the approval was NOT recorded. The page cannot be approved while:\n%s"
-              % "\n".join("  - " + s for s in lines))
+        print("Stopped - %s was NOT recorded. The page cannot be approved while:\n%s"
+              % ("the approval" if x.by else "the check", "\n".join("  - " + s for s in lines)))
         return 2
-    arch["approved"] = {"by": x.by.strip(), "on": date.today().isoformat(), "ilo_map_hash": g["hash"]}
+    if x.by:
+        arch["approved"] = {"by": x.by.strip(), "on": date.today().isoformat(), "ilo_map_hash": g["hash"]}
+        arch.pop("checked", None)
+    else:
+        arch["checked"] = {"on": date.today().isoformat(), "ilo_map_hash": g["hash"]}
     with io.open(arch_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(arch, f, ensure_ascii=False, indent=2)
         f.write("\n")
@@ -873,10 +912,10 @@ def approve(x, prog, arch, a, g, P, arch_path):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with io.open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(build(prog, arch, a, g))
-    print("Recorded: the Stage 2 page is approved by %s on %s - the module split, the hours and the ILO map (%d Sub-ILO rows).\n"
+    print("Recorded: the Stage 2 page %s on %s - the module split, the hours and the ILO map (%d Sub-ILO rows).\n"
           "  The modules can start now; each content script is written against its rows (ilo_map.py show <course> --module N).\n"
           "  Any later change to a Sub-ILO stops new modules until the page is approved again.%s"
-          % (x.by.strip(), date.today().isoformat(), len(g["rows"]),
+          % ("is approved by " + x.by.strip() if x.by else "passed its checks (%s)" % course_mode.WAITING, date.today().isoformat(), len(g["rows"]),
              ("\n  Still open, shown on the page: " + "; ".join(P.t(k, **kw) for k, kw in a["problems"])) if a["problems"] else ""))
     return 0
 
