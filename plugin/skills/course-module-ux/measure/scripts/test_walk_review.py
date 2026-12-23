@@ -1290,6 +1290,12 @@ def gate9_part(tmp):
     Path(wr.build_dir(course), "M01_last.json").write_text(json.dumps({"whole_inputs": h.hexdigest()[:16], "files": files}),
                                                          encoding="utf-8")
     check("the script and the build sheet as the last whole build passed them: signable", wr.whole_build_problem(course, 1) == "")
+    import build_module
+    script.write_text('{"status": "draft", "title": "T"}', encoding="utf-8")
+    Path(wr.build_dir(course), "M01_last.json").write_text(json.dumps({"whole_inputs": build_module.files_key(files), "files": files}),
+                                                         encoding="utf-8")
+    script.write_text('{"status": "checked", "title": "T", "checked_hash": "x"}', encoding="utf-8")
+    check("... as the build itself records them, and an approval after it changes nothing", wr.whole_build_problem(course, 1) == "")
     script.write_text('{"changed": 1}', encoding="utf-8")
     rc, lines = wr.sign(course, 1, reviewer(tmp, {"s01": True}), BUILDER)
     check("... changed since: sign is refused until one build passes",

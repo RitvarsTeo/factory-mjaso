@@ -1133,14 +1133,11 @@ def whole_build_problem(course, module):
     last = load_json(os.path.join(build_dir(course), "%s_last.json" % mid(canon(course, module))), {}) or {}
     if not last.get("whole_inputs") or not last.get("files"):
         return ""
-    h = hashlib.sha256()
-    for p in last["files"]:
-        try:
-            with open(p, "rb") as f:
-                h.update(f.read())
-        except OSError:
-            h.update(b"-")
-    if h.hexdigest()[:16] == last["whole_inputs"]:
+    folder = os.path.join(os.path.dirname(FACTORY_SCRIPTS), "compile", "scripts")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import build_module
+    if last["whole_inputs"] in (build_module.files_key(last["files"]), build_module.files_key(last["files"], bytes_only=True)):
         return ""
     return ("the script or the build sheet of %s changed since its last build that passed - build_module.py <course> "
             "--module %s first, then the sheet; a review is signed only on a deck a build passed" % (

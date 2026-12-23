@@ -388,8 +388,13 @@ def inputs_key(course, module, bytes_only=False):
     recorded it, from the files as they lie"""
     import content_script as cs
     import compile_module as cm
+    return files_key((cs.paths(course, module)["script"], cm.build_path(course, module)), bytes_only)
+
+
+def files_key(files, bytes_only=False):
+    """the key of these files (inputs_key); the review compares the files a build recorded with it (walk_review.py)"""
     h = hashlib.sha256()
-    for p in (cs.paths(course, module)["script"], cm.build_path(course, module)):
+    for p in files:
         try:
             raw = io.open(p, "rb").read()
             try:
