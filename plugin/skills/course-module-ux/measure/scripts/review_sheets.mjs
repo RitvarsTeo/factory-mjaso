@@ -885,6 +885,14 @@ const PLAYED = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 
   __rv.overlay = function(){ return 1; };
   __rv.answer = async function(good){ var r = await __play.answer(good); return r.error ? r : { ok: r.ok, bad: !r.ok, vd: r.head }; };
   __rv.next = function(){ return __play.next(); };
+  /* the cards are dealt and the values drawn the same way at every walk: a question nobody changed gives the picture its
+     verdict was signed on, and keeps it. Never the script's own order, which would hand the answer over */
+  var P = window.GBPlay, n = 0;
+  if (P) {
+    P.shuffle = function(a){ a = Array.prototype.slice.call(a); return a.filter(function(x, i){ return i % 2; }).concat(a.filter(function(x, i){ return !(i % 2); }).reverse()); };
+    P.pick = function(a){ return a[++n % a.length]; };
+    P.between = function(a, b, dec){ return +(a + (b - a) * (++n * 0.618 % 1)).toFixed(dec || 0); };
+  }
 }()); 1`;
 async function driver() {
   await evaluate(DRIVER);
@@ -1143,6 +1151,8 @@ try {
   });
   await send('Page.enable'); await send('Runtime.enable');
   if (!opt['fixed-waits']) await send('Page.addScriptToEvaluateOnNewDocument', { source: TIMERS });   // before the page's own scripts
+  /* the first question of a page is dealt while it loads: the same chance every time (the later ones: PLAYED) */
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: '(function(){ var s = 7; Math.random = function(){ s = (s * 16807) % 2147483647; return s / 2147483647; }; }());' });
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   /* 2.63.3 - --cpu-throttle=N: the page runs N times slower, as on a busy computer (the test of item 9: leader lines placed
      under load the way they are on a quiet one) */
