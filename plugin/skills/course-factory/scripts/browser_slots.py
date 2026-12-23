@@ -17,6 +17,12 @@ whose PID is no longer running is reclaimed, and so is one whose holder stopped 
 5 minutes - a crashed holder whose PID Windows gave to another process. The same files and rules are kept by
 course-module-ux/measure/scripts/browser_slots.mjs, so Python and Node share the pool.
 
+THE QUEUE: who finds no free slot leaves a ticket (wait_<place in line>_<slots it counts>_<pid>_<n>.q) and takes a slot
+only when no earlier ticket could use it - first come, first served. Without it a free slot went to whoever asked at that
+instant: 2-8 s drawing checks stood for minutes behind walks of 70-400 s, and the compile stood with them. A job of a few
+seconds that others wait for asks with slot(short=True): it stands SHORT_AHEAD s further forward, so it passes the long
+jobs that came shortly before it and never one that has waited longer than that.
+
     CF_BROWSER_SLOTS       how many hidden browsers at once on this computer (default: a quarter of the cores, 2-8)
     CF_BROWSER_SLOT_DIR    the folder of the lock files (default %TEMP%\\cf_browser_slots) - a test's private pool
     CF_CHROME_REUSE        off: every --dump-dom run starts its own Chrome (2.71.0: one kept Chrome per slot - run_dom)
@@ -28,9 +34,11 @@ itself; a thread that already holds one and asks again gets the same one (re-ent
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,6 +47,8 @@ import time
 
 HEARTBEAT = 20          # s between touches of a held slot's file
 STALE = 300             # s without a touch: the holder is gone (its PID may belong to another process now)
+SHORT_AHEAD = 120       # s a short job stands further forward in the queue than it came
+TICKET_OLD = 30         # s without a touch: whoever waited with this ticket is gone or hangs - nobody waits behind it
 _local = threading.local()
 
 
@@ -133,6 +143,64 @@ def _reclaim(d, path):
             pass
 
 
+TICKET = re.compile(r"^wait_(\d+)_(\d+)_(\d+)_(\d+)\.q$")
+_ticket_no = itertools.count()
+
+
+def tickets(d):
+    """[(place in line, slots it counts, name)] of everybody who waits, the first in line first; a ticket left behind by a
+    process that ended is removed"""
+    out = []
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return out
+    for f in names:
+        m = TICKET.match(f)
+        if not m:
+            continue
+        path = os.path.join(d, f)
+        try:
+            age = time.time() - os.path.getmtime(path)
+        except OSError:
+            continue
+        if age > TICKET_OLD or (age > 2 and not alive(int(m.group(3)))):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            continue
+        out.append((int(m.group(1)), int(m.group(2)), f))
+    return sorted(out)
+
+
+def _my_turn(d, n, mine=""):
+    """may this one take a slot now? Yes when the free slots are more than the tickets before it that could use one - a
+    process that counts fewer slots than are held never holds up one that counts more"""
+    line = tickets(d)
+    if not line or line[0][2] == mine:
+        return True
+    free = [k for k in range(n) if not os.path.exists(os.path.join(d, "slot_%d.lock" % k))
+            or stale(os.path.join(d, "slot_%d.lock" % k))]
+    ahead = 0
+    for _, slots, f in line:
+        if f == mine:
+            break
+        ahead += 1 if any(k < slots for k in free) else 0
+    return ahead < len(free)
+
+
+def _ticket(d, n, short):
+    """leave a ticket -> its path"""
+    place = int((time.time() - (SHORT_AHEAD if short else 0)) * 1000)
+    path = os.path.join(d, "wait_%013d_%d_%d_%d.q" % (place, n, os.getpid(), next(_ticket_no)))
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_WRONLY))
+    except OSError:
+        pass                                             # no ticket: it still asks, it only has no place in line
+    return path
+
+
 def _take(d, n):
     """the path of a slot just taken, or None when every slot is held"""
     start = random.randrange(n)
@@ -198,9 +266,10 @@ def waited(path):
 
 
 @contextlib.contextmanager
-def slot(wait_note=None):
+def slot(wait_note=None, short=False):
     """hold one slot of the computer's pool while the block runs (a hidden browser's life). wait_note(seconds) is called
-    once when the wait is long (10 s), so a build can say it is queued behind other browsers"""
+    once when the wait is long (10 s), so a build can say it is queued behind other browsers. short: a job of a few seconds
+    that others wait for - it stands further forward in the queue"""
     if getattr(_local, "depth", 0):                     # this thread already holds one: the same slot
         _local.depth += 1
         try:
@@ -211,17 +280,31 @@ def slot(wait_note=None):
     d, n = folder(), count()
     t0, said, pause = time.time(), False, 0.05
     since = t0
-    path = _take(d, n)
-    while path is None:
-        time.sleep(pause + random.random() * pause)
-        pause = min(0.5, pause * 1.5)
-        if wait_note and not said and time.time() - t0 > 10:
-            said = True
-            wait_note(time.time() - t0)
-        if time.time() - since > 5:                     # written as it goes: the limit may fall inside a long wait
-            log_wait(since, time.time())
-            since = time.time()
-        path = _take(d, n)
+    path = _take(d, n) if _my_turn(d, n) else None
+    if path is None:
+        ticket = _ticket(d, n, short)
+        try:
+            while path is None:
+                time.sleep(pause + random.random() * pause)
+                pause = min(0.3, pause * 1.5)
+                if wait_note and not said and time.time() - t0 > 10:
+                    said = True
+                    wait_note(time.time() - t0)
+                if time.time() - since > 5:             # written as it goes: the limit may fall inside a long wait
+                    log_wait(since, time.time())
+                    since = time.time()
+                    try:                                # touched while it waits; made again if it was taken for a dead one
+                        os.close(os.open(ticket, os.O_CREAT | os.O_WRONLY))
+                        os.utime(ticket)
+                    except OSError:
+                        pass
+                if _my_turn(d, n, os.path.basename(ticket)):
+                    path = _take(d, n)
+        finally:
+            try:
+                os.remove(ticket)
+            except OSError:
+                pass
     log_wait(since, time.time())
     beat = _Beat(path)
     beat.start()

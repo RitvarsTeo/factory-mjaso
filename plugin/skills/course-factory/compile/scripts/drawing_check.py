@@ -172,7 +172,7 @@ def run_page(exe, page, prof, tmp, keep=None):
     io.open(w, "w", encoding="utf-8").write(wrapper(page, deck, keep))
     t0 = time.time()
     try:
-        with browser_slots.slot():
+        with browser_slots.slot(short=True):              # seconds long, and the compile waits for it
             t1 = time.time()
             # --disable-3d-apis (2.62.1): the drawing check judges drawings and words, never a WebGL render - a 3D scene
             # shows its poster, as on a tablet without WebGL. Software WebGL was the stalled pages' one common part, and the

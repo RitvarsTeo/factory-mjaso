@@ -224,14 +224,14 @@ with tempfile.TemporaryDirectory() as tmp:
             text = rs.brief(c, m, job)[0]
             check("brief %s: the workflow's words, the commands to claim and report" % job,
                   must in text and " claim " in text and "--job %s" % job in text and "@@" not in text, text[:400])
-        check("a reader's model is the workflow's", rs.brief(c, 1, "cold")[1] == "haiku" and rs.brief(c, 1, "build")[1] == "sonnet"
+        check("a reader's model is the workflow's", rs.brief(c, 1, "cold")[1] == "sonnet" and rs.brief(c, 1, "build")[1] == "sonnet"
               and rs.brief(c, 1, "script")[1] == "the session's model")
         check("the approval is the AI's only with --ai", "approve \"" in rs.brief(c, 1, "approve", {"session": "x", "for": "y"})[0])
         final = rs.brief(c, "final", "build")[0]
         check("the final assessment's brief names FINAL", "--module final" in final and "987" not in final, final[:400])
         r = subprocess.run([sys.executable, me, "next", c], capture_output=True, text=True, encoding="utf-8", timeout=180)
         check("next prints each job with its module, model and brief", r.returncode == 0 and "1 job(s) can start now" in r.stdout
-              and "M01 | cold | model: haiku" in r.stdout, r.stdout[:600] + r.stderr[-600:])
+              and "M01 | cold | model: sonnet" in r.stdout, r.stdout[:600] + r.stderr[-600:])
     else:
         print("  skip  node is not installed - the briefs were not checked")
 

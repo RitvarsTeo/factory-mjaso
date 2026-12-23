@@ -3127,9 +3127,10 @@ def figure_words(course, module, sid):
 
 
 def readiness_packets(script, course=None):
-    """[{id, where, mechanic, slides, situation, question, items}] - for each self-check and module-check question, the words of every
-    slide before its task opens (on screen, in its drawing, or the instructor's cue of a slide of short points) and the
-    question as the trainee sees it - never its answer"""
+    """[{id, where, mechanic, slides, situation, picture, question, items}] - for each self-check and module-check question, the
+    words of every slide before its task opens (on screen, in its drawing, or the instructor's cue of a slide of short points)
+    and the question as the trainee sees it, with the words in its own drawing - never its answer. A practical is one packet
+    too: its task and, as its items, the names under "fails if missed" that its slide shows before anybody starts"""
     slide_no, sets, set_of = plan_of(script)
     out, seen = [], []
     for s in script.get("screens", []):
@@ -3140,7 +3141,13 @@ def readiness_packets(script, course=None):
             st = set_of.get(s.get("opens"))
             for q in st["questions"] if st and st["kind"] in ("self-check", "module-check") else []:
                 out.append({"id": q["id"], "where": place(script, q["id"]), "mechanic": mech(q), "slides": list(seen),
-                            "situation": as_text(q.get("situation")), "question": as_text(q.get("question")), "items": cold_items(q)})
+                            "situation": as_text(q.get("situation")), "question": as_text(q.get("question")), "items": cold_items(q),
+                            "picture": figure_words(course, script.get("module"), q["id"]) if course else []})
+        critical = [x for x in s.get("criteria") or [] if isinstance(x, dict) and x.get("critical")]
+        if critical:
+            out.append({"id": s["id"], "where": place(script, s["id"]), "mechanic": "practical", "slides": [], "picture": [],
+                        "situation": "", "question": as_text(s.get("text")),
+                        "items": [as_text(x.get("short")).strip() or as_text(x.get("item")) for x in critical]})
     return out
 
 

@@ -296,6 +296,26 @@ def counted(res):
     return {((res.get(n) or {}).get("res") or {}).get("slidesTotal" if n != "compose" else "screens") for n, _, _ in PROBES}
 
 
+def prints(deck, exe, budget, offset):
+    """the deck's fingerprints for these probes, this browser and this budget (check_cache.fingerprints) - the build and the
+    layout check before an approval ask here, so a slide one of them measured clean is clean for the other"""
+    return check_cache.fingerprints(str(deck), True, check_cache.salt(
+        *[str(HERE / js) for _, js, _ in PROBES], __file__, extra="%s|%d|%s" % (check_cache.browser_id(exe), budget, offset)))
+
+
+def size_units(fps, size):
+    """[(cache key, fingerprint)] of every slide at one size"""
+    label = "%dx%d" % tuple(size)
+    return [("%s#%d" % (label, k), check_cache.sha(fp, label)) for k, (_, fp) in enumerate(fps)]
+
+
+def keep_clean(store, units, judged, res):
+    """what one size's result says of the slides judged: clean ones are recorded, the others struck out"""
+    hit = slides_hit(res)
+    for k in judged:
+        (store.bad(units[k][0]) if hit is None or k in hit else store.ok(*units[k]))
+
+
 def save_slots(path, full):
     """2.73.0 - {viewport: {slot: [w, h]}}: what this run measured, over what the file had (a slide unchanged since its last
     clean audit is not measured again and keeps its size)"""
@@ -339,15 +359,13 @@ def main(argv=None):
     worst, full = 0, {}
     offset = frame_offset(exe)
     store, judged = check_cache.Cache(a.cache, use=not a.full), []
-    salt = check_cache.salt(*[str(HERE / js) for _, js, _ in PROBES], __file__,
-                            extra="%s|%d|%s" % (check_cache.browser_id(exe), a.budget, offset))
-    fps = check_cache.fingerprints(str(deck), True, salt) if a.cache else None
+    fps = prints(deck, exe, a.budget, offset) if a.cache else None
 
     def viewport(size):
         """one viewport measured: (label, units, slides to judge [] = none, only, result, error). 2.61.0: the viewports
         run side by side, each in its own thread and hidden browser (a slot of the computer's pool each)"""
         label = "%dx%d" % size
-        units = [("%s#%d" % (label, k), check_cache.sha(fp, label)) for k, (_, fp) in enumerate(fps)] if fps else None
+        units = size_units(fps, size) if fps else None
         todo = [k for k, (key, fp) in enumerate(units) if not store.clean(key, fp)] if units else None
         if todo == []:
             return label, units, todo, None, None, ""
@@ -376,9 +394,7 @@ def main(argv=None):
         full[label] = res
         if units:
             judged.append("%d of %d slides at %s" % (len(only or units), len(units), label))
-            hit = slides_hit(res)
-            for k in (only if only is not None else range(len(units))):
-                (store.bad(units[k][0]) if hit is None or k in hit else store.ok(*units[k]))
+            keep_clean(store, units, only if only is not None else range(len(units)), res)
         for name, _, _ in PROBES:
             st, line, detail = summarise(name, res.get(name) or {"ABORTED": "no result"})
             worst = max(worst, {"PASS": 0, "FAIL": 1, "ABORT": 2}[st])

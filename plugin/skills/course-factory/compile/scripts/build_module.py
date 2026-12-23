@@ -408,62 +408,12 @@ def figures_only_round(fails, full, last, key):
     return fails == ["figures"] and not full and bool(last.get("only_figures")) and last.get("inputs") == key
 
 
-def slide_keys(course, module, mdir=None):
-    """{screen id: the hash of what it is built from} - its script screen, its build-sheet entry, and the pictures and
-    figure files that entry names (in the module's folder or the course's figures folder); "": the rest of both files"""
-    import content_script as cs
-    import compile_module as cm
-    import workspace
-    try:
-        script = cs.load(cs.paths(course, module)["script"])
-    except (OSError, ValueError):
-        return {}
-    try:
-        sheet = cs.load(cm.build_path(course, module))
-    except (OSError, ValueError):
-        sheet = {}
-    entries = sheet.get("screens") or {}
-    figdir = workspace.claude_path(course, "figures", cs.mid(module)) if str(module).isdigit() else ""
-    dump = lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False).encode("utf-8")   # noqa: E731
-    out = {"": hashlib.sha256(dump({k: v for k, v in script.items() if k != "screens"}) +
-                              dump({k: v for k, v in sheet.items() if k != "screens"})).hexdigest()[:16]}
-    for s in script.get("screens") or []:
-        b = entries.get(s.get("id")) or {}
-        h = hashlib.sha256(dump(s) + dump(b))
-        names = [b.get("figure"), b.get("custom_figure")] + list(b.get("tiles") or [])
-        for rel in [str(x).replace("\\", "/") for x in names if x]:
-            for root in (mdir or "", figdir):
-                p = os.path.join(root, rel) if root else ""
-                if p and os.path.isfile(p):
-                    h.update(io.open(p, "rb").read())
-                    break
-        out[s.get("id")] = h.hexdigest()[:16]
-    return out
-
-
-def changed_since_pass(last, keys):
-    """[the screens changed since the last whole PASS] - a changed-slides build; None - a whole build: no whole PASS on
-    record, a screen added, removed or moved, or the module's own fields changed; [] - nothing changed"""
-    was = last.get("slides") or {}
-    if not last.get("whole_inputs") or not was or list(was) != list(keys) or was.get("") != keys.get(""):
-        return None
-    return [k for k in keys if k and keys[k] != was.get(k)]
-
-
-def whole_record(last, key, keys, whole_pass, files):
-    """what _last.json keeps of the last whole PASS: its inputs, each screen's key and the two files they are read from -
-    written at a whole PASS, carried over by any other build (a changed-slides build is measured against it, and
-    walk_review.py signs only a deck a whole build passed from these same files)"""
+def whole_record(last, key, whole_pass, files):
+    """what _last.json keeps of the last whole PASS: its inputs and the two files they are read from - written at a whole
+    PASS, carried over by any other build (walk_review.py signs only a deck a whole build passed from these same files)"""
     if whole_pass:
-        return {"whole_inputs": key, "slides": keys, "files": files}
-    return {k: last[k] for k in ("whole_inputs", "slides", "files") if k in last}
-
-
-def changed_line(m, changed, sizes, secs, module):
-    """the verdict of a changed-slides build that passed: never a PASS - the walk review is signed on a whole build"""
-    return ("CHANGED CLEAN %s - %s rebuilt and checked (compile, words, navigation, audits and fit walk 1280x800 %s on what "
-            "changed) (%.0f s). NOT SIGNABLE YET: one whole build first - build_module.py <course> --module %s --whole - then "
-            "walk_review.py sheet (only the changed slides are judged again)" % (m, ", ".join(changed), " ".join(sizes), secs, module))
+        return {"whole_inputs": key, "files": files}
+    return {k: last[k] for k in ("whole_inputs", "files") if k in last}
 
 
 def walks_tasks(no_review, full, real, fast):
@@ -492,6 +442,12 @@ def browser_audit():
         if not offset:
             offset.append(ra.frame_offset(exe))
         return ra.measure(exe, Path(deck), size, 240000, offset[0], only)     # run_audits.py's own budget
+
+    def prints(deck):
+        if not offset:
+            offset.append(ra.frame_offset(exe))
+        return ra.prints(Path(deck), exe, 240000, offset[0])
+    audit.prints = prints
     return audit
 
 
@@ -502,15 +458,34 @@ def presentation_dir(mdir):
     return d
 
 
-def audit_in_memory(deck_html, mdir, sizes, only, audit):
+def audit_in_memory(deck_html, mdir, sizes, only, audit, cache=None):
     """the deck as laid out in memory, written beside the real one (its relative paths) for the audit and removed
-    again: -> [(size, result, error)], every size at once"""
+    again: -> [(size, result, error)], every size at once. cache: the build's own file of the slides audited clean
+    (MNN_audits_clean.json) - a slide clean there as it is now is not measured again, one found clean here is recorded for
+    the build; a size with nothing left to measure has the result {}"""
     import concurrent.futures as cf
     page = os.path.join(presentation_dir(mdir), "_layout_precheck_%d.html" % os.getpid())
     io.open(page, "w", encoding="utf-8", newline="\n").write(deck_html)
     try:
+        fps = audit.prints(page) if cache and hasattr(audit, "prints") else None
+        if not fps:
+            with cf.ThreadPoolExecutor(max_workers=len(sizes)) as ex:
+                return list(ex.map(lambda s: (s,) + tuple(audit(page, s, sorted(only))), sizes))
+        import check_cache
+        import run_audits as ra
+        store = check_cache.Cache(cache)
+
+        def one(size):
+            units = ra.size_units(fps, size)
+            due = [k for k in sorted(only) if not store.clean(*units[k])]
+            res, err = audit(page, size, due) if due else ({}, "")
+            if due and res is not None and ra.counted(res) == {len(units)}:
+                ra.keep_clean(store, units, due, res)
+            return size, res, err
         with cf.ThreadPoolExecutor(max_workers=len(sizes)) as ex:
-            return list(ex.map(lambda s: (s,) + tuple(audit(page, s, sorted(only))), sizes))
+            got = list(ex.map(one, sizes))
+        store.save()
+        return got
     finally:
         try:
             os.remove(page)
@@ -556,6 +531,8 @@ def slide_audit(got, deck_html):
     ids = {k: sid for k, sid, _ in slide_order(deck_html)}
     out = {}
     for size, res, _ in got:
+        if res == {}:                                       # nothing left to measure at this size: every slide clean already
+            continue
         tag = "%dx%d" % tuple(size)
         for name, _, _ in ra.PROBES:
             for x in ra.summarise(name, (res or {}).get(name) or {"ABORTED": "no result"})[2]:
@@ -600,7 +577,8 @@ def sizes_for_slides(sizes, sections):
 
 def check_slides(course, module, sids, sizes, audit=None):
     """--slides s05,s10: the deck laid out in memory, those slides audited at both sizes, their neighbours compared, the
-    compile's lines on them. Nothing is written: seconds, not a build. -> (exit code: 0 clean, 1 not, 2 not measured; [lines])"""
+    compile's lines on them. Nothing is built: seconds, not a build; only the slides found clean are noted for the build that
+    follows (audit_in_memory). -> (exit code: 0 clean, 1 not, 2 not measured; [lines])"""
     import content_script as cs
     import compile_module as cm
     mid_ = cs.mid(module)
@@ -621,7 +599,9 @@ def check_slides(course, module, sids, sizes, audit=None):
         if audit is None:
             return 2, lines + ["  no Chrome or Edge - nothing measured"]
     sizes = sizes_for_slides(sizes, [x for _, sid, x in order if sid in want])
-    got = audit_in_memory(deck, mdir, sizes, [idx[x] for x in want], audit)
+    import workspace
+    got = audit_in_memory(deck, mdir, sizes, [idx[x] for x in want], audit,
+                          workspace.claude_path(course, "_build", "%s_audits_clean.json" % mid_))
     if any(res is None for _, res, _ in got):
         return 2, lines + ["  not measured: %s" % next(err for _, res, err in got if res is None)]
     found, pairs = slide_audit(got, deck), l62_pairs(deck)
@@ -642,7 +622,7 @@ def check_slides(course, module, sids, sizes, audit=None):
                                         if not f.get("fit") else "DOES NOT FIT - " + "; ".join(f["fit"][:3])))
         lines += ["    " + x for x in alike + (f.get("other") or [])[:6] + ["compile: " + x[:200] for x in mine[:4]]]
         bad = bad or bool(f.get("fit") or mine or f.get("other"))
-    lines.append("  (%.0f s; nothing written)" % (time.time() - t0))
+    lines.append("  (%.0f s; nothing built)" % (time.time() - t0))
     return (1 if bad else 0), lines
 
 
@@ -963,9 +943,8 @@ def build(argv=None):
                                                         "drawing check and the audits judge every slide and page again")
     ap.add_argument("--quick", action="store_true", help="while fixing a module: the audits and the fit walk at 1280x800 only. "
                                                          "Never PASS - the module is not finished until a full build passes")
-    ap.add_argument("--whole", action="store_true", help="the whole build even after a PASS (every stage, the course pages and the "
-                                                         "package; the caches still skip what is unchanged) - the one a walk "
-                                                         "review is signed on")
+    ap.add_argument("--whole", action="store_true", help="kept for older run scripts: every build is a whole one, and the "
+                                                         "caches skip the slides and pages that are unchanged")
     ap.add_argument("--layout-round", type=int, default=0, help=argparse.SUPPRESS)
     ap.add_argument("--wait", action="store_true", help="wait for this module's build that said STILL BUILDING and print its "
                                                         "answer (2.63.3)")
@@ -1143,12 +1122,6 @@ def build(argv=None):
     t = timed("figures (figure_fit.py)", t_fig)
     key = inputs_key(course, o.module)
     last = last_full(logdir, m)
-    # after a whole PASS, a fix to a few slides is a changed-slides build: the deck is compiled again, every size is measured
-    # in one wave (the caches judge only the slides that changed), and the course pages, the package and the walk wait for
-    # the one whole build (--whole) the walk review is signed on
-    keys = slide_keys(course, o.module, mdir)
-    changed = None if (o.full or o.quick or o.draft or o.whole or o.layout_round or o.auto_round) \
-        else changed_since_pass(last, keys)
     if figures_only_round(fails, o.full, last, key):
         # 2.56.0 - a figures-only round: everything else passed on the last full build, from these same words and build
         # sheet; the compile and the checks are run again once the figures are clean (a fix in a spec moves only its figure)
@@ -1263,7 +1236,7 @@ def build(argv=None):
             jobs[ak1] = a
             jobs["fit 1280x800 (every Next)"] = fit("1280x800")
 
-    if not o.no_course_pages and not fast and not changed:
+    if not o.no_course_pages and not fast:
         jobs["course pages (compile_course.py)"] = [PY, os.path.join(HERE, "compile_course.py"), course]
     # 4 - the task pages are answered at the same time (2.50.1: a third of a passing build): every question graded right and
     # wrong by its own keys and, when the module can be reviewed, photographed as a trainee meets it into the walk folder,
@@ -1274,8 +1247,7 @@ def build(argv=None):
     if want_review:
         walking = not (slots_left or o.no_walk)
         jobs["task pages"] = task_job(mdir, walk_review_py().stamp_tasks(course, o.module) if walking else "", logdir)
-    pkg_cmd = None if fast or changed else [PY, os.path.join(FACTORY, "check_course_package.py"),
-                                            os.path.join(course, workspace.MODULES)]
+    pkg_cmd = None if fast else [PY, os.path.join(FACTORY, "check_course_package.py"), os.path.join(course, workspace.MODULES)]
     if fast:
         notes.append("NOT RUN: the audits, the fit walk, the task pages, the course pages and the package - the %s failed; fix "
                      "that first (--slides s05,s08 checks single slides in seconds; --full runs every stage regardless)"
@@ -1365,8 +1337,8 @@ def build(argv=None):
         io.open(os.path.join(logdir, "%s_last.json" % m), "w", encoding="utf-8").write(json.dumps(dict(
             {"inputs": key, "fails": fails, "factory": fz_record,
              "only_figures": bool(fails) and set(fails) <= {"figures", "compile"} and ("compile" not in fails or drawing_only)},
-            **whole_record(last, key, keys, (passed or (o.no_course_pages and fails == ["course package"]))
-                           and not (changed or o.quick or o.draft or slots_left),
+            **whole_record(last, key, (passed or (o.no_course_pages and fails == ["course package"]))
+                           and not (o.quick or o.draft or slots_left),
                            [cs.paths(course, o.module)["script"], cm.build_path(course, o.module)]))))
     except OSError:
         pass
@@ -1381,13 +1353,7 @@ def build(argv=None):
     # changes - the builder stops at module clean and the workflow's walk judge reviews the slides. A parallel build whose
     # course package passes too (the course was assembled before) is the same builder's: it prints PASS and the same line
     passed, fails, walk_open, walk_said = walk_step(course, o.module, deck, passed, fails, parallel=o.no_course_pages,
-                                                    skip=bool(slots_left) or o.no_walk or o.draft or o.quick or bool(changed))
-    if changed and passed:
-        print(changed_line(m, changed, sizes, time.time() - t0, o.module))
-        if stages:
-            print(stage_line(stages))
-        print("Full log: %s" % log.name)
-        return 0
+                                                    skip=bool(slots_left) or o.no_walk or o.draft or o.quick)
     secs = time.time() - t0
     needs = ""
     if slots_left or os.path.isfile(os.path.join(workspace.claude_path(course, "visuals"), "%s_VISUAL_NEEDS.json" % m)):

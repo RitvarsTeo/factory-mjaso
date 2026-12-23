@@ -91,6 +91,7 @@ def main():
               seen_pages == [True] and len(got) == 1 and os.path.isdir(os.path.join(tmp, "presentation"))
               and not os.listdir(os.path.join(tmp, "presentation")), (seen_pages, got))
     changed_part()
+    shared_clean_part()
     stale_answer_part()
     timeout_part()
     blanks_part()
@@ -600,56 +601,70 @@ def streak_part():
 
 
 def changed_part():
-    """after a whole PASS a one-slide fix is a changed-slides build (owner, 2026-12-08: a one-slide fix cost a full 3-5 min
-    build and a full walk review); the walk review is signed only on a whole build"""
-    import json
-    import shutil
-    import tempfile
-    import content_script as cs
-    import compile_module as cm
-    keys = {"": "mod", "s01": "a", "s02": "b", "s03": "c"}
-    passed = {"whole_inputs": "k1", "slides": keys, "files": ["x"]}
-    check("one slide's script entry, build-sheet entry or picture changed since the whole PASS: only it is rebuilt and checked",
-          b.changed_since_pass(passed, dict(keys, s02="b2")) == ["s02"])
-    check("... nothing changed: an empty list (the normal build runs)", b.changed_since_pass(passed, dict(keys)) == [])
-    check("... a whole build when there is no whole PASS, a slide was added, removed or moved, or the module's own fields changed",
-          b.changed_since_pass({}, keys) is None and b.changed_since_pass(dict(passed, whole_inputs=""), keys) is None
-          and b.changed_since_pass(passed, dict(keys, s04="d")) is None
-          and b.changed_since_pass(passed, {"": "mod", "s02": "b", "s01": "a", "s03": "c"}) is None
-          and b.changed_since_pass(passed, dict(keys, **{"": "mod2"})) is None)
-    check("a whole PASS records its inputs, each slide's key and the files; any other build carries the record over",
-          b.whole_record({}, "k2", keys, True, ["s", "b"]) == {"whole_inputs": "k2", "slides": keys, "files": ["s", "b"]}
-          and b.whole_record(passed, "k3", dict(keys, s01="z"), False, ["s", "b"]) == passed)
-    line = b.changed_line("M02", ["s16"], list(b.ALWAYS_SIZES), 70.0, 2)
-    check("a changed-slides build that passed is never a PASS line: it names the slides and asks for one whole build before "
-          "signing", line.startswith("CHANGED CLEAN M02") and "s16" in line and "--whole" in line and "NOT SIGNABLE" in line
-          and "1920x1080" in line, line)
-    tmp = tempfile.mkdtemp(prefix="bm_keys_")
-    try:
-        course = os.path.join(tmp, "c")
-        os.makedirs(os.path.dirname(cs.paths(course, 1)["script"]), exist_ok=True)
-        mdir = os.path.join(tmp, "module01")
-        os.makedirs(os.path.join(mdir, "assets", "img"))
-        io.open(os.path.join(mdir, "assets", "img", "p.jpg"), "wb").write(b"one")
-        script = {"module": 1, "screens": [{"id": "s01", "text": "A"}, {"id": "s02", "text": "B"}]}
-        sheet = {"module": 1, "screens": {"s02": {"figure": "assets/img/p.jpg"}}}
-        io.open(cs.paths(course, 1)["script"], "w", encoding="utf-8").write(json.dumps(script))
-        io.open(cm.build_path(course, 1), "w", encoding="utf-8").write(json.dumps(sheet))
-        k1 = b.slide_keys(course, 1, mdir)
-        io.open(os.path.join(mdir, "assets", "img", "p.jpg"), "wb").write(b"two")
-        k2 = b.slide_keys(course, 1, mdir)
-        script["screens"][0]["text"] = "A2"
-        io.open(cs.paths(course, 1)["script"], "w", encoding="utf-8").write(json.dumps(script))
-        k3 = b.slide_keys(course, 1, mdir)
-        check("a slide's key changes with its picture file and with its own words, and with nothing else's",
-              list(k1) == ["", "s01", "s02"] and k1["s01"] == k2["s01"] and k1["s02"] != k2["s02"]
-              and k3["s01"] != k2["s01"] and k3["s02"] == k2["s02"] and k1[""] == k3[""], (k1, k2, k3))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+    """a fix after a PASS is one build, and that build can be signed: every build is whole, and the clean lists leave it only
+    the changed slides to measure"""
+    import io
+    passed = {"whole_inputs": "k1", "files": ["x"]}
+    check("a whole PASS records its inputs and the files; any other build carries the record over",
+          b.whole_record({}, "k2", True, ["s", "b"]) == {"whole_inputs": "k2", "files": ["s", "b"]}
+          and b.whole_record(passed, "k3", False, ["s", "b"]) == passed)
     src = io.open(b.__file__, encoding="utf-8").read()
-    check("a changed-slides build measures every size in one wave and leaves the course pages, the package and the walk "
-          "to the whole build", "if every_size(o.quick):" in src and "not fast and not changed" in src
-          and "fast or changed" in src and "o.quick or bool(changed)" in src, "")
+    check("no build leaves out the package or the walk step because only some slides changed",
+          "changed_since_pass" not in src and "NOT SIGNABLE" not in src and "pkg_cmd = None if fast else" in src)
+
+
+def shared_clean_part():
+    """the layout check before an approval and the build's audits keep one list of clean slides: what one has measured, the
+    other does not measure again"""
+    import tempfile
+    print("-- one measurement for the approval and the build")
+    if b.MEASURE not in sys.path:
+        sys.path.insert(0, b.MEASURE)
+    import run_audits as ra
+    from pathlib import Path
+    page = "<html><body><main>%s</main></body></html>"
+    words = {"s01": "A", "s02": "B", "s03": "C"}
+
+    def deck():
+        return page % "".join('<section class="slide" id="%s">%s</section>' % kv for kv in words.items())
+
+    asked, broken = [], set()
+
+    def audit(path, size, only):
+        asked.append((size, list(only)))
+        bad = [{"slide": k + 1} for k in only if k in broken]
+        return {n: {"res": {"slidesTotal": 3, "screens": 3, "failingSlides": bad if n == "deck" else []},
+                    "exit": 1 if bad and n == "deck" else 0} for n, _, _ in ra.PROBES}, ""
+
+    audit.prints = lambda path: ra.prints(Path(path), sys.executable, 240000, "0")
+    sizes = [(1280, 800), (1024, 768)]
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = os.path.join(tmp, "M01_audits_clean.json")
+
+        def run(only=(0, 1, 2)):
+            del asked[:]
+            return b.audit_in_memory(deck(), tmp, sizes, only, audit, cache)
+
+        run()
+        check("the first check measures every slide at both sizes", sorted(asked) == [((1024, 768), [0, 1, 2]), ((1280, 800), [0, 1, 2])], asked)
+        got = run()
+        check("... the same words again: no browser, and no finding", not asked and [r for _, r, _ in got] == [{}, {}]
+              and b.slide_audit(got, deck()) == {}, (asked, got))
+        store = ra.check_cache.Cache(cache)
+        os.makedirs(os.path.join(tmp, "presentation"), exist_ok=True)
+        built = os.path.join(tmp, "presentation", "index.html")
+        with open(built, "w", encoding="utf-8", newline="\n") as f:
+            f.write(deck())
+        fps = ra.prints(Path(built), sys.executable, 240000, "0")
+        check("... and the build's own audit takes all of them as clean",
+              all(store.clean(*u) for size in sizes for u in ra.size_units(fps, size)), store.data)
+        words["s02"] = "B2"
+        broken.add(1)
+        run()
+        check("one slide's words changed: only that slide is measured", sorted(asked) == [((1024, 768), [1]), ((1280, 800), [1])], asked)
+        run()
+        check("... a slide that failed is measured again every time, never noted as clean",
+              sorted(asked) == [((1024, 768), [1]), ((1280, 800), [1])], asked)
 
 
 def quick_part():

@@ -29,8 +29,10 @@ The deck is never changed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,6 +40,7 @@ sys.path.insert(0, str(HERE))
 from test_audit_drawing import browser  # noqa: E402  - the one place that finds Chrome or Edge
 sys.path.insert(0, str(HERE.parents[2] / "course-factory" / "scripts"))
 import browser_slots  # noqa: E402  - one pool of hidden browsers for the whole computer
+import cf_timing  # noqa: E402  - CF_TIMING: the walk's real seconds, its wait for a browser and its own pauses
 import check_cache  # noqa: E402  - a slide walked clean is not walked again until something it loads changes
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -208,6 +211,27 @@ def plan_skips(ids, units, store, carry=None):
     if not units or len(ids) != len(units) or "" in ids or len(set(ids)) != len(ids):
         return set()
     return {sid for sid, (key, fp) in zip(ids, units) if store.clean(key, fp) and (carry is None or sid in carry)}
+
+
+def size_units(deck, exe, label, min_shown, store):
+    """[(cache key, fingerprint)] of the deck's slides at one size, or None when they are not kept"""
+    if not store.path:
+        return None
+    salt = check_cache.salt(__file__, str(HERE / "fit_probe.js"),
+                            extra="fit|%s|%s|%s" % (check_cache.browser_id(exe), label, min_shown))
+    fps = check_cache.fingerprints(str(deck), True, salt)
+    return [("fit %s#%d" % (label, k), check_cache.sha(fp, label)) for k, (_, fp) in enumerate(fps)] if fps else None
+
+
+def pauses(page):
+    """count the seconds the walk only waits for the page -> a list that grows with each pause"""
+    slept, wait = [], page.wait_for_timeout
+    def timed(ms):
+        t = time.time()
+        wait(ms)
+        slept.append(time.time() - t)
+    page.wait_for_timeout = timed
+    return slept
 
 
 def walk(page, deck, min_shown, shots=None, record=None, still=False, states_out=None, skip_for=None, ran=None):
@@ -384,22 +408,29 @@ def main(argv=None):
         sizes.append((w, h))
     res, states_all, notes = {}, {}, []
     store = check_cache.Cache(o.cache if not o.motion else None, use=not o.full)
+    # a size whose every slide is unchanged since its last clean walk needs no browser - but 1280x800 with --walk-dir, whose
+    # pictures and record are made for the deck as it is now
+    known = {(w, h): size_units(deck, exe, "%dx%d" % (w, h), o.min_shown, store) for w, h in sizes}
+    due = [z for z in sizes if o.states or (o.walk_dir and z == (1280, 800)) or not known[z]
+           or not all(store.clean(*u) for u in known[z])]
+    for w, h in sizes:
+        if (w, h) not in due:
+            res["%dx%d" % (w, h)] = []
+            notes.append("%dx%d  all %d slides unchanged since their last clean walk - not measured again" % (w, h, len(known[(w, h)])))
     try:
-        with browser_slots.slot(), sync_playwright() as pw:
-            b = pw.chromium.launch(executable_path=exe, headless=True, args=["--allow-file-access-from-files"])
-            for w, h in sizes:
-                label = "%dx%d" % (w, h)
+        t0 = time.time()
+        with (browser_slots.slot() if due else contextlib.nullcontext()), (sync_playwright() if due else contextlib.nullcontext()) as pw:
+            queued = time.time() - t0
+            b = pw.chromium.launch(executable_path=exe, headless=True, args=["--allow-file-access-from-files"]) if due else None
+            for w, h in due:
+                label, t1 = "%dx%d" % (w, h), time.time()
                 page = b.new_page(viewport={"width": w, "height": h}, reduced_motion=None if o.motion else "reduce")
                 page.add_init_script(PROBE)
                 rec = [] if (o.walk_dir and (w, h) == (1280, 800)) else None
                 made_of = walked_deck(deck) if rec is not None else {}
                 states_all[label] = [] if o.states else None
-                units, old = None, {}
-                if store.path:
-                    salt = check_cache.salt(__file__, str(HERE / "fit_probe.js"),
-                                            extra="fit|%s|%s|%s" % (check_cache.browser_id(exe), label, o.min_shown))
-                    fps = check_cache.fingerprints(str(deck), True, salt)
-                    units = [("fit %s#%d" % (label, k), check_cache.sha(fp, label)) for k, (_, fp) in enumerate(fps)] if fps else None
+                units, old = known[(w, h)], {}
+                slept = pauses(page)
                 if rec is not None and units:
                     old = earlier_stops(o.walk_dir)
                 ran = {}
@@ -427,7 +458,11 @@ def main(argv=None):
                         json.dumps(dict({"viewport": "1280x800", "stops": rec}, **made_of), indent=1, ensure_ascii=False),
                         encoding="utf-8")
                 page.close()
-            b.close()
+                cf_timing.note("fit_gate", "%s walked %d of %d" % (label, len(ran.get("walked") or []), len(ran.get("ids") or [])),
+                               time.time() - t1, queued=round(queued, 3), slept=round(sum(slept), 3))
+                queued = 0.0
+            if b:
+                b.close()
     except Exception as err:                                # the browser did not start or the page did not answer
         print("fit_gate: could not measure %s - %s" % (deck, str(err).splitlines()[0] if str(err) else type(err).__name__))
         return 2

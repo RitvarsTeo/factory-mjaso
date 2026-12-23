@@ -389,6 +389,12 @@ def readiness_part():
         screen(with_sit, "q01")["situation"] = "You stand at the manifold."
         got = {x["id"]: x["situation"] for x in cs.readiness_packets(with_sit)}
         check("... the situation above a question is given with it", got["q01"] == "You stand at the manifold." and got["q03"] == "", got)
+        job = {"id": "a01", "kind": "activity", "text": "1 Start the heater.", "criteria": [
+            {"item": "Starts seawater before the cargo", "short": "Heater start order", "critical": True},
+            {"item": "Reads the outlet temperature", "critical": True}, {"item": "Speaks clearly"}]}
+        got = [x for x in cs.readiness_packets(dict(with_sit, screens=with_sit["screens"] + [job])) if x["mechanic"] == "practical"]
+        check("... a practical is read too: the names its slide shows under 'fails if missed', and only those",
+              len(got) == 1 and got[0]["id"] == "a01" and got[0]["items"] == ["Heater start order", "Reads the outlet temperature"], got)
         got = cs.seen_words({"title": "A full budget", "claim": "A full budget means the project is late", "claim_is": "false", "text": "Money and time are counted apart"})
         check("... a slide's claim is given as what the class judges, with its verdict", got == "A full budget\nThe class judges, true or false: "
               "\"A full budget means the project is late\" - the slide's verdict: False\nMoney and time are counted apart"

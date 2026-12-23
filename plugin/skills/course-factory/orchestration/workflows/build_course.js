@@ -209,7 +209,7 @@ async function oneModule(n) {
   const s = await agent(write(n), { label: `script:${n}`, phase: 'Script', schema: SCRIPT })
   const [fc, tr] = await parallel([
     () => agent(review(n, 'fact-checker'), { label: `facts:${n}`, phase: 'Script', ...SONNET }),
-    () => agent(review(n, 'task-readiness'), { label: `cold:${n}`, phase: 'Script', model: 'haiku' }),
+    () => agent(review(n, 'task-readiness'), { label: `cold:${n}`, phase: 'Script', model: 'sonnet' }),
   ])
   const done = await agent(carryOut(n, fc, tr), { label: `script-fix:${n}`, phase: 'Script', schema: SCRIPT })
   if (!done || !done.approved) return { module: n, stage: 3, script: done || s, next: 'the expert approves the script' }

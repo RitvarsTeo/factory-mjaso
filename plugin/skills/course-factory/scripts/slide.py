@@ -8,7 +8,7 @@
 
 The words go to the module script through the factory's own flow - content_script.py propose, apply, the fact check of
 that slide's claims, approve. The picture, layout, focus and text-only reason go to the build sheet (MNN.build.json) and
-the picture's record (_photo_meta.json). Then the module is built: after a whole PASS that is a changed-slides build.
+the picture's record (_photo_meta.json). Then the module is built: only what changed is measured again.
 
 A step that stops prints its stop and ends with exit 1; nothing is forced. Words applied before a later stop stay applied
 (the script is a draft again, as after any change): run the step named in the stop, then this command again for the rest.
@@ -180,7 +180,7 @@ def build(course, module, slide):
     p = subprocess.run([sys.executable, "-I", BUILD, course, "--module", str(module), "--no-course-pages"], capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
     lines = (p.stdout + p.stderr).strip().splitlines()
-    keep = [x for x in lines if re.search(r"PASS|FAIL|NOT SIGNABLE|STOP|STILL BUILDING|Stopped", x)] or lines[-15:]
+    keep = [x for x in lines if re.search(r"PASS|FAIL|STOP|STILL BUILDING|Stopped", x)] or lines[-15:]
     print("\n".join(keep))
     tile = walk_tile(course, module, slide)
     print("Walk tile (last stop of %s): %s" % (slide, tile or "none yet - the walk runs at a whole build"))

@@ -40,7 +40,7 @@ function findChrome() {
 }
 const chromePath = findChrome();
 if (!chromePath) { console.error('shot3d: no Chrome found (set CHROME_PATH)'); process.exit(2); }
-if (existsSync(SLOTS)) { try { const { takeSlot } = await import('file:///' + SLOTS.replace(/\\/g, '/')); await takeSlot(); } catch { /* no pool */ } }
+if (existsSync(SLOTS)) { try { const { takeSlot } = await import('file:///' + SLOTS.replace(/\\/g, '/')); await takeSlot(null, { short: true }); } catch { /* no pool */ } }
 
 const profile = mkdtempSync(join(tmpdir(), 'shot3d-'));
 const glArgs = GL === 'none' ? ['--disable-3d-apis', '--disable-gpu', '--disable-software-rasterizer']   /* a tablet with no WebGL */
