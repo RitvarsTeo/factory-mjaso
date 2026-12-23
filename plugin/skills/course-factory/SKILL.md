@@ -32,7 +32,7 @@ how to see it and what to do. `scripts/check_plain_language.py` checks a report.
 
 The operator's request on course material wins, inside the gates: do it, and record a stated fact as theirs. A design
 wish that breaks a factory rule: name the rule and the risk once, then do it their way and record it
-(`design_choices.py add`).
+(`design_choices.py add`); no later check or session changes it back.
 
 ## Mode first, then one lane
 

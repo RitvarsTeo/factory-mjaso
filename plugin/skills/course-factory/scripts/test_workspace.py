@@ -160,7 +160,8 @@ def main():
         ap = os.path.join(w, "to_review", "ARCHITECTURE_REVIEW.html")
         page = io.open(ap, encoding="utf-8").read() if os.path.isfile(ap) else ""
         check("... and shows it: kept, modernised and made digital, added",
-              code == 0 and "From the old course - kept, modernised, added" in page and "a 3D model of the four tank types" in page
+              code == 2 and "the check was NOT recorded" in out and "experts' pedagogy documents: not started yet" in out
+              and "From the old course - kept, modernised, added" in page and "a 3D model of the four tank types" in page
               and not os.path.exists(os.path.join(master, "ARCHITECTURE_REVIEW.html")), out)
         os.makedirs(os.path.join(w, "working_claude", "script"), exist_ok=True)
         io.open(os.path.join(w, "working_claude", "script", "M01.json"), "w", encoding="utf-8").write(json.dumps(

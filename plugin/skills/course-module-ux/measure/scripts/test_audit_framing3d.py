@@ -28,6 +28,7 @@ SKILLS = HERE.parents[2]
 KIT3D = SKILLS / "course-visuals" / "kit3d"
 SHOT = KIT3D / "scripts" / "shot3d.mjs"
 SIZES = ((1280, 800), (1024, 768), (1280, 720), (1920, 1080))
+STRIP = 56                                       # the buttons stand above the picture (kit3d.css --k3-sh)
 sys.path.insert(0, str(HERE))
 from test_audit_drawing import browser, check, PASS, FAIL  # noqa: E402
 import run_audits as ra  # noqa: E402
@@ -99,7 +100,7 @@ for (w, h), r in res.items():
     errs = [x.get("errors") for x in r if x.get("errors")]
     check("1 %dx%d the kit's own camera frames every step whole and large enough" % (w, h), ok == [] and not errs, (ok, errs, r[1]))
     check("1 %dx%d a camera that crops is found, with the panel and the box in the finding" % (w, h),
-          bool(crop) and any("crosses the panel edge" in x[1] and ("%d x %d" % (w, h)) in x[1] and "box [" in x[1] for x in crop), crop)
+          bool(crop) and any("crosses the panel edge" in x[1] and ("panel %d x %d" % (w, h - STRIP)) in x[1] and "box [" in x[1] for x in crop), crop)
     check("1 %dx%d a camera that leaves the model small is found" % (w, h),
           bool(small) and any("fills only" in x[1] and "needs 45 %" in x[1] for x in small), small)
 srv.shutdown()
