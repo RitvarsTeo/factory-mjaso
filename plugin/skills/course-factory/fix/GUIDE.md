@@ -112,9 +112,20 @@ longer fits its slide, a slide that scrolls - is named, module by module: run
 `compile/scripts/build_module.py <course> --module N` for that module alone. A module built before is not stopped there
 by the small pictures it already has: they are notes, as in the rebuild (2.65.1).
 
-**One named change in one built module** ("slide 7 says X, it should say Y", "a bigger picture on slide 4") is a fix as
-well: words through `fix.py propose / apply / approve`, anything else changed in place, then the **one** `fix.py check`
-for its kind (§4). A module that is not built yet still goes the build's way.
+**One named change in one built module** ("slide 7 says X, it should say Y", "a bigger picture on slide 4") is the
+**quick fix**, one command:
+
+```
+python scripts/fix.py quick <course> --module 4 --changes changes.json            shows old and new words, changes nothing
+python scripts/fix.py quick <course> --module 4 --changes changes.json --confirmed --by "<name>"      after the yes
+python scripts/fix.py quick <course> --module 4            a picture, tap area or layout already changed in the build sheet
+```
+
+It is the ordinary build, so the words change on every page that says them (deck, task page, instructor's page, printed
+card, answer key) and no check is left out; but a screen that did not change is not measured again, and its signature
+stands. It refuses, with the reason, when every screen would have to be measured: the factory moved, a screen was added,
+removed or moved, or the module's own fields changed - then build the module. A module that is not built yet still goes
+the build's way.
 
 ## 3c · Fixes made in the training app's editor mode
 

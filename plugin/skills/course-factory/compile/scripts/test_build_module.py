@@ -604,13 +604,52 @@ def changed_part():
     """a fix after a PASS is one build, and that build can be signed: every build is whole, and the clean lists leave it only
     the changed slides to measure"""
     import io
-    passed = {"whole_inputs": "k1", "files": ["x"]}
-    check("a whole PASS records its inputs and the files; any other build carries the record over",
-          b.whole_record({}, "k2", True, ["s", "b"]) == {"whole_inputs": "k2", "files": ["s", "b"]}
-          and b.whole_record(passed, "k3", False, ["s", "b"]) == passed)
+    import json
+    import shutil
+    import tempfile
+    import content_script as cs
+    import compile_module as cm
+    keys = {"module": "mod", "s01": "a", "s02": "b", "s03": "c"}
+    passed = {"whole_inputs": "k1", "slides": keys, "files": ["x"]}
+    check("the screens changed since the last PASS are named one by one", b.changed_since_pass(passed, dict(keys, s02="b2")) == ["s02"]
+          and b.changed_since_pass(passed, dict(keys)) == [])
+    check("... not when nothing passed, a screen was added, removed or moved, or the module's own fields changed",
+          b.changed_since_pass({}, keys) is None and b.changed_since_pass(dict(passed, whole_inputs=""), keys) is None
+          and b.changed_since_pass(passed, dict(keys, s04="d")) is None
+          and b.changed_since_pass(passed, {"module": "mod", "s02": "b", "s01": "a", "s03": "c"}) is None
+          and b.changed_since_pass(passed, dict(keys, module="mod2")) is None)
+    check("... a record of an older build, whose module part held the approval too, still names the screens",
+          b.changed_since_pass(dict(passed, slides={"": "old", "s01": "a", "s02": "x", "s03": "c"}), keys) == ["s02"])
+    check("a whole PASS records its inputs, each screen's key and the files; any other build carries the record over",
+          b.whole_record({}, "k2", keys, True, ["s", "b"]) == {"whole_inputs": "k2", "slides": keys, "files": ["s", "b"]}
+          and b.whole_record(passed, "k3", dict(keys, s01="z"), False, ["s", "b"]) == passed)
+    tmp = tempfile.mkdtemp(prefix="bm_keys_")
+    try:
+        course = os.path.join(tmp, "c")
+        os.makedirs(os.path.dirname(cs.paths(course, 1)["script"]), exist_ok=True)
+        mdir = os.path.join(tmp, "module01")
+        os.makedirs(os.path.join(mdir, "assets", "img"))
+        photo = os.path.join(mdir, "assets", "img", "p.jpg")
+        script = {"module": 1, "status": "draft", "screens": [{"id": "s01", "text": "A"}, {"id": "q01", "text": "B"}]}
+        sheet = {"module": 1, "screens": {"q01": {"play": {"step_photos": ["assets/img/p.jpg"]}}}}
+
+        def now(photo_is, **more):
+            for path, x in ((cs.paths(course, 1)["script"], dict(script, **more)), (cm.build_path(course, 1), sheet)):
+                with io.open(path, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(x))
+            with io.open(photo, "wb") as f:
+                f.write(photo_is)
+            return b.slide_keys(course, 1, mdir)
+        k1, k2 = now(b"one"), now(b"two")
+        check("a screen's key changes with its picture file, at any depth of its build-sheet entry, and no other screen's does",
+              list(k1) == ["module", "s01", "q01"] and k1["s01"] == k2["s01"] and k1["q01"] != k2["q01"], (k1, k2))
+        k3 = now(b"two", status="approved", approved_hash="x", approved_by="A", since_approval=[{"n": 1}])
+        check("an approval changes no key; the module's title does", k3 == k2 and now(b"two", title="T")["module"] != k2["module"], (k2, k3))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     src = io.open(b.__file__, encoding="utf-8").read()
     check("no build leaves out the package or the walk step because only some slides changed",
-          "changed_since_pass" not in src and "NOT SIGNABLE" not in src and "pkg_cmd = None if fast else" in src)
+          "NOT SIGNABLE" not in src and "bool(changed)" not in src and "pkg_cmd = None if fast else" in src)
 
 
 def shared_clean_part():

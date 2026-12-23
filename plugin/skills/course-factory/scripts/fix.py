@@ -12,6 +12,9 @@
     fix.py standard <course> [--add "<rule>" --said "<operator's words>" [--departs <design rule> --risk "..."]]
                                                          the course's house decisions; --departs: a design choice (L26)
     fix.py sync-shared <course> [--confirmed]            one shared file -> every module's own copy
+    fix.py quick    <course> --module 4 [--changes changes.json [--confirmed]] [--by "<name>"]
+                                                         a word, picture or tap area of a module that passed: only the changed
+                                                         screens are measured and reviewed; refused when something shared changed
     fix.py rebuild  <course> [--modules 1-3] [--force]   built modules again from their approved words (2.65.0): the
                                                          pre-check, the design files, the compile, then ONE check
 
@@ -757,6 +760,81 @@ def cmd_rebuild(course, modules, force=False):
     return 0 if not (stopped or full_build or rc_layout or rc_pkg) else 1
 
 
+def why_whole(last, keys, state):
+    """why a module cannot take the quick fix, or "": it never passed a build, or something every screen shares changed"""
+    import build_module
+    commit, dirty = state
+    was = (last.get("factory") or {}).get("commit")
+    if not last.get("whole_inputs"):
+        return "no build of it has passed yet"
+    if dirty:
+        return "the factory has edits that are not committed"
+    if commit and was and was != commit:
+        return "the factory moved since its last build (%s, now %s)" % (was[:12], commit[:12])
+    if build_module.changed_since_pass(last, keys) is None:
+        return "a screen was added, removed or moved, or the module's own fields (title, minutes, styles) changed"
+    return ""
+
+
+def cmd_quick(course, module, changes=None, confirmed=False, by=None):
+    """a few changed screens of a module that passed: the words (--changes, a propose list), or a picture, tap area or
+    criterion already changed in the build sheet - into every page that says them, checked at every size, with only those
+    screens for the reviewer. It is the ordinary build, which measures only what changed; what makes it quick is that it
+    refuses, with the reason, whenever every screen would have to be measured again. Exit 0 done, 1 to fix, 2 refused"""
+    t0 = time.time()
+    compile_dir = os.path.join(os.path.dirname(HERE), "compile", "scripts")
+    sys.path.insert(0, compile_dir)
+    import build_module
+    import factory_freeze
+    mdir = module_dirs(course).get(module)
+    if not mdir:
+        print("Stopped - module %s is not built." % module)
+        return 2
+    logdir, state = workspace.claude_path(course, "_build"), factory_freeze.factory_state()
+    last = build_module.last_full(logdir, cs.mid(module))
+
+    def whole():
+        why = why_whole(last, build_module.slide_keys(course, module, mdir), state)
+        if why:
+            print("Not a quick fix - %s. Build the module: build_module.py <course> --module %s" % (why, module))
+        return why
+    if whole():
+        return 2
+    if changes:
+        rc = cmd_propose(course, changes)
+        if rc:
+            return rc
+        batch = cs.load(batch_path(course))["modules"]
+        os.remove(batch_path(course))
+        if not confirmed or batch != [module]:
+            for m in batch:                              # the list is only shown: nothing is left waiting
+                os.remove(cs.paths(course, m)["pending"])
+            print("\nNothing is changed yet - " + ("the quick fix takes the words of module %s only: split the list" % module
+                                                   if batch != [module] else "after the yes: the same command with --confirmed"))
+            return 2 if batch != [module] else 0
+        rc = cs.cmd_apply(course, module, True)
+        if rc:
+            return rc
+    if whole():
+        return 2
+    touched = build_module.changed_since_pass(last, build_module.slide_keys(course, module, mdir))
+    if not touched:
+        print("Nothing changed in module %s since its last build that passed." % module)
+        return 0
+    script = cs.load(cs.paths(course, module)["script"])
+    if script.get("status") != "approved" or script.get("approved_hash") != cs.content_hash(script):
+        if not by:
+            print("The words of module %s changed - approve them with the same command and --by \"<name>\"." % module)
+            return 2
+        rc = cs.cmd_approve(course, module, by)
+        if rc:
+            return rc
+    print("Quick fix of module %s: %s" % (module, "; ".join("%s (%s)" % (cs.place(script, s), s) for s in touched)), flush=True)
+    rc = subprocess.run([sys.executable, os.path.join(compile_dir, "build_module.py"), course, "--module", str(module)]).returncode
+    print("(%.0f s. The reviewer looks only at what changed: walk_review.py brief above; every other signature stands.)" % (time.time() - t0))
+    return rc
+
+
 def upload(course):
     """a course in the training app goes into the staging editor as a draft after its rebuild, unasked, once only picture
     spaces still to fill stop it - and the editor's old 'Build stopped' message goes with it (course_portal.py upload)"""
@@ -813,6 +891,8 @@ def main(argv=None):
     s.add_argument("--departs", help="the design rule (knowledge/design-rules.json) this standard departs from - L26")
     s.add_argument("--risk", default="", help="the risk the operator was told before they chose")
     s = sub.add_parser("rebuild"); s.add_argument("course"); s.add_argument("--modules"); s.add_argument("--force", action="store_true")
+    s = sub.add_parser("quick"); s.add_argument("course"); s.add_argument("--module", type=int, required=True)
+    s.add_argument("--changes"); s.add_argument("--confirmed", action="store_true"); s.add_argument("--by")
     s = sub.add_parser("sync-shared"); s.add_argument("course"); s.add_argument("--confirmed", action="store_true")
     s.add_argument("--from", dest="source")
     a = ap.parse_args(argv)
@@ -829,6 +909,8 @@ def main(argv=None):
         return cmd_check(a.course, a.kind, a.modules, a.slides, a.floor)
     if a.cmd == "standard":
         return cmd_standard(a.course, a.add, a.said, a.departs, a.risk)
+    if a.cmd == "quick":
+        return cmd_quick(a.course, a.module, a.changes, a.confirmed, a.by)
     if a.cmd == "rebuild":
         return cmd_rebuild(a.course, a.modules, a.force)
     return cmd_sync_shared(a.course, a.confirmed, a.source)

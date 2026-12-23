@@ -408,12 +408,70 @@ def figures_only_round(fails, full, last, key):
     return fails == ["figures"] and not full and bool(last.get("only_figures")) and last.get("inputs") == key
 
 
-def whole_record(last, key, whole_pass, files):
-    """what _last.json keeps of the last whole PASS: its inputs and the two files they are read from - written at a whole
-    PASS, carried over by any other build (walk_review.py signs only a deck a whole build passed from these same files)"""
+# what an approval writes into a script: not a word of the module
+APPROVAL_FIELDS = ("status", "approved_by", "approved_on", "approved_hash", "approved_checks", "approved_despite_findings",
+                   "since_approval", "expert_signoff", "pictures_removed", "based_on", "docx_hash")
+SHOWN_FILE = re.compile(r"\.(?:png|jpe?g|webp|gif|svg|avif|html|json|mp4)$", re.I)
+
+
+def named_files(x):
+    """every picture and figure file a build-sheet entry names, at any depth (a slide's figure, a played task's photo)"""
+    if isinstance(x, str):
+        return [x.replace("\\", "/")] if SHOWN_FILE.search(x) else []
+    return [f for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else []) for f in named_files(v)]
+
+
+def slide_keys(course, module, mdir=None):
+    """{screen id: the hash of what it is built from} - its script screen, its build-sheet entry, and the pictures and
+    figure files that entry figure files that entry names (in the module's folder or the course's figures folder); "module": the rest of both files,
+    without what an approval writes"""
+    import content_script as cs
+    import compile_module as cm
+    import workspace
+    try:
+        script = cs.load(cs.paths(course, module)["script"])
+    except (OSError, ValueError):
+        return {}
+    try:
+        sheet = cs.load(cm.build_path(course, module))
+    except (OSError, ValueError):
+        sheet = {}
+    entries = sheet.get("screens") or {}
+    figdir = workspace.claude_path(course, "figures", cs.mid(module)) if str(module).isdigit() else ""
+    dump = lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False).encode("utf-8")   # noqa: E731
+    rest = {k: v for k, v in script.items() if k != "screens" and k not in APPROVAL_FIELDS}
+    out = {"module": hashlib.sha256(dump(rest) + dump({k: v for k, v in sheet.items() if k != "screens"})).hexdigest()[:16]}
+    for s in script.get("screens") or []:
+        b = entries.get(s.get("id")) or {}
+        h = hashlib.sha256(dump(s) + dump(b))
+        for rel in named_files(b):
+            for root in (mdir or "", figdir):
+                p = os.path.join(root, rel) if root else ""
+                if p and os.path.isfile(p):
+                    h.update(io.open(p, "rb").read())
+                    break
+        out[s.get("id")] = h.hexdigest()[:16]
+    return out
+
+
+def changed_since_pass(last, keys):
+    """[the screens changed since the last whole PASS]; None when that cannot be said screen by screen: no whole PASS on
+    record, a screen added, removed or moved, or the module's own fields changed"""
+    was = last.get("slides") or {}
+    order = lambda d: [k for k in d if k not in ("", "module")]     # noqa: E731 - "": a record of before 3.11.0, which counted
+    if not last.get("whole_inputs") or not was or order(was) != order(keys) \
+            or was.get("module", keys.get("module")) != keys.get("module"):        # the approval as a change of the module
+        return None
+    return [k for k in order(keys) if keys[k] != was.get(k)]
+
+
+def whole_record(last, key, keys, whole_pass, files):
+    """what _last.json keeps of the last whole PASS: its inputs, each screen's key (fix.py quick says from them what
+    changed) and the two files they are read from - written at a whole PASS, carried over by any other build
+    (walk_review.py signs only a deck a whole build passed from these same files)"""
     if whole_pass:
-        return {"whole_inputs": key, "files": files}
-    return {k: last[k] for k in ("whole_inputs", "files") if k in last}
+        return {"whole_inputs": key, "slides": keys, "files": files}
+    return {k: last[k] for k in ("whole_inputs", "slides", "files") if k in last}
 
 
 def walks_tasks(no_review, full, real, fast):
@@ -1121,7 +1179,7 @@ def build(argv=None):
             fails.append("figures")
     t = timed("figures (figure_fit.py)", t_fig)
     key = inputs_key(course, o.module)
-    last = last_full(logdir, m)
+    last, keys = last_full(logdir, m), slide_keys(course, o.module, mdir)
     if figures_only_round(fails, o.full, last, key):
         # 2.56.0 - a figures-only round: everything else passed on the last full build, from these same words and build
         # sheet; the compile and the checks are run again once the figures are clean (a fix in a spec moves only its figure)
@@ -1337,7 +1395,7 @@ def build(argv=None):
         io.open(os.path.join(logdir, "%s_last.json" % m), "w", encoding="utf-8").write(json.dumps(dict(
             {"inputs": key, "fails": fails, "factory": fz_record,
              "only_figures": bool(fails) and set(fails) <= {"figures", "compile"} and ("compile" not in fails or drawing_only)},
-            **whole_record(last, key, (passed or (o.no_course_pages and fails == ["course package"]))
+            **whole_record(last, key, keys, (passed or (o.no_course_pages and fails == ["course package"]))
                            and not (o.quick or o.draft or slots_left),
                            [cs.paths(course, o.module)["script"], cm.build_path(course, o.module)]))))
     except OSError:
