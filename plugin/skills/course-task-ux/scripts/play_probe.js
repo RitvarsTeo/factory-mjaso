@@ -31,6 +31,16 @@ window.__play = (() => {
     if (b && b.scrollHeight > b.clientHeight + 2) { bad.push('the brief is taller than the screen'); }
     return [...new Set(bad)].slice(0, 6);
   };
+  /* a page that waits for the class debrief: the right answer in what a wrong one is told, or in the line that is kept */
+  const told = (now) => {
+    if (now.ui.open() || P.last.ok) { return []; }
+    const d = now.task.data, all = d.parts || [], part = now.task.engine === 'parts', places = now.task.engine === 'showme' && (d.one || d.any);
+    const names = part ? all.filter((x) => x.ok).map((x) => x.w) : places ? all.filter((x) => !x.decoy && !x.got).map((x) => x.name) : [];
+    const others = part ? all.filter((x) => !x.ok).map((x) => x.w) : all.filter((x) => x.decoy).map((x) => x.name);
+    const words = [...now.tk.querySelectorAll('.r-head,.r-what,.r-list')].map((x) => x.textContent).concat(P.last.said || '').join(' | ').toLowerCase();
+    return names.filter((x) => words.includes(x.toLowerCase()) && !others.some((o) => o.toLowerCase().includes(x.toLowerCase()))).concat(/, it is \d/.test(words) ? ['the real values'] : [])
+      .map((x) => 'the right answer is told before the class debrief: ' + x.slice(0, 40));
+  };
   async function answer(good, speed) {
     const now = P.now, was = P.speed, seen = []; let bad = ''; P.speed = speed || 40;
     /* the page as it is filled, just before its button is pressed: an answer can push something out that was whole at the start */
@@ -39,7 +49,7 @@ window.__play = (() => {
     try { await Promise.race([now.engine.play(good), nap(20000)]); } catch (e) { bad = String(e.stack || e).slice(0, 300); }
     for (let i = 0; i < 200 && !now.ui.ended(); i++) { await nap(25); }
     await nap(20); P.speed = was; window.removeEventListener('click', look, true);
-    return now.ui.ended() ? { ok: P.last.ok, said: P.last.said, head: now.tk.querySelector('.r-head').textContent, spill: [...new Set(seen)] } : { error: bad || 'the question could not be finished' };
+    return now.ui.ended() ? { ok: P.last.ok, said: P.last.said, head: now.tk.querySelector('.r-head').textContent, spill: [...new Set(seen.concat(told(now)))] } : { error: bad || 'the question could not be finished' };
   }
   return { spill, answer, next: () => { P.now.tk.querySelector('.go').click(); return true; } };
 })();

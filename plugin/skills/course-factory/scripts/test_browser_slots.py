@@ -68,14 +68,16 @@ def queue_time_part():
     log = os.path.join(d, "w")
     open(log, "w").write("10 20\n12 18\n19 25\n")
     check("waits that overlap count once", browser_slots.waited(log) == 15 and browser_slots.waited(os.path.join(d, "none")) == 0, browser_slots.waited(log))
-    code = "import os,sys,time;t=time.time();time.sleep(2.5);open(os.environ['CF_WAIT_LOG'],'a').write('%f %f\\n'%(t,time.time())) if sys.argv[1]=='q' else 0;time.sleep(2.5);print('done')"
+    code = "import os,sys,time;t=time.time();time.sleep(8);open(os.environ['CF_WAIT_LOG'],'a').write('%f %f\\n'%(t,time.time())) if sys.argv[1]=='q' else 0;time.sleep(6);print('done')"
     def go(kind, waits):
         try:
-            return browser_slots.run_tree([sys.executable, "-c", code, kind], timeout=4, capture_output=True, text=True, waits=waits,
+            return browser_slots.run_tree([sys.executable, "-c", code, kind], timeout=10, capture_output=True, text=True, waits=waits,
                                           env=dict(os.environ, CF_WAIT_LOG=os.path.join(d, "x"))).stdout.strip()
         except subprocess.TimeoutExpired:
             return "ended"
-    got = [go("q", True), go("slow", True), go("q", False)]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(3) as ex:
+        got = list(ex.map(lambda x: go(*x), [("q", True), ("slow", True), ("q", False)]))
     check("a tool past its limit by its time in the queue goes on, one that is only slow is ended", got == ["done", "ended", "ended"], got)
 
 
