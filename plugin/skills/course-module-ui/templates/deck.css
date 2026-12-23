@@ -150,6 +150,7 @@ body.dark-active #counter b{color:var(--navy)}
 .slide [data-i].cur{background:var(--amber-wash-l)}
 .slide.dark [data-i].cur{background:var(--amber-wash-d)}
 .slide .kit-tap{min-height:44px}
+.slide tr.kit-tap{height:44px}      /* a table row takes no min-height; its height is the least it stands */
 .slide [data-k].reveal:not(.cur):not(.lit):not([data-custom-fig] [data-k]){opacity:0}
 
 /* on paper nothing waits for a Next */
