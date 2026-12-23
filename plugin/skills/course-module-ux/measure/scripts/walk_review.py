@@ -1046,6 +1046,11 @@ SLIDE_GATES = [
     ("half empty", "at its last stop half of the slide's body is blank - words in one half and nothing in the other"),
     ("obvious answer", "the right option is plainly the longest or the only serious one, or a wrong option is a joke or "
                        "plainly unsafe - no trainee at the course's level would hesitate"),
+    ("answer on screen", "what a question or a task's step asks for already stands on the screen before it is answered: in "
+                         "its situation, a title, a caption, a pin's name, a table row, the \"Fails if missed\" line, or on a "
+                         "card that repeats the words of its own button"),
+    ("cannot be done", "the screen does not say what to tap or choose, or a trainee who knows the subject is marked wrong: "
+                       "another place on the picture is right too, or the marked place is only a part of the right thing"),
     ("callouts", "numbers, pins or arrows on a picture that match nothing in the slide's words, or sit beside the thing "
                  "rather than on it"),
     ("wrong subject", "a stand-in photo of the wrong subject: shore equipment on a ship slide, another machine, a place or "

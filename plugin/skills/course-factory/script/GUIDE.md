@@ -274,7 +274,8 @@ never stands in for the hands-on time: the activities' minutes stay the programm
 is flagged (`a_no_real_equipment`).
 
 A critical item (`"critical": true`) may carry `"short"`, its 2-5 word name on the task slide ("Own lock fitted"); without
-it the slide shows the item's first words - the slide holds about 70 words, the task page the full criteria.
+it the slide shows the item's first words - the slide holds about 70 words, the task page the full criteria. The class reads
+that name before it starts: it says what is judged, never the right result ("Decision with reasons", not "No-go with reasons").
 
 The sheet's photographs are the build sheet's: `"photo"` under the activity's screen (the equipment or the place, on the
 briefing) and `"step_photos": {"3": "assets/img/<file>"}` for a step a picture explains better than words. The same `"photo"`

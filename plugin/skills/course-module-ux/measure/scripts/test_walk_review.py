@@ -1237,7 +1237,7 @@ def gate9_part(tmp):
     brief = Path(wr.walk_dir(course, 1), "visual_brief.md").read_text(encoding="utf-8")
     hard, notes = brief.split("## Notes", 1) if "## Notes" in brief else (brief, "")
     check("the brief: gate 9 and its items are hard-gate fails, variety and picture first among them here, not in the notes",
-          rc == 0 and "gate 9" in hard and all(k in hard for k in ("same point twice", "half empty", "obvious answer", "callouts",
+          rc == 0 and "gate 9" in hard and all(k in hard for k in ("same point twice", "half empty", "obvious answer", "answer on screen", "cannot be done", "callouts",
                                                                      "wrong subject", "**variety** (a gate", "**picture first** (a gate"))
           and "variety" not in notes and "picture first" not in notes and "words on screen" in notes and "never block" not in brief,
           brief)

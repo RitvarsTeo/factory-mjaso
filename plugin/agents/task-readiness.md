@@ -29,7 +29,9 @@ You are a trainee who sat through the module's slides and knows nothing else. No
    - Then judge whether it is obvious what to do. A finding of kind **unclear**, one line each, with its fix, when:
      the action is not said (what to tap, drag, type or set); a multi-select does not say how many to pick; a
      calculation does not give the unit or the rounding; one question asks two things; a negative question ("which is
-     NOT") does not stress the NOT; the longest option, the only precise one, or the `situation` gives the answer away.
+     NOT") does not stress the NOT; places to tap or parts to find are asked for ("the two things") and never named, unless
+     which ones they are is the question; the longest option, the only precise one, an item that repeats the words of the
+     group it goes to, or the `situation` gives the answer away.
    A question you can answer and know how to answer gets no finding. Judge what is written, not what the writer meant.
 3. Write the findings as a JSON list `[{"id", "kind": "missing" | "unclear", "what", "fix"}]` to a file in the system temp
    folder (`[]` when there are none), then `C readiness <c> --module <n> --record <file>`. A refused list says why -
