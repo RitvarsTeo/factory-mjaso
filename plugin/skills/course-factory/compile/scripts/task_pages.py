@@ -1826,7 +1826,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
             html_q = html_q.replace(' data-script="%s"' % q["id"], ' data-script="%s" data-group="%s"' % (q["id"], a(cs.group_of(q))), 1)
         picture_notes(q, html_q)
         sections.append(("  <!-- %s : %s -->\n" % (q["id"], cs.mech(q))) + html_q)
-    pictures = any(not k.startswith("_") for k in figs) or figs.get("_pic") or any(cs.mech(q) == "read_instrument" for q in qs)
+    pictures = any(not k.startswith("_") for k in figs) or figs.get("_pic") or figs.get("_see") or any(cs.mech(q) == "read_instrument" for q in qs)
     kit = figs.get("_kit")
     if kit:                                             # the panel's controls are drawn by the figure kit, shipped like the engine
         for x in cm.KIT_FILES:

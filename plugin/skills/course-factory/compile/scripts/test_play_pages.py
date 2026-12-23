@@ -117,6 +117,7 @@ try:
     check("a question's own situation is not in its job", data["p02"]["situation"].startswith("You carry"))
     check("every question has its line in the answer key", all("<small>%s</small>" % i in key for i in qs), [i for i in qs if "<small>%s</small>" % i not in key])
     check("the page brings the played engine before the set's own", 0 < page.find("gb_play.js") < page.find("gb_task.js"))
+    check("a page with a picture brings the full-screen viewer (play_check.py opens every picture with it)", "../assets/gb_deck.js" in page)
     md = os.path.join(tmp, "course", "modules", "module01")
     r = subprocess.run([sys.executable, os.path.join(SKILLS, "course-factory", "scripts", "check_script_match.py"), os.path.join(tmp, "course"), "--module", "1", "--part", "trainee"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")

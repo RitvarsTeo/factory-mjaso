@@ -12,7 +12,7 @@ table{border-collapse:collapse}
 .brief{grid-row:1/3;background:var(--navy);color:var(--white);padding:30px 28px 24px;display:flex;flex-direction:column}
 .b-play,.b-res{flex:1;min-height:0}
 .b-res{display:none;overflow:auto}
-.tk:not([data-state=play]) .b-play,.tk:not([data-state=play]) .b-help{display:none}
+.tk:not([data-state=play]) .b-play,.tk:not([data-state=play]) .b-foot{display:none}
 .tk:not([data-state=play]) .b-res{display:block}
 .tk[data-state=ok] .brief{background:var(--good)}
 .tk[data-state=no] .brief{background:var(--warn-deep)}
@@ -27,7 +27,9 @@ table{border-collapse:collapse}
 .b-steps li.did{color:var(--on-navy)}
 .b-steps li.did::before{content:"✓"}
 .b-count{margin:20px 0 0;font-size:17px;font-weight:700;line-height:1.4}
-.b-help{align-self:stretch;background:none;border:2px solid var(--steel);border-radius:var(--r-s);height:56px;font-size:16.5px;font-weight:650;color:var(--on-navy)}
+.b-foot{display:flex;gap:10px}
+.b-see{flex:none;width:56px;height:56px;padding:0;background:none;border:2px solid var(--steel);border-radius:var(--r-s)}.b-see svg{display:block;width:28px;height:28px;margin:0 auto;fill:var(--on-navy)}
+.b-help{flex:1;background:none;border:2px solid var(--steel);border-radius:var(--r-s);height:56px;font-size:16.5px;font-weight:650;color:var(--on-navy)}
 .r-mark{margin:-8px 0 0;font-size:62px;line-height:1.1;font-weight:800}
 .r-head{margin:0 0 12px;font-size:28px;line-height:1.14;letter-spacing:-.02em;font-weight:800}
 .r-what,.r-why{margin:0;font-size:17px;line-height:1.45}

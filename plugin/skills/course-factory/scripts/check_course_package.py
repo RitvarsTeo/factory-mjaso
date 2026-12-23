@@ -635,7 +635,8 @@ def check(folder):
                     probs.append("%s loads a script from the internet - the classroom is offline" % rel(p))
                 if re.search(r"fonts\.(?:googleapis|gstatic)\.com", text):
                     notes.append("%s asks for Google Fonts - they are not loaded; it falls back to a system font" % rel(p))
-                if pg is not None and f.lower().endswith((".html", ".htm")) and pg.pictures and \
+                if pg is not None and f.lower().endswith((".html", ".htm")) and \
+                        (pg.pictures or packed.pictures(text) or '"node":"pf-' in packed.unpacked(text)) and \
                         re.search(r"(^|/)(presentation|tasks|assessment|handout)/", rel(p)):
                     loaded = {os.path.basename(local(v)[0] or "") for _, _, v in pg.refs}
                     # a sheet pulled in as <style>@import url("x.css") layer(components);</style> is loaded as much as a <link>

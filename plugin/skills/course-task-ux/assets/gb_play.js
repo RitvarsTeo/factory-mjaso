@@ -74,10 +74,17 @@
     el('h2', 'b-job', play, task.job);
     const list = el('ol', 'b-steps', play);
     const count = el('p', 'b-count', play);
-    const help = el('button', 'b-help', brief, 'Show me where to start');
+    const foot = el('div', 'b-foot', brief), help = el('button', 'b-help', foot, 'Show me where to start');
     const res = el('div', 'b-res', brief);
 
     const hold = el('div', 'hold', tk), stage = el('div', 'stage', hold);
+    /* every picture opens full screen (the page's viewer, gb_deck.js): a tap on it does, unless that tap is the answer - then a button beside the help */
+    const see = (w) => { const p = w && w.querySelector('img,svg'); if (p && window.GBZoom) { window.GBZoom.open(p); } };
+    stage.addEventListener('click', (e) => {
+      if (e.target.closest('button')) { return; }
+      const w = e.target.closest('.photo') || (e.target.matches('.scrim') ? stage.querySelector('.photo') : null);
+      if (w && !w.matches('.hit,.live')) { see(w); }
+    });
     const bar = el('div', 'bar', tk);
     const msg = el('p', 'msg', bar); msg.setAttribute('aria-live', 'polite');
     const btn = el('button', 'go', bar);
@@ -153,7 +160,7 @@
         if (p.node) {
           im = el('div', 'drawn', wrap); how = 'contain';
           if (p.n2d) { im.innerHTML = '<div class="n2d-still" data-n2d="' + p.n2d + '" data-n2d-end style="width:100%;height:100%"></div>'; setTimeout(() => drawN2d(im.firstChild, true), 0); } else { im.appendChild(document.getElementById(p.node).firstElementChild.cloneNode(true)); }
-        } else { im = el('img', '', wrap); im.src = p.src; im.alt = p.alt || ''; }
+        } else { im = el('img', '', wrap); im.src = p.src; im.alt = p.alt || ''; if (p.credit) { im.dataset.credit = p.credit; } }
         if (how === 'contain') { wrap.classList.add('whole'); }
         const k = Math[how === 'contain' ? 'min' : 'max'](b[2] / p.w, b[3] / p.h), dx = (b[2] - p.w * k) / 2, dy = (b[3] - p.h * k) / 2;
         im.style.cssText = 'left:' + dx + 'px;top:' + dy + 'px;width:' + p.w * k + 'px;height:' + p.h * k + 'px';
@@ -163,13 +170,18 @@
       device(p, L, box, zoom) {
         const b = box, lcd = (parent, x, y, w, h, size, css) => { const n = el('div', 'lcd', parent); n.style.cssText = 'left:' + (x - w / 2) + 'px;top:' + (y - h / 2) + 'px;width:' + w + 'px;height:' + h + 'px;font-size:' + size + 'px;' + css; return n; };
         if (!p) { const c = el('div', 'dev0', stage); c.style.cssText = 'left:' + b[0] + 'px;top:' + b[1] + 'px;width:' + b[2] + 'px;height:' + b[3] + 'px'; return lcd(stage, b[0] + b[2] / 2, b[1] + b[3] / 2, b[2] * .7, Math.min(b[3] * .55, b[2] * .5), 74, 'background:#B9C7B2'); }
-        const ph = ui.photo(p, b), w = b[2] * zoom / (L.w / 100), h = w * p.h / p.w, x = b[0] + b[2] / 2 - w * L.x / 100, y = b[1] + b[3] / 2 - h * L.y / 100;
+        const ph = ui.photo(p, b); ph.wrap.classList.add('live');      /* its photograph alone would show another reading */
+        const w = b[2] * zoom / (L.w / 100), h = w * p.h / p.w, x = b[0] + b[2] / 2 - w * L.x / 100, y = b[1] + b[3] / 2 - h * L.y / 100;
         const X = Math.min(b[0], Math.max(b[0] + b[2] - w, x)), Y = Math.min(b[1], Math.max(b[1] + b[3] - h, y));
         ph.im.style.cssText = 'left:' + (X - b[0]) + 'px;top:' + (Y - b[1]) + 'px;width:' + w + 'px;height:' + h + 'px';
         return lcd(stage, X + w * L.x / 100, Y + h * L.y / 100, w * L.w / 100, h * L.h / 100, h * L.h / 100 * .62, 'background:' + L.bg + ';transform:rotate(' + (L.rot || 0) + 'deg) skewX(' + (L.skew || 0) + 'deg)');
       }
     };
     engine = e.make(ui, task.data) || {};
+    if (window.GBZoom && stage.querySelector('.photo.hit')) {
+      const s = el('button', 'b-see', foot, '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h6v2H8.4l3.3 3.3-1.4 1.4L7 8.4V11H5zm14 14h-6v-2h2.6l-3.3-3.3 1.4-1.4 3.3 3.3V13h2z"/></svg>');
+      s.title = 'Show the picture full screen'; s.setAttribute('aria-label', s.title); s.onclick = () => see(stage.querySelector('.photo.hit'));
+    }
     help.onclick = () => { if (!ended && engine.hint) { engine.hint(); } };
     frames.add(tk); P.now = { engine, ui, task, tk };
     fit(tk);

@@ -423,7 +423,8 @@ def trainee_page(script, sp, code, version, approved, w=None, job=False, mdir=No
                                "state_done", "state_not", "steps_left", "fields_left", "done_line", "no_time")}
     words.update(JOB_WORDS if job else {})
     o += ["<script>window.GB_SIM_TEXT=%s;</script>" % json.dumps(words, ensure_ascii=False).replace("</", "<\\/"),
-          '<script src="../assets/gb_task.js"></script>', "</body>", "</html>", ""]
+          '<script src="../assets/gb_task.js"></script>'] + \
+        (['<script src="../assets/gb_deck.js"></script>'] if any("<img" in x for x in o) else []) + ["</body>", "</html>", ""]
     return "\n".join(o)
 
 

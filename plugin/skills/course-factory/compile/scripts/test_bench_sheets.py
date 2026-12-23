@@ -103,6 +103,7 @@ def build(tmp, sheet=None, before=None):
     os.makedirs(os.path.join(md, "assets"))
     for x in st.ENGINE:
         shutil.copyfile(os.path.join(SKILLS, "course-task-ux", "assets", x), os.path.join(md, "assets", x))
+    shutil.copyfile(os.path.join(SKILLS, "course-module-ux", "assets", "gb_deck.js"), os.path.join(md, "assets", "gb_deck.js"))      # the deck brings it
     probs = []
     if before:
         before(md)
@@ -269,6 +270,7 @@ def job_part(tmp):
     t = io.open(page, encoding="utf-8").read()
     check("the build sheet's frame reaches the page", 'data-frame="job"' in t)
     check("the build sheet's photograph is on the briefing", 'src="../assets/img/rig.jpg"' in t and "still to be taken" not in t)
+    check("... and opens full screen: the page loads the viewer", "../assets/gb_deck.js" in t)
     check("a step's photograph that is not there is a problem", any("step 1" in x and "gone.jpg" in x for x in probs), probs)
     check("two people of one role line are two entries", st.job_roles([("", "one reads the sheet, one checks it")]) == [("", "One reads the sheet"), ("", "One checks it")])
     exe = play_check.find_browser()

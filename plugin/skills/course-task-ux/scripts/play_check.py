@@ -4,7 +4,7 @@
     python play_check.py <module folder or set page.html> [--shots <folder>] [--only q01,q02]
 
 A question passes when its engine can be finished from the screen, says right for the right way and wrong for the wrong way,
-keeps its words inside their boxes on the tablet and on a wide window, and is counted in the set's own report (gb-task-done). --shots also writes
+keeps its words inside their boxes on the tablet and on a wide window, opens its picture full screen, and is counted in the set's own report (gb-task-done). --shots also writes
 one contact sheet per state: start, right, wrong. Only pages with body data-frame="play" are played.
 A practical or a simulator run (data-frame="job") is walked too: every step marked, everything recorded, signed, handed in."""
 from __future__ import annotations
@@ -29,7 +29,28 @@ import drawing_check  # noqa: E402
 from measure_slides import find_browser  # noqa: E402
 
 PROBE = io.open(os.path.join(HERE, "play_probe.js"), encoding="utf-8").read()
-DRIVER = "<script>" + PROBE + "</script>" + r"""<script>(async () => {
+# every picture opens full screen and closes again (gb_deck.js): by a tap on it, or - where a tap on it is the answer - by the
+# button beside the help, which never lies on the picture; and a tap that answers never opens it
+SEE = r"""<script>window.__see = async (root, pics, hold, button) => {
+  const bad = [], nap = (t) => new Promise((r) => setTimeout(r, t)), z = () => { const b = document.querySelector('.gbz'); return !!b && !b.hidden; };
+  for (const p of pics) {
+    const R = p.getBoundingClientRect(), W = hold.getBoundingClientRect(); if (R.width < 64 || R.height < 64) { continue; }
+    let on = null, free = 0;
+    for (let i = 1; i < 12; i++) { for (let k = 1; k < 12; k++) {
+      const x = Math.max(R.left, W.left) + (Math.min(R.right, W.right) - Math.max(R.left, W.left)) * i / 12, y = Math.max(R.top, W.top) + (Math.min(R.bottom, W.bottom) - Math.max(R.top, W.top)) * k / 12;
+      const n = root.elementFromPoint(x, y); if (n && (p.contains(n) || n.matches('.scrim'))) { free++; on = on || n; }
+    } }
+    if (p.matches('.hit')) {
+      if (!button) { bad.push('the picture it is answered on has no way to the full screen'); continue; }
+      const B = button.getBoundingClientRect(); if (B.right > W.left + 1 || B.width < 40 || B.bottom > innerHeight + 1) { bad.push('the full-screen button lies on the picture, or off the screen'); }
+      on = button;
+    } else if (!on) { continue; }                                     /* wholly under the task's own cards: a backdrop */
+    on.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true })); await nap(30);
+    if (!z()) { bad.push('its picture does not open full screen'); } else { window.GBZoom.close(); await nap(30); if (z()) { bad.push('the full-screen picture does not close'); } }
+  }
+  return bad;
+};</script>"""
+DRIVER = "<script>" + PROBE + "</script>" + SEE + r"""<script>(async () => {
   const Q = JSON.parse('%s'), P = window.GBPlay, out = [], nap = (t) => new Promise((r) => setTimeout(r, t));
   const until = async (f, t) => { for (let i = 0; i < (t || 400); i++) { if (f()) { return true; } await nap(25); } return false; };
   const show = () => { const n = document.createElement('pre'); n.id = 'play-check'; n.textContent = JSON.stringify(out); document.body.appendChild(n); };
@@ -46,6 +67,10 @@ DRIVER = "<script>" + PROBE + "</script>" + r"""<script>(async () => {
     if (!P.now || P.now === last) { if (dock()) { const role = dock().disabled && document.querySelector('.roles [data-role]'); if (role) { role.click(); } dock().click(); } await nap(60); continue; }
     const now = last = P.now, id = now.task.id, rec = { id, engine: now.task.engine };
     rec.spill = window.__play.spill();
+    if (!Q.shot) {
+      const r = [...document.querySelectorAll('.gbp')].find((x) => !x.hidden).shadowRoot;
+      rec.spill.push(...await window.__see(r, [...r.querySelectorAll('.photo:not(.live,.none)')], r.querySelector('.hold'), r.querySelector('.b-see')));
+    }
     if (Q.shot === 'start') { document.title = 'ready'; return; }
     const did = await window.__play.answer(Q.right, Q.speed);
     if (did.error) { rec.bad = did.error; out.push(rec); break; }
@@ -59,7 +84,7 @@ DRIVER = "<script>" + PROBE + "</script>" + r"""<script>(async () => {
 
 
 # a practical or a simulator run (body data-frame="job"): every step marked, everything recorded, signed and handed in
-JOB = r"""<script>(async () => {
+JOB = SEE + r"""<script>(async () => {
   const Q = JSON.parse('%s'), out = { bad: [], seen: 0 }, nap = (t) => new Promise((r) => setTimeout(r, t)), $ = (s, r) => [...(r || document).querySelectorAll(s)];
   window.addEventListener('error', (e) => out.bad.push(e.message + ' @' + e.lineno));
   if (document.readyState !== 'complete') { await new Promise((r) => window.addEventListener('load', r)); } await nap(80);
@@ -85,7 +110,8 @@ JOB = r"""<script>(async () => {
     else { const o = $('.sim-opt', f); o[Q.right ? 0 : o.length - 1].click(); }
   };
   walk: {
-    look('the briefing'); if (stop()) { break walk; } go.click(); await nap(30);
+    look('the briefing'); if (Q.stop < 0) { out.bad.push(...await window.__see(document, $('.bench-photo img').filter((n) => n.offsetWidth), document.body, null)); }
+    if (stop()) { break walk; } go.click(); await nap(30);
     const steps = $('.sim-step');
     for (let i = 0; i < steps.length; i++) {
       const now = document.querySelector('.sim-step.now'); if (!now || $('.sim-step .sim-yes').filter((n) => n.offsetWidth).length !== 1) { out.bad.push('step ' + (i + 1) + ': not one step open'); break; }

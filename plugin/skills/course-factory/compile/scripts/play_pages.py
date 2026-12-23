@@ -107,15 +107,18 @@ class Ctx:
         fig = tp.figure_for(self.q, b, self.mdir, self.figdir, self.probs, self.where, show_only=not tap)
         if not fig:
             return None, None
+        self.figs["_see"] = True                        # the page loads the full-screen viewer (task_pages.py)
         html = fig.html(False, self.q["id"])
         w, h = fig.vb[2], fig.vb[3]
         m = re.search(r'<img[^>]*\bsrc="([^"]+)"[^>]*?(?:\balt="([^"]*)")?', html) if fig.kind == "img" else None
         if m:
-            return {"src": cm.html.unescape(m.group(1)) if hasattr(cm, "html") else m.group(1).replace("&amp;", "&"), "w": w, "h": h, "alt": cs_unescape(m.group(2) or "")}, fig
+            c = re.search(r'<img[^>]*\bdata-credit="([^"]*)"', html)
+            return dict({"src": cm.html.unescape(m.group(1)) if hasattr(cm, "html") else m.group(1).replace("&amp;", "&"), "w": w, "h": h, "alt": cs_unescape(m.group(2) or "")},
+                        **({"credit": cs_unescape(c.group(1))} if c else {})), fig
         self.figs["_n2d"] = self.figs.get("_n2d") or fig.kind == "n2d"
         self.figs["_kit"] = self.figs.get("_kit") or fig.kind == "kit"
         node = "pf-%s-%d" % (self.q["id"], len(self.nodes))
-        self.nodes.append('<div id="%s" class="pf" hidden>%s</div>' % (a(node), html))
+        self.nodes.append('<div id="%s" class="pf" data-no-zoom hidden>%s</div>' % (a(node), html))
         d = {"node": node, "w": w, "h": h}
         if fig.kind == "n2d":
             d["n2d"] = re.search(r'data-n2d="(#[^"]+)"', html).group(1)
@@ -333,6 +336,7 @@ def _mapspot(c):
         if len(hit) != 1:
             c.bad("\"%s\" is not one part of the 3D scene %s (parts: %s)" % (part, rel, ", ".join(sorted(names.get(k, k) for k in at))))
         fig = tp.photo_fig(c.q, c.b, png, c.mdir, c.probs, c.where, still=True)
+        c.figs["_see"] = True
         names.update({k: k.split("_", 1)[-1].replace("_", " ") for k in at if names.get(k, k) == k and "_" in k})      # an id is never shown
         parts = [{"name": names.get(k, k), "ask": names.get(k, k), "at": list(at[k])[:4], "why": "", "decoy": k not in hit} for k in sorted(at, key=lambda k: at[k][2] * at[k][3])]
         return "showme", {"photo": {"src": "../" + png, "w": fig.vb[2], "h": fig.vb[3]}, "parts": parts, "one": True}, [part]

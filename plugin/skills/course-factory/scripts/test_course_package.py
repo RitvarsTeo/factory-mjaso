@@ -452,6 +452,12 @@ def main():
         broken("a task page with a picture and no picture viewer", lambda b: w(os.path.join(b, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"),
                io.open(os.path.join(c, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"), encoding="utf-8").read()
                .replace("<script src=\"../assets/gb_zoom.js\"></script>", "")), "sc1_keeping_the_cargo_liquid.html shows pictures but does not load the picture viewer (gb_deck.js)")
+        import base64                                                # a played question: its photograph is named in packed data
+        packed_q = base64.b64encode(b'{"engine":"showme","data":{"photo":{"src":"../assets/img/hull.jpg","w":4,"h":3}}}').decode("ascii")
+        broken("a played task page with a picture and no picture viewer", lambda b: w(os.path.join(b, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"),
+               io.open(os.path.join(c, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"), encoding="utf-8").read()
+               .replace("<img src=\"../assets/img/hull.jpg\">", "<div data-play=\"%s\"></div>" % packed_q)
+               .replace("<script src=\"../assets/gb_zoom.js\"></script>", "")), "sc1_keeping_the_cargo_liquid.html shows pictures but does not load the picture viewer (gb_deck.js)")
         ring = os.path.join(tmp, "ring_only", "modules")              # 2.38.0: the result ring is not a picture
         shutil.copytree(c, ring)
         w(os.path.join(ring, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"),
