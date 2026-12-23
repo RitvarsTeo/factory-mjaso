@@ -1279,7 +1279,7 @@ def gate9_part(tmp):
     seen = json.loads(Path(wr.manifest_file(course, 1)).read_text(encoding="utf-8"))
     check("--all judges every unit again", len(seen["slides"]) == 7, seen)
 
-    # a changed-slides build (build_module.py) is never signed: one whole build first
+    # a script or build sheet changed since the last build that passed is never signed: one build first
     script = Path(course, "working_claude", "script", "M01.json")
     script.write_text("{}", encoding="utf-8")
     files = [str(script), str(Path(course, "working_claude", "script", "M01.build.json"))]
@@ -1292,8 +1292,8 @@ def gate9_part(tmp):
     check("the script and the build sheet as the last whole build passed them: signable", wr.whole_build_problem(course, 1) == "")
     script.write_text('{"changed": 1}', encoding="utf-8")
     rc, lines = wr.sign(course, 1, reviewer(tmp, {"s01": True}), BUILDER)
-    check("... changed since (a changed-slides build): sign is refused until one whole build",
-          rc == 2 and "--whole" in lines[0], lines)
+    check("... changed since: sign is refused until one build passes",
+          rc == 2 and "build_module.py" in lines[0], lines)
     rc, out = quiet("prepare", course, "--module", "1")
     check("prepare judges only what has no verdict for what it shows now by default (--stale no longer needed)",
           "nothing to review" in out or "contact sheet" in out, out)

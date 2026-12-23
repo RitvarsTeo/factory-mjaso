@@ -274,10 +274,11 @@ def fingerprints(path):
     return (page[0][1] if page else cc.sha(cc.read(path))), each, order
 
 
-def own_fingerprints(path, deck):
+def own_fingerprints(path, deck, every=False):
     """fingerprints() of what a unit SAYS, its shared design files and engines left out: {slide id: hash} of a deck, the
     one hash of a page. It keeps the unit's markup (words, notes, answer), its place, the deck around the slides, every
-    other file of assets\\ and every picture or model the unit names. Comments and build stamps are not words"""
+    other file of assets\\ and every picture or model the unit names. Comments and build stamps are not words. every=True: with
+    the pictures of assets\\fig that other units name, as verdicts were signed before those were left out"""
     cc = _check_cache()
     mod = cc.Module(str(path))
     assets = os.path.join(mod.dir, "assets") + os.sep
@@ -308,7 +309,8 @@ def own_fingerprints(path, deck):
     loose = []                                              # assets\ but the pictures
     for root, dirs, names in os.walk(assets):
         dirs[:] = sorted(d for d in dirs if d.lower() != "img")
-        loose += [os.path.join(root, f) for f in sorted(names)]
+        loose += [p for p in (os.path.join(root, f) for f in sorted(names))
+                  if every or not cc.own_picture(os.path.relpath(p, assets))]
     base = cc.sha(*files(loose, set()))
     spans = cc.slide_spans(text) if deck else []
     if not spans:
@@ -588,18 +590,18 @@ class Deck(object):
         self.course = course
         self._carry()
 
-    def own(self, sid):
+    def own(self, sid, every=False):
         """the unit's fingerprint without the shared design files and engines (own_fingerprints)"""
         if self.is_task(sid):
             page = self.page_of(sid)
-            if page not in self._own:
+            if (page, every) not in self._own:
                 p = os.path.join(module_dir(self.course, self.module), *self.pages[page]["file"].split("/"))
-                self._own[page] = own_fingerprints(p, False)
-            return self._own[page]
-        if None not in self._own:
-            got = own_fingerprints(self.path, True) if self.path else {}
-            self._own[None] = got if isinstance(got, dict) else {}
-        return self._own[None].get(sid, "")
+                self._own[(page, every)] = own_fingerprints(p, False, every)
+            return self._own[(page, every)]
+        if (None, every) not in self._own:
+            got = own_fingerprints(self.path, True, every) if self.path else {}
+            self._own[(None, every)] = got if isinstance(got, dict) else {}
+        return self._own[(None, every)].get(sid, "")
 
     def as_signed(self, sid):
         """what a verdict keeps to be carried over a design change: what the unit says and a copy of each stop's picture.
@@ -642,7 +644,7 @@ class Deck(object):
                     or not v.get("fingerprint") or not self.stale(sid)):
                 continue
             now = self.now(sid)
-            if not now or self.walked_as(sid) != now or v["content"] != self.own(sid):
+            if not now or self.walked_as(sid) != now or v["content"] not in (self.own(sid), self.own(sid, every=True)):
                 continue
             off = self._looks_as_signed(sid, v)
             if off is None:
@@ -651,7 +653,7 @@ class Deck(object):
                 "from": v["fingerprint"], "to": now, "date": date.today().isoformat(),
                 "how": "what it says unchanged; %d stop picture(s) against those signed: at most %.4f %% of pixels more than "
                        "%d levels off (limit %.4f %%)" % (len(v["pictures"]), 100 * off, SAME_LEVELS, 100 * SAME_SHARE)})
-            v["fingerprint"] = now
+            v["fingerprint"], v["content"] = now, self.own(sid)
             carried = True
         if carried:
             save_json(review_file(self.course, self.module), self.review)
@@ -1126,8 +1128,8 @@ def text_only_reasons(course, module):
 
 
 def whole_build_problem(course, module):
-    """why the deck cannot be signed yet, or "": after a changed-slides build (build_module.py) the script or the build sheet
-    is no longer what the last whole build passed from - one whole build first"""
+    """why the deck cannot be signed yet, or "": the script or the build sheet is no longer what the last build that
+    passed was made from - one build first"""
     last = load_json(os.path.join(build_dir(course), "%s_last.json" % mid(canon(course, module))), {}) or {}
     if not last.get("whole_inputs") or not last.get("files"):
         return ""
@@ -1140,8 +1142,8 @@ def whole_build_problem(course, module):
             h.update(b"-")
     if h.hexdigest()[:16] == last["whole_inputs"]:
         return ""
-    return ("the script or the build sheet of %s changed since its last whole build - build_module.py <course> --module %s "
-            "--whole first, then the sheet; a review is signed only on a deck a whole build passed" % (
+    return ("the script or the build sheet of %s changed since its last build that passed - build_module.py <course> "
+            "--module %s first, then the sheet; a review is signed only on a deck a build passed" % (
                 mid(canon(course, module)), module))
 
 
