@@ -1352,7 +1352,7 @@
     var S = this, st = S.stage, c = S.ctl, full;
     if (!c) { return; }
     var box = st.closest ? st.closest('.gb-fs3d') : null, fb = box && box.querySelector('.gb-fs3d-btn');
-    if (fb && fb.parentNode !== c) { fb.style.cssText = ''; c.appendChild(fb); }      /* the deck's own Full screen button */
+    if (fb && fb.parentNode !== c) { fb.style.cssText = ''; fb.removeAttribute('data-overlay'); c.appendChild(fb); }   /* the deck's own Full screen button: it lies over nothing here */
     full = !!c.querySelector('button');
     setCls(st, 'k3-strip', full);
     if (!full || !st.clientWidth) { return; }

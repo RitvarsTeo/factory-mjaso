@@ -216,7 +216,7 @@ CTL = J % ("(function(){function lum(c){var a=c.match(/[\\d.]+/g).slice(0,3).map
            "return .2126*a[0]+.7152*a[1]+.0722*a[2]}"
            "var out={btns:[]};[].forEach.call(document.querySelectorAll('.k3-btn,.k3-fs,.gb-fs3d-btn'),function(b){var cs=getComputedStyle(b),r=b.getBoundingClientRect();"
            "out.btns.push({t:b.textContent||'icon',pressed:b.getAttribute('aria-pressed'),bgL:lum(cs.backgroundColor),fgL:lum(cs.color),bg:cs.backgroundColor,h:Math.round(r.height),w:Math.round(r.width),"
-           "in:!!b.closest('.k3-ctl'),x:r.left,x2:r.right,foot:r.bottom,top:(b.closest('.kit3d-stage')||document).querySelector('.k3').getBoundingClientRect().top});});return out;})()")
+           "in:!!b.closest('.k3-ctl')&&!b.hasAttribute('data-overlay'),x:r.left,x2:r.right,foot:r.bottom,top:(b.closest('.kit3d-stage')||document).querySelector('.k3').getBoundingClientRect().top});});return out;})()")
 DECK_FS = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d.html"
 plan("ctl", [
     {"url": STUDIO % ("kit_screw_compressor", 1000, 640), "wait": "window.k3ready", "settle": 800, "probe": CTL},
