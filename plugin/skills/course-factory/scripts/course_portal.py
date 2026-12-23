@@ -101,6 +101,7 @@ no_console()
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import course_mode  # noqa: E402
 import pedagogy_review as pr  # noqa: E402
 import workspace  # noqa: E402
 
@@ -843,8 +844,12 @@ def cmd_import(course, pending=(), accepted=()):
     if waits:
         notes = ["WAITING FOR APPROVAL - do not publish this draft before a person has approved the course (course_mode.py): "
                  "%d thing(s)" % len(waits)] + course_mode.listed(course, waits)[1:40] + notes
+    try:
+        key = {"NOVIKONTAS_FACTORY_KEY": factory_key("staging")}     # the importer knows the common key only
+    except PortalError:
+        key = {}                                                     # it says itself that there is none
     run =subprocess.run(node + [os.path.join(HERE, "course_import.mjs"), folder, p["course_id"]], capture_output=True,
-                         text=True, encoding="utf-8", errors="replace", env=dict(os.environ, NOVIKONTAS_IMPORT_NOTES=json.dumps(notes)),
+                         text=True, encoding="utf-8", errors="replace", env=dict(os.environ, NOVIKONTAS_IMPORT_NOTES=json.dumps(notes), **key),
                          stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     last = (run.stdout.strip().splitlines() or ["{}"])[-1]
     try:

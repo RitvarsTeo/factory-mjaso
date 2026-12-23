@@ -684,8 +684,9 @@ def main():
                 del os.environ["STUB_FAIL"]
                 code, r = cp.cmd_import(c, [pic])
                 notes = ((r or {}).get("release") or {}).get("notes") or []
-                check("... the draft itself says how many pictures are pending, each one named",
-                      code == 0 and notes[0].startswith("Pictures pending: 1") and pic in notes, notes)
+                check("... the draft itself says it waits for approval, and how many pictures are pending, each one named",
+                      code == 0 and notes[0].startswith("WAITING FOR APPROVAL - do not publish") and pic in notes and any(
+                          x.startswith("Pictures pending: 1") for x in notes), notes)
 
                 print("\n-- after an attended session: the course goes up unasked, the old stop message goes")
                 srv.preps["gas-basic-3"].update(stage="build_requested", build_error="AUTO BUILD STOPPED: 218 picture spaces")
@@ -703,7 +704,7 @@ def main():
                 notes = ((went[0][1] if went else {}).get("release") or {}).get("notes") or []
                 check("a walk-review fail the operator accepted goes up - shown at the upload, and written into the draft's notes",
                       code == 0 and "1 walk-review fail(s) nobody fixed" in out and let in out and let in notes
-                      and any(x.startswith("Walk review: 1 fail(s) nobody fixed") for x in notes) and notes[0].startswith("Pictures pending"),
+                      and any(x.startswith("Walk review: 1 fail(s) nobody fixed") for x in notes) and any(x.startswith("Pictures pending") for x in notes),
                       (out, notes))
                 cp.blockers = lambda course: ([], ["module03/deck.html uses assets/img/x.png, which is not there"])
                 srv.done = None
