@@ -779,8 +779,9 @@ def why_whole(last, keys, state):
 def cmd_quick(course, module, changes=None, confirmed=False, by=None):
     """a few changed screens of a module that passed: the words (--changes, a propose list), or a picture, tap area or
     criterion already changed in the build sheet - into every page that says them, checked at every size, with only those
-    screens for the reviewer. It is the ordinary build, which measures only what changed; what makes it quick is that it
-    refuses, with the reason, whenever every screen would have to be measured again. Exit 0 done, 1 to fix, 2 refused"""
+    screens for the reviewer. It is the ordinary build, which measures only what changed, and then the course's own pages;
+    a fault of another module is not this fix's. What makes it quick is that it refuses, with the reason, whenever every
+    screen would have to be measured again. Exit 0 done, 1 to fix, 2 refused"""
     t0 = time.time()
     compile_dir = os.path.join(os.path.dirname(HERE), "compile", "scripts")
     sys.path.insert(0, compile_dir)
@@ -827,7 +828,14 @@ def cmd_quick(course, module, changes=None, confirmed=False, by=None):
         if rc:
             return rc
     print("Quick fix of module %s: %s" % (module, "; ".join("%s (%s)" % (cs.place(script, s), s) for s in touched)), flush=True)
-    rc = subprocess.run([sys.executable, os.path.join(compile_dir, "build_module.py"), course, "--module", str(module)]).returncode
+    rc = subprocess.run([sys.executable, os.path.join(compile_dir, "build_module.py"), course, "--module", str(module),
+                         "--no-course-pages"]).returncode
+    if rc == 0:                                         # the same words stand in the printed cards, the books and the course's pages
+        t1 = time.time()
+        code, out = run([os.path.join(compile_dir, "compile_course.py"), course])
+        mine = [x.strip() for x in out.splitlines() if "module%02d" % module in x or cs.mid(module) in x] if code else []
+        print("The course's pages, cards and books are written again (%.0f s).%s" % (time.time() - t1, "".join("\n  " + x for x in mine[:8])))
+        rc = 1 if mine else 0
     print("(%.0f s. The reviewer looks only at what changed: walk_review.py brief above; every other signature stands.%s)" % (
         time.time() - t0, "" if cs.approved(cs.load(cs.paths(course, module)["script"])) else
         " The changed words are %s: course_mode.py <course>" % cs.course_mode.WAITING))

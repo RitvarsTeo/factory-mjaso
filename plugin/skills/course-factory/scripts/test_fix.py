@@ -502,7 +502,7 @@ def quick(tmp):
     words = write_changes(tmp, "quick.json", [{"module": 1, "field": sid + ".title", "new": "A better title"}])
     built, state = [], ["a" * 40, False]
     real = fx.subprocess.run, factory_freeze.factory_state
-    fx.subprocess.run = lambda cmd, **k: built.append(cmd) or subprocess.CompletedProcess(cmd, 0)
+    fx.subprocess.run = lambda cmd, **k: ("build_module.py" in cmd[1] and built.append(cmd)) or subprocess.CompletedProcess(cmd, 0, "", "")
     factory_freeze.factory_state = lambda *a: tuple(state)
     try:
         before = raw(script)
@@ -528,7 +528,7 @@ def quick(tmp):
         check("the changed screen is named, its words approved, and the module built once by the ordinary build",
               code == 0 and "(%s)" % sid in out and s["status"] == "approved" and s["approved_by"] == "Anna"
               and cs.screen_of(s, sid)["title"] == "A better title" and len(built) == 1 and built[0][1].endswith("build_module.py")
-              and built[0][-2:] == ["--module", "1"], (code, out, built))
+              and built[0][-3:] == ["--module", "1", "--no-course-pages"] and "written again" in out, (code, out, built))
         passed()
         s["screens"].append(dict(s["screens"][-1], id="s99"))
         cs.save(script, s)
