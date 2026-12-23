@@ -141,6 +141,14 @@ def pages_part(tmp):
           "Insulation resistance at 60 s" in pr and "Limit: &gt;= 1 MOhm" in pr and "You fail the task if you miss" in pr and pr.count("<div>") >= 3)
     check("the printable pages use the course's own font and logo files, the logo not as a picture (no viewer needed), a Back link",
           "../assets/inter-variable.ttf" in pr and "../assets/novikontas_logo.svg" in pr and "<img" not in pr and "gbt-topback" in pr and "gbt-topback" in i)
+    base = bs.spec(ACT)[0]
+    field = lambda kind, **k: dict({"id": "x", "ask": "Seal seen", "kind": kind, "unit": "", "options": ["whole", "torn"] if kind == "choice" else []}, **k)  # noqa: E731
+    asks = lambda rec: [g for g in bp.instructor_section(dict(base, record=rec, case=[]), "M01", "A02")[1] if "limit" in g]  # noqa: E731
+    check("a limit is asked for only when a number is read and none has one",
+          [len(asks(r)) for r in ([field("number")], [field("number"), field("number", max=5)], [field("choice")], [field("text")], [])] == [1, 0, 0, 0, 1],
+          [asks(r) for r in ([field("number")], [field("choice")], [field("text")], [])])
+    words = bp.instructor_section(dict(base, record=[field("text")], case=[]), "M01", "A02")[0]
+    check("a record of words only: no empty heading, and the field stands in the record", "Expected readings" not in words and "Seal seen" in words)
     sp = bs.spec(LEGACY)[0]
     sec, gaps = bp.instructor_section(sp, "M01", "A03")
     check("a legacy activity's instructor sheet names what is missing", len(gaps) >= 4 and "\"setup\"" in " ".join(gaps), gaps)

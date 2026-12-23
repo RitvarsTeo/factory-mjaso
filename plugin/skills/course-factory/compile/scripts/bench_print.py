@@ -186,15 +186,17 @@ def instructor_section(sp, module_label, code):
             "<li>%s%s</li>" % (e(x["do"]), '<span class="watch">Watch: %s</span>' % e(x["watch"]) if x["watch"] else "") for x in sp["steps"]))
     if not any(x["watch"] for x in sp["steps"]):
         o.append(gap("\"steps\" with \"watch\" (what to watch at each step)"))
-    o.append("<h3>Expected readings, limits and verdicts</h3>")
     rows = [f for f in sp["record"] if f["kind"] in ("number", "choice", "multi")]
+    if rows or sp["case"] or not sp["record"]:          # a record of words only has nothing to expect here: it stands in the last list
+        o.append("<h3>Expected readings, limits and verdicts</h3>")
     if rows:
         o.append("<table class='rec'><tr><th>Field</th><th>Limit or expected</th><th>Unit</th></tr>%s</table>" % "".join(
             "<tr><td>%s</td><td>%s</td><td>%s</td></tr>" % (e(f["ask"]), e(bs.limit_text(f) if f["kind"] == "number" else " / ".join(f["options"])), e(f["unit"]))
             for f in rows))
-        if not any(bs.limit_text(f) for f in rows if f["kind"] == "number"):
+        nums = [f for f in rows if f["kind"] == "number"]
+        if nums and not any(bs.limit_text(f) for f in nums):
             o.append(gap("\"min\" / \"max\" or \"limit\" on the readings"))
-    else:
+    elif not sp["record"]:
         o.append(gap("\"record\" fields with their limits"))
     for c in sp["case"]:
         o.append("<p>%s</p>" % e(c.get("value") or c.get("what") or ""))
