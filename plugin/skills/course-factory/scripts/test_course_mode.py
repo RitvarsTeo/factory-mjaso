@@ -112,6 +112,12 @@ def main():
             cs.approved(script(c, n)) and script(c, n)["approved_by"] == "Anna" for n in (1, 2)) and cm.record(c)["final"]["by"] == "Anna"
             and cm.waiting(c) == [], (out, cm.waiting(c)))
 
+        crit = [{"item": "Sets the order", "critical": True, "short": "Use of the meter"}, {"item": "Signs", "short": "Signed"}]
+        fake = {"screens": [{"id": "a01", "kind": "activity", "title": "X", "criteria": crit}]}
+        said = cs.describe(fake, {"screen": "a01", "field": "criteria", "old": cs.get_field(fake["screens"][0], "criteria"),
+                                  "new": [dict(crit[0], short="The one that needs oxygen"), crit[1]]})
+        check("a practical's changed criterion is shown in words, only what changed", "Use of the meter" in said and "The one that needs oxygen" in said
+              and "{" not in said and "Signs" not in said, said)
         sid = next(x["id"] for x in script(c, 1)["screens"] if x["kind"] == "slide" and x.get("title"))
         was = cs.screen_of(script(c, 1), sid)["title"]
         chg = os.path.join(tmp, "chg.json")

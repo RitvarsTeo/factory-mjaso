@@ -529,7 +529,7 @@ def get_field(screen, f, lang="en"):
     v = screen.get(f, "")
     if f == "visual_kind":
         return kind_label(v, lang)
-    return "" if v is None else str(v)
+    return as_text(v) if isinstance(v, (list, tuple, dict)) else "" if v is None else str(v)
 
 
 def set_field(screen, f, value):
@@ -4295,6 +4295,8 @@ def as_text(v):
     a value that was not text crashed the understood list and the log, after the script was already written)"""
     if isinstance(v, (list, tuple)):
         return " / ".join(as_text(x) for x in v)
+    if isinstance(v, dict):                              # a practical's criterion, a step: its parts by name
+        return "; ".join("%s: %s" % (k, as_text(x)) for k, x in v.items())
     if isinstance(v, bool):
         return "yes" if v else "no"
     return "" if v is None else str(v)
