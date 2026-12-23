@@ -221,7 +221,8 @@ def built(course, module):
     import build_module
     import walk_review
     last = build_record(course, module)
-    return bool(last.get("whole_inputs") and last["whole_inputs"] == build_module.inputs_key(course, module)
+    return bool(last.get("whole_inputs") and last["whole_inputs"] in (build_module.inputs_key(course, module),
+                                                                      build_module.inputs_key(course, module, bytes_only=True))
                 and not set(last.get("fails") or []) - {"course package"} and walk_review.deck_file(course, module))
 
 

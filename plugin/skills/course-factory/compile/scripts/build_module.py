@@ -382,14 +382,23 @@ def compile_timeout(course, module):
     return 900 + 60 * stills
 
 
-def inputs_key(course, module):
-    """the words and the build sheet as they are now - what everything after the figures is built from"""
+def inputs_key(course, module, bytes_only=False):
+    """the words and the build sheet as they are now - what everything after the figures is built from. Who approved the
+    words, and when, is not a word of the module: a course approved at its end is not built again. bytes_only: the key as older builds
+    recorded it, from the files as they lie"""
     import content_script as cs
     import compile_module as cm
     h = hashlib.sha256()
     for p in (cs.paths(course, module)["script"], cm.build_path(course, module)):
         try:
-            h.update(io.open(p, "rb").read())
+            raw = io.open(p, "rb").read()
+            try:
+                if not bytes_only:
+                    raw = json.dumps({k: v for k, v in json.loads(raw.decode("utf-8-sig")).items() if k not in APPROVAL_FIELDS},
+                                     ensure_ascii=False).encode("utf-8")
+            except (ValueError, AttributeError):
+                pass                                    # not a script that can be read: its bytes as they are
+            h.update(raw)
         except OSError:
             h.update(b"-")
     return h.hexdigest()[:16]
@@ -410,7 +419,7 @@ def figures_only_round(fails, full, last, key):
 
 # what an approval writes into a script: not a word of the module
 APPROVAL_FIELDS = ("status", "approved_by", "approved_on", "approved_hash", "approved_checks", "approved_despite_findings",
-                   "since_approval", "expert_signoff", "pictures_removed", "based_on", "docx_hash")
+                   "since_approval", "checked_on", "checked_hash", "expert_signoff", "pictures_removed", "based_on", "docx_hash")
 SHOWN_FILE = re.compile(r"\.(?:png|jpe?g|webp|gif|svg|avif|html|json|mp4)$", re.I)
 
 

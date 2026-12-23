@@ -642,6 +642,10 @@ def changed_part():
         k1, k2 = now(b"one"), now(b"two")
         check("a screen's key changes with its picture file, at any depth of its build-sheet entry, and no other screen's does",
               list(k1) == ["module", "s01", "q01"] and k1["s01"] == k2["s01"] and k1["q01"] != k2["q01"], (k1, k2))
+        whole = [(now(b"two", **more), b.inputs_key(course, 1))[1] for more in (
+            {"status": "checked", "checked_on": "d", "checked_hash": "x"}, {"status": "approved", "approved_hash": "x", "approved_by": "A"},
+            {"status": "approved", "title": "T"})]
+        check("... nor does it make a passed module one to build again; a changed word does", whole[0] == whole[1] != whole[2], whole)
         k3 = now(b"two", status="approved", approved_hash="x", approved_by="A", since_approval=[{"n": 1}])
         check("an approval changes no key; the module's title does", k3 == k2 and now(b"two", title="T")["module"] != k2["module"], (k2, k3))
     finally:

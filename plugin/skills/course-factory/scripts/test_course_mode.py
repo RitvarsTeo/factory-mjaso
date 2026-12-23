@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -107,6 +108,16 @@ def main():
         cs.save(ap, arch)
         rc, out = quiet(cm.main, [c])
         check("what waits for a person is one list over all modules", rc == 1 and "script - module 1" in out and "script - module 2" in out, out)
+        import make_architecture_page
+        import pedagogy_review
+        real, seen = (pedagogy_review.check, pedagogy_review.render, make_architecture_page.main), []
+        pedagogy_review.check = lambda course: ([], [])
+        pedagogy_review.render = lambda course: seen.append("documents")
+        make_architecture_page.main = lambda argv: seen.append(argv[-3:]) or 0
+        cm.approve_plan(c, "Anna")
+        pedagogy_review.check, pedagogy_review.render, make_architecture_page.main = real
+        check("the plan's yes: the experts' documents are written from the plan as it stands, then it is approved",
+              seen == ["documents", ["--approve", "--by", "Anna"]], seen)
         rc, out = quiet(cm.main, [c, "--approve", "--by", "Anna"])
         check("the one approval signs every module in the person's name", rc == 0 and all(
             cs.approved(script(c, n)) and script(c, n)["approved_by"] == "Anna" for n in (1, 2)) and cm.record(c)["final"]["by"] == "Anna"
@@ -129,7 +140,9 @@ def main():
         got = cm.waiting(c)
         check("a word changed after the approval: built at once, and only that line waits, old and new",
               said is None and [x[:2] for x in got] == [("script", 1)] and "A clearer title" in got[0][2][0] and was in got[0][2][0], (said, got))
-        quiet(cm.main, [c, "--approve", "--by", "Anna"])
+        r = subprocess.run([sys.executable, os.path.join(HERE, "course_mode.py"), c, "--approve", "--by", "Anna"], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        check("the command itself, in its own process, as a person runs it", r.returncode == 0 and "approved by Anna" in r.stdout, (r.stdout + r.stderr)[-900:])
         check("... and is approved by the same command", cm.waiting(c) == [] and "since_approval" not in script(c, 1), cm.waiting(c))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

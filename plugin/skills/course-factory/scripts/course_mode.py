@@ -131,12 +131,18 @@ def changed_words(script):
             for e in script.get("since_approval") or [] if isinstance(e, dict)]
 
 
-def review_waits(course, module):
-    """([AI pictures no person has checked], [open fails of the walk review]) of a built module"""
+def walk_review_py():
+    """the walk review (course-module-ux), which lives in a skill of its own"""
     folder = os.path.join(os.path.dirname(os.path.dirname(HERE)), "course-module-ux", "measure", "scripts")
     if folder not in sys.path:
         sys.path.insert(0, folder)
-    import walk_review as w
+    import walk_review
+    return walk_review
+
+
+def review_waits(course, module):
+    """([AI pictures no person has checked], [open fails of the walk review]) of a built module"""
+    w = walk_review_py()
     if not w.deck_file(course, module):
         return [], []
     return w.ai_unchecked(course, module), w.open_fails(course, module) if os.path.isfile(w.review_file(course, module)) else []
@@ -151,15 +157,24 @@ def listed(course, found):
     return lines
 
 
+def approve_plan(course, by):
+    """the course plan's yes. Recording it as checked wrote into the plan's own file, so the experts' documents are written from
+    it once more before the page asks whether they are current"""
+    import make_architecture_page
+    import pedagogy_review
+    if not pedagogy_review.check(course)[0]:
+        pedagogy_review.render(course)
+    return make_architecture_page.main(["--course", course, "--approve", "--by", by])
+
+
 def cmd_approve(course, by, despite=False):
     """the one yes for the finished course: every checked thing is approved in the person's name. Open review fails stop
     it: they are fixed, or accepted one by one by name (walk_review.py accept) - never signed away with the rest"""
     import activity_cards
     import content_script as cs
     import instructor_led
-    import make_architecture_page
     import project_work
-    import walk_review
+    walk_review = walk_review_py()
     found = waiting(course)
     stop = [x for x in found if x[0] == "review"]
     if stop:
@@ -168,7 +183,7 @@ def cmd_approve(course, by, despite=False):
         return 1
     bad = []
     for what, where, _ in found:
-        rc = {"plan": lambda: make_architecture_page.main(["--course", course, "--approve", "--by", by]),
+        rc = {"plan": lambda: approve_plan(course, by),
               "script": lambda: cs.cmd_approve(course, where, by, despite),
               "ai pictures": lambda: walk_review.ai_check_all(course, where, by),
               "cards": lambda: activity_cards.cmd_approve(course, cs.mid(where), by),
