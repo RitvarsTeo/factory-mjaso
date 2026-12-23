@@ -145,7 +145,7 @@ def number_lines(lines, field):
         if m.start() == 0:
             k = SAID.match(x1, m.end()).end()
             out.append('<p class="lead" data-script-field="%s" data-i="%d"><span class="said">%s</span>%s</p>'
-                       % (field, i1, e(x1[:k]), mark(x1[k:])))
+                       % (field, i1, e(x1[:k]).replace("| ", BAR), mark(x1[k:])))
         else:
             out.append('<p class="lead" data-script-field="%s" data-i="%d">%s</p>' % (field, i1, mark(x1)))
     return out + ['<p class="lead" data-script-field="%s" data-i="%d">%s</p>' % (field, i, mark(x)) for i, x in rest]
@@ -156,7 +156,7 @@ def pin_label(x, n):
     the list numbers it once"""
     m = STEP_NUM.match(x)
     if m and int(m.group(1)) == n:
-        return '<span class="n">%s</span> %s' % (e(m.group(1)), mark(x[m.end():]))
+        return after_number(m, x)
     return mark(x)
 
 
@@ -345,13 +345,23 @@ def tone_of(c, layout):
 
 
 # ------------------------------------------------------------------ parts
+BAR = '<span class="lt-sep">| </span>'
+
+
+def after_number(m, x):
+    """a line that starts with its own step number: the number apart, then its words - "1 | vapour escapes" with no bar"""
+    rest = x[m.end():]
+    bar = BAR if rest.startswith("| ") else ""
+    return '<span class="n">%s</span> %s%s' % (e(m.group(1)), bar, mark(rest[2:] if bar else rest))
+
+
 def items(lines, field, tag="li", k0=0, step=False, cls="", off=0):
     out = []
     for j, (i, x) in enumerate(lines):
         m = STEP_NUM.match(x)
         if m and int(m.group(1)) != i - off:            # a number that is not this line's own step number ("0 mA means ...") is words, not a step badge
             m = None
-        words = ('<span class="n">%s</span> %s' % (e(m.group(1)), mark(x[m.end():]))) if m else mark(x)
+        words = after_number(m, x) if m else mark(x)
         out.append('<%s%s data-script-field="%s" data-i="%d"%s>%s</%s>' % (
             tag, ' class="%s"' % cls if cls else "", field, i, ' data-k="%d"' % (k0 + j) if step else "", words, tag))
     return out

@@ -1,6 +1,7 @@
 """deck_render.py: the approved layout library, the writer's choice and settings drawn exactly, an unapproved layout
 never drawn, the markup contract the deck engine, the editor and the checks read, and the variety notes.
 No browser, no build: plain dicts in, HTML out (well under a second)."""
+import html
 import json
 import os
 import re
@@ -92,7 +93,24 @@ def degree_part():
     out, _, _ = dr.render(slide(layout="number", fig=IMG, is_photo=True, aspect=1.5, lines=lines("90° | water spray can bend the flame")))
     big, lead = re.search(r'<p class="big".*?</p>', out).group(0), re.search(r'<p class="lead".*?</p>', out).group(0)
     check("90° stands whole, its words follow with no bar and no dash", re.sub("<[^>]+>", "", big) == "90°"
-          and lead.endswith('<span class="said">90° | </span>water spray can bend the flame</p>'), (big, lead))
+          and lead.endswith('<span class="said">90° <span class="lt-sep">| </span></span>water spray can bend the flame</p>'), (big, lead))
+    # every way a line that starts with a number meets a bar, through the build's own check of a finished page
+    import tempfile
+    import compile_module as cm
+    said = lambda x: " ".join(html.unescape(re.sub("<[^>]+>", "", x)).split())
+    d = tempfile.mkdtemp(prefix="bars_")
+    os.makedirs(os.path.join(d, "presentation"))
+    for lay, xs in (("number", ["90° | water spray can bend the flame", "1 Isolate the fuel source first"]), ("number", ["600 m3 | vapour from 1 m3 of LNG", "Venting | avoided"]),
+                    ("number", ["10 m | the longest walk to an extinguisher", "At least 2 | portable extinguishers"]), ("number", ["2 | gastight doors in the airlock"]),
+                    ("case", ["1 | vapour escapes heavily", "2 | a deck light fails: report it", "Alongside | alert the terminal"]),
+                    ("pins", ["1 | the relief valve", "2 | the vent mast"]),
+                    ("figure-stage", ["1 Leak | LPG vapour is heavier than air", "2 Heavy vapour may accumulate on deck", "3 Travels far | to a point of ignition"])):
+        out, drawn, _ = dr.render(slide(layout=lay, fig=IMG, is_photo=True, aspect=1.5, lines=lines(*xs), **(dict(ask="Your order?", reveal="The leak first", reveal_lines=["The leak first"]) if lay == "case" else {}),
+                                        spots={1: (300, 300), 2: (600, 400)} if lay == "pins" else None, px_w=1600))
+        with open(os.path.join(d, "presentation", "index.html"), "w", encoding="utf-8") as f:
+            f.write("<html><body>%s</body></html>" % out)
+        bars = cm.bare_bars(d)
+        check("a %s slide of \"%s\" has no bar on its page, and every word is kept" % (lay, xs[0]), drawn == lay and not bars and all(x in said(out) for x in xs), bars or said(out))
     check("a temperature keeps its scale", dr.first_number([(1, "35 °C at most")]) == ("35", "°C"), dr.first_number([(1, "35 °C at most")]))
 
 
