@@ -828,6 +828,8 @@ def cmd_quick(course, module, changes=None, confirmed=False, by=None):
         if rc:
             return rc
     print("Quick fix of module %s: %s" % (module, "; ".join("%s (%s)" % (cs.place(script, s), s) for s in touched)), flush=True)
+    run([os.path.join(HERE, "fact_check.py"), "prepare", course, "--module", str(module)])     # a new picture's lines the sources
+    # or an earlier verdict already prove; what is left the build's pre-check stops on, for the fact-checker
     rc = subprocess.run([sys.executable, os.path.join(compile_dir, "build_module.py"), course, "--module", str(module),
                          "--no-course-pages"]).returncode
     if rc == 0:                                         # the same words stand in the printed cards, the books and the course's pages
