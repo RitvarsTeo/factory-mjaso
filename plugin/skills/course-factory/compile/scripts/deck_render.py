@@ -57,7 +57,7 @@ TERM = re.compile(r"^([^:]{2,60}?)(\s-\s|:\s)(?=\S)")
 UNITS = (r"°\s?C|°\s?F|°|%|MΩ|kΩ|Ω|kV|mV|V|kA|mA|A|kHz|Hz|kVA|VA|kW|MW|W|MPa|kPa|Pa|mbar|bar|mm²|mm2|cm²|cm2|m²|m2|m³|m3|"
          r"mm|cm|km|ms|min|m|kg|kN|Nm|N|t|rpm|h|s|ppm|LEL|dB|lx")
 # a range or a set of numbers is one value: "20-80 %", "4–20 mA", "18/16/13"
-NUMBER = re.compile(r"(?<![\w.,])([-−]?\d+(?:[.,]\d+)?(?:[-–/]\d+(?:[.,]\d+)?)*)\s?(" + UNITS + r")?(?![\w²³/–])")
+NUMBER = re.compile(r"(?<![\w.,])([-−]?\d+(?:[.,]\d+)?(?:°?[-–/]\d+(?:[.,]\d+)?)*)\s?(" + UNITS + r")?(?![\w²³/–])")
 # a number and its unit never part at a line's end: "35 °C", "1 257 mm2", "4-20 mA"
 UNIT_TIE = re.compile(r"(?<![\w.,])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?) (bar [ga]\b|degrees? [CF]\b|" + UNITS + r")(?![\w²³])")
 SQUARED = re.compile(r"(?<![A-Za-z])(mm|cm|dm|km|m)([23])(?![\w])")
@@ -137,7 +137,8 @@ def number_lines(lines, field):
     val, unit = m.group(1), m.group(2) or ""
     # a long value (a range, a set) is drawn smaller so its characters fit the words' column on one line (deck.css --nc)
     big = '<p class="big"%s>%s%s</p>' if len(val) <= 4 else '<p class="big" style="--nc:%d"%%s>%%s%%s</p>' % len(val)
-    small = lambda u: "<small>%s</small>" % e(u) if u else ""
+    # an angle's ring is part of its figure ("90°"): set small it stands on the baseline like a full stop
+    small = lambda u: e(u) if u.strip() == "°" else "<small>%s</small>" % e(u) if u else ""
     if m.start() == 0 and not x1[m.end():].strip():
         out = [big % (' data-script-field="%s" data-i="%d"' % (field, i1), e(val), small(x1[len(val):m.end()]))]
     else:

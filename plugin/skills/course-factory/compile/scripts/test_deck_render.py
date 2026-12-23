@@ -94,6 +94,10 @@ def degree_part():
     big, lead = re.search(r'<p class="big".*?</p>', out).group(0), re.search(r'<p class="lead".*?</p>', out).group(0)
     check("90° stands whole, its words follow with no bar and no dash", re.sub("<[^>]+>", "", big) == "90°"
           and lead.endswith('<span class="said">90° <span class="lt-sep">| </span></span>water spray can bend the flame</p>'), (big, lead))
+    top = lambda x: re.search(r'<p class="big"[^>]*>(.*?)</p>', dr.render(slide(layout="number", fig=IMG, is_photo=True, aspect=1.5, lines=lines(x)))[0]).group(1)
+    got = [top(x) for x in ("90° | bends the flame", "90°", "90°-120° | the arc", "45 °C at most", "20-80 % open")]
+    check("the ring of an angle is as large as its figure, a range of angles is one value, a unit stays small",
+          got == ["90°", "90°", "90°-120°", "45<small>°C</small>", "20-80<small>%</small>"], got)
     # every way a line that starts with a number meets a bar, through the build's own check of a finished page
     import tempfile
     import compile_module as cm
