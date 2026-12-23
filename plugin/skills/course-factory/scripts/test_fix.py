@@ -100,7 +100,7 @@ def slide_html(n, x, strong_first=False):
     e = lambda t: html.escape(t, quote=False)
     lines = []
     for i, ln in enumerate((x.get("text") or "").split("\n")):
-        body = e(ln)
+        body = e(ln).replace(" | ", '<span class="sep"> | </span>')      # as the layouts write a "label | value" line
         if strong_first and i == 0:                        # a line with formatting inside it
             w = ln.split(" ")
             body = "<strong>%s</strong> %s" % (e(" ".join(w[:2])), e(" ".join(w[2:])))

@@ -87,7 +87,7 @@ def main():
               and io.open(os.path.join(master, "old_course", "deck.txt")).read() == "the old deck")
         runs = sorted(os.listdir(os.path.join(home, "runs")))
         prompt = io.open(os.path.join(home, "runs", runs[-1], "prompt.txt"), encoding="utf-8").read()
-        check("... the prompt names the trial's modules, its signer and that the training app is never called",
+        check("... the prompt names the trial's modules, that nothing is approved and that the training app is never called",
               "Only modules 1, 4 get" in prompt and "approve nothing" in prompt and "Never call course_portal.py" in prompt, prompt)
         io.open(os.path.join(master, "course", "working_claude", "left_over.txt"), "w").write("x")
         code, out = cli("run", "--home", home, "--dry-run")

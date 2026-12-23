@@ -98,15 +98,17 @@ KB_YES = {"knowledge_base_decision": {"answer": "yes", "path": "C:\\courses\\gas
                                       "decided": "2026-10-16"}}
 
 
-def write_course(d, prog, arch, plan=None, intake=KB_YES):
-    """intake: the Stage 1 record - by default the knowledge-base decision is made (2.42.0); None writes none."""
+def write_course(d, prog, arch, plan=None, intake=KB_YES, mode="manual"):
+    """mode: who approves the page (course_mode.py) - by default a person, whose approval is what most of this pins.
+    intake: the Stage 1 record - by default the knowledge-base decision is made (2.42.0); None writes none."""
     os.makedirs(d, exist_ok=True)
     if intake is KB_YES:                       # 2.73.0: a "yes" names a folder that is a knowledge base
         kb = os.path.join(os.path.dirname(d), "_kb_" + os.path.basename(d))      # beside: a KNOWLEDGE_BASE inside makes d a master
         os.makedirs(os.path.join(kb, "sources"), exist_ok=True)
         io.open(os.path.join(kb, "SOURCE_MANIFEST.json"), "w", encoding="utf-8").write('{"sources": []}')
         intake = {"knowledge_base_decision": dict(KB_YES["knowledge_base_decision"], path=kb)}
-    for n, v in (("programme.json", prog), ("architecture.json", arch), ("plan.json", plan), ("intake.json", intake)):
+    for n, v in (("programme.json", prog), ("architecture.json", arch), ("plan.json", plan), ("intake.json", intake),
+                 ("course_mode.json", {"mode": mode, "by": "Anna", "on": "2026-12-23"})):
         if v is not None:
             io.open(os.path.join(d, n), "w", encoding="utf-8").write(json.dumps(v, ensure_ascii=False))
     return d
@@ -334,6 +336,12 @@ def main():
         sys.path.insert(0, HERE)
         import ilo_map
         import course_gate
+        auto = write_course(os.path.join(tmp, "auto"), PROGRAMME, copy.deepcopy(ARCH), mode="automatic")
+        code, out = run("--course", auto)
+        arch_a = json.load(io.open(os.path.join(auto, "architecture.json"), encoding="utf-8"))
+        check("automatic mode: making the page never records an approval, and a plan that fails a check does not open the modules",
+              "approved" not in arch_a and ("checked" in arch_a) == (code == 0) and (code == 0 or "the check was NOT recorded" in out)
+              and bool(course_gate.problems(auto, 1)) == (code != 0), (code, out[-900:]))
         g = write_course(os.path.join(tmp, "gate"), PROGRAMME, copy.deepcopy(ARCH))
         code, out = run("--course", g)
         m = ilo_map.read(g)

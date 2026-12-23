@@ -85,8 +85,8 @@ def main():
         check("... \"none\" with its reason settles it", ccp.card_problems(c) == ([], []), ccp.card_problems(c))
         cs.save(os.path.join(ac.folder(c), "M01.json"), {"a02": CARDS, "a09": []})
         ps = ac.problems(c)
-        check("an activity the module does not have, a picture that is not there and a missing approval are said",
-              len(ps) == 3 and any("a09" in p for p in ps) and any("office.png" in p for p in ps) and any("not approved" in p for p in ps), ps)
+        check("an activity the module does not have and a picture that is not there are said; a missing approval waits for the "
+              "course's one yes", len(ps) == 2 and any("a09" in p for p in ps) and any("office.png" in p for p in ps) and ac.unapproved(c) == [1], (ps, ac.unapproved(c)))
         code, _ = run(os.path.join(HERE, "activity_cards.py"), "approve", c, "--module", "1", "--by", "A Tester")
         check("... and nothing is approved over them", code == 1)
 
@@ -132,7 +132,7 @@ def main():
               and "Risk register, week 12 (one per pair)" in book and "Hand out the register.<br>Keep the answers face down." in book, book[-1500:])
         check("INDEX.html links it", os.path.basename(pdf) in tam.read(c, am.FOLDER, "INDEX.html"))
         cs.save(os.path.join(ac.folder(c), "M01.json"), dict(ac.load(c, "M01"), a02=CARDS[:2]))
-        check("a card changed after the approval needs it again", any("changed since" in p for p in ac.problems(c)), ac.problems(c))
+        check("a card changed after the approval needs it again", ac.unapproved(c) == [1], ac.unapproved(c))
         if "--keep" in sys.argv:
             shutil.copy(pdf, sys.argv[sys.argv.index("--keep") + 1])
     finally:

@@ -61,8 +61,8 @@ here, and its decisions are already in course/working_claude (intake.json, kb_so
 Use the course-factory skill and build it from scratch by its "Auto build" rules (SKILL.md), with these differences:
 - Stage 1 and Stage 2 cover the whole programme as usual. Only modules {modules} get a content script, the fact-checker,
   a build and its checks; leave every other module unscripted.
-- There is no expert: approve nothing. The course is built in automatic mode and stays "waiting for approval". Never call
-  course_portal.py - a trial never goes to the training app.
+- There is no expert: approve nothing. The course is built in automatic mode and stays "waiting for approval".
+  Never call course_portal.py - a trial never goes to the training app.
 - Generate no paid pictures or videos; fill picture spaces from the free sources, and a space nobody could fill keeps its
   brief. Never push to git and never change a file outside this folder.
 End with one line: TRIAL DONE, or TRIAL STOPPED: <why>."""
