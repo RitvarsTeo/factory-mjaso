@@ -211,6 +211,13 @@ plan("ask5", [
 
 # ---------------------------------------------------------------- in a deck: a picture side running to the corner where Back and Next sit
 SIDE = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_side.html"
+# names all along the box's upper part: only its foot is left, where the deck's own buttons lie from side to side
+FOOT = ("(function(){var b=document.querySelector('#s1 .gb-fs3d'),c=document.getElementById('chrome');"
+        "c.style.cssText='position:fixed;display:flex;justify-content:space-between;bottom:14px;right:16px;width:auto;left:'+(b.getBoundingClientRect().left+8)+'px';[[4,'left:4px'],[4,'left:45%%'],[4,'right:4px'],[40,'left:4px'],[40,'right:4px']].forEach(function(p){"
+        "var x=document.createElement('span');x.className='tst';x.textContent='A name here';x.style.cssText='position:absolute;z-index:4;width:120px;height:70px;top:'+p[0]+'%%;'+p[1];b.appendChild(x);});"
+        "window.dispatchEvent(new Event('resize'));})()").replace("%%", "%")
+FREE = J % ("(function(){var f=document.querySelector('#s1 .gb-fs3d-btn').getBoundingClientRect();return [].filter.call(document.querySelectorAll('#chrome button'),"
+            "function(b){var c=b.getBoundingClientRect();return c.left<f.right&&f.left<c.right&&c.top<f.bottom&&f.top<c.bottom;}).length;})()")
 CLEAR = J % ("(function(){var c=document.getElementById('chrome').getBoundingClientRect(),out=[];"
              "[].forEach.call(document.querySelectorAll('#s1 .k3-btn'),function(b){var r=b.getBoundingClientRect(),"
              "t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);"
@@ -235,6 +242,9 @@ for _w, _h in SIZES:
         plan("%s%dx%d" % (_k, _w, _h), [{"url": _url, "wait": "document.getElementById('startBtn')",
                                          "do": ["document.getElementById('startBtn').click()"], "settle": 4000, "probe": CLEAR}],
              "--w=%d" % _w, "--h=%d" % _h)
+
+plan("foot", [{"url": SIDE, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()"], "settle": 4000, "probe": FREE},
+              {"do": FOOT, "settle": 900, "probe": FREE}], "--w=1280", "--h=800")
 
 # ---------------------------------------------------------------- no WebGL: it says so, nothing breaks
 plan("nogl", [{"url": STUDIO % ("m01_hull", 800, 500), "settle": 3000,
@@ -472,6 +482,8 @@ check("in a deck: four lines, four scene steps and a question - each Next shows 
 check("in a deck: the fourth line is lit with its step, the question after it",
       (r[3].get("probe") or {}).get("cur") == "3" and "4" in ((r[4].get("probe") or {}).get("cur") or ""), [(x.get("probe") or {}).get("cur") for x in r])
 
+check("the Full screen button never lies under the deck's own buttons, even when only the foot of the picture is free",
+      [x.get("probe") for x in R["foot"]] == [0, 0], R["foot"])
 for (_w, _h), (_k, _what) in ((s, k) for s in SIZES for k in (("side", "a picture side on the right"), ("stage", "a figure-stage slide"))):
     a = R["%s%dx%d" % (_k, _w, _h)][0]
     p = a.get("probe") or {}

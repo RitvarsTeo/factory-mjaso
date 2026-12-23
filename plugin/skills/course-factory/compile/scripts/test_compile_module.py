@@ -1398,6 +1398,14 @@ def credit_part(tmp):
     check("... an explicit owner wins", cm.credit_line({"owner": "Acme", "source": "acme.example"}) == "Photo: acme.example · © Acme",
           cm.credit_line({"owner": "Acme", "source": "acme.example"}))
     check("a record with nothing to credit gives none", cm.credit_line({"description": "a pump"}) == "")
+    raw = {"title": "File:Pipe gauges.JPG", "author": "Jane Doe", "source": "https://commons.wikimedia.org/wiki/File:Pipe_gauges.JPG", "licence": "CC BY-SA 4.0", "modification": "none"}
+    check("a link, a file name and \"none\" never reach the page", cm.credit_line(raw) == "Photo: Pipe gauges · Jane Doe · Wikimedia Commons · CC BY-SA 4.0", cm.credit_line(raw))
+    doc = {"title": "Hold", "author": "TechSim", "source": "TechSim_Tanker_v.1.0_Manual.pdf, page 6 (knowledge base)"}
+    check("a document is named as a reader would name it", cm.credit_line(doc) == "Photo: Hold · TechSim · TechSim Tanker v.1.0 Manual, page 6 · © TechSim", cm.credit_line(doc))
+    check("... a bracket in the file name and a clearance code too", cm.credit_line({"title": "Ship (12).jpg", "author": "EMSA", "licence": "OWNER_CLEARED (course knowledge base)"}) == "Photo: Ship (12) · EMSA", cm.credit_line({"title": "Ship (12).jpg", "author": "EMSA", "licence": "OWNER_CLEARED (course knowledge base)"}))
+    check("a credit on the build sheet is cleaned the same way", cm.credit_text("Photo: Jane Doe · https://www.flickr.com/photos/x/1 · none · CC BY 2.0") == "Photo: Jane Doe · flickr.com · CC BY 2.0", cm.credit_text("Photo: Jane Doe · https://www.flickr.com/photos/x/1 · none · CC BY 2.0"))
+    own = {"author": "NOVIKONTAS course factory", "source": "3D kit render (course-visuals/kit3d), authored for this course", "licence": "Project owned"}
+    check("a picture made for the course says so in plain words", cm.credit_line(own) == "Photo: NOVIKONTAS · 3D picture made for this course · Project owned", cm.credit_line(own))
     gen = {"generated": True, "source": "GENERATED", "author": "nano-banana"}
     check("a generated picture shows no credit", cm.credit_line(gen) == "")
     wc = {"rights_state": "WEB_CREDITED", "owner": "Acme Marine Ltd", "source": "acme.example/gvu", "title": "Gas valve unit"}

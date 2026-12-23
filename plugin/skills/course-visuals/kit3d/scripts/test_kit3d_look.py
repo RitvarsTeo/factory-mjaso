@@ -134,6 +134,21 @@ GROW_SIZES = ((489, 800), (1100, 640))
 plan("grow", [{"url": TSTUDIO % ("grow", _w, _h), "wait": "window.k3ready", "settle": 800, "probe": GROW} for _w, _h in GROW_SIZES],
      "--w=1280", "--h=900")
 
+# ---------------------------------------------------------------- one pin at a time beside a numbered list: the pin carries its line's number
+ONE = J % r"""(function () {
+  var S = k3.scene, st = S.stage, sl = document.createElement('section'), out = [];
+  sl.className = 'slide'; st.parentNode.insertBefore(sl, st); sl.appendChild(st);
+  function list(tag) { var o = sl.querySelector('.L'); if (o) { o.remove(); } o = document.createElement(tag); o.className = 'L'; o.innerHTML = '<li data-i="1">a</li><li data-i="2">b</li><li data-i="3">c</li>'; sl.appendChild(o); }
+  function look() { return [0, 1, 2].map(function (n) { k3.step(n); k3.render(); var p = S.wrap.querySelector('.k3-lab:not(.k3-off) .k3-pin'), r = S.list.querySelector('.k3-rn'); return (p ? p.textContent : '-') + (r ? r.textContent : '-'); }); }
+  list('ol'); out.push(look()); list('ul'); out.push(look());
+  return out;
+})()"""
+_three = [dict(l) for l in _names]
+for _i, _l in enumerate(_three):
+    _l["steps"] = [_i]
+write("one", spec_with(_g, labels=_three, label_style="pins", steps=[{"line": 1}, {"line": 2}, {"line": 3}, {}]))
+plan("one", [{"url": TSTUDIO % ("one", 1100, 640), "wait": "window.k3ready", "settle": 800, "probe": ONE}], "--w=1280", "--h=900")
+
 # ---------------------------------------------------------------- a table whose rows each go to a step: every row a target of 44 px
 with open(os.path.join(TMP, "rows.html"), "w", encoding="utf-8") as _f:
     _f.write('<!DOCTYPE html><html><head><meta charset="utf-8">%s</head><body><main id="stage"><section class="slide L-table tight side active">'
@@ -392,6 +407,8 @@ for what, f in (("the studio page", fo1), ("a deck", fo2)):
     check("round 2: in %s the list and the buttons are set in Inter, and Inter is loaded" % what,
           (f.get("loaded") or what == "a deck") and "Inter" in (f.get("row") or "") and "Inter" in (f.get("btn") or ""), f)
 
+_o = (R.get("one") or [{}])[0]
+check("a pin alone carries the number of its line in a numbered list, and 1 beside an unnumbered one", _o.get("probe") == [["11", "22", "33"], ["11", "11", "11"]], _o)
 _r = (R.get("rows") or [{}])[0]
 check("a table's tappable rows are 44 px or more at 1024x768", len(_r.get("probe") or []) == 7 and min(_r["probe"]) >= 44, _r)
 for (_w, _h), x in zip(GROW_SIZES, R.get("grow") or []):

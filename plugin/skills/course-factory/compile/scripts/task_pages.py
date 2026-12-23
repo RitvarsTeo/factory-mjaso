@@ -494,7 +494,7 @@ def photo_fig(q, b, rel, mdir, probs, where, bands=False, wrap=False, side=0.0, 
                      "never shown on a task without its record" % (where, rel, os.path.join(os.path.dirname(rel), "_photo_meta.json").replace("/", "\\")))
     # 2.73.2 (owner, 2026-10-28: "about equipment, first generate, then we will fix them") - a photorealistic generated
     # picture may carry a task too; the operator's picture review (MNN_VISUAL_NEEDS.md, "generated") is where it is fixed
-    credit = b.get("credit") or cm.credit_line(meta)
+    credit = cm.credit_text(b.get("credit")) or cm.credit_line(meta)
     if meta and meta.get("attribution_required") and not credit:
         probs.append("%s: the photograph %s needs a credit line, and _photo_meta.json does not give one" % (where, rel))
     size = image_size(os.path.join(mdir, rel))

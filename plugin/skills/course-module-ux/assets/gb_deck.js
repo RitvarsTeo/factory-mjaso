@@ -1101,6 +1101,7 @@ var GBDeck = (function (w, d) {
         var r = x.getBoundingClientRect();
         if (r.width && r.height) { words.push(r); }
       });
+      each(d.querySelectorAll("#chrome button"), function (x) { var r = x.getBoundingClientRect(); if (r.width) { words.push(r); } });   /* the deck's own buttons lie over the picture */
 
       each([[8, 8, "top", "right"], [8, 8, "top", "left"], [8, 8, "bottom", "right"], [8, 8, "bottom", "left"],
             [8, (R.width - 44) / 2, "top", "left"], [8, (R.width - 44) / 2, "bottom", "left"],

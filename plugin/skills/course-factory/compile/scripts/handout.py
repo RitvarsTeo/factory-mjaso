@@ -157,7 +157,7 @@ def pictures(mdir, b, s):
             continue
         meta = cm.photo_meta(mdir, rel)
         about = cm.first_sentence(meta.get("description")) or cm.first_sentence(s.get("visual")) or s.get("title", "")
-        credit = b.get("credit") or cm.credit_line(meta, with_title=False)
+        credit = cm.credit_text(b.get("credit")) or cm.credit_line(meta, with_title=False)
         out.append('<figure><img src="../%s" alt="%s" loading="lazy"><figcaption>%s%s</figcaption></figure>'
                    % (a(rel), a(about), e(about), (" · " + e(credit)) if credit else ""))
     return "".join(out)

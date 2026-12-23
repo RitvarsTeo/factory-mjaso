@@ -52,6 +52,12 @@ for (const k of '4.6') { [...r.querySelectorAll('.keys button')].find((b) => b.t
 await nap(100); r.querySelector('.go').click(); await nap(900); return {says: r.querySelector('.tk').textContent.replace(/\\s+/g, ' ')};"""
 
 
+PLAN_JS = NAP + """
+$('go').click(); await nap(900);
+const r = [...document.querySelectorAll('.gbp')].find((x) => !x.hidden).shadowRoot;
+return {cards: [...r.querySelectorAll('.tap')].filter((b) => b.dataset.ok).map((b) => b.textContent)};"""
+
+
 def in_page(path, js, prof):
     """what a page answers to a few lines of script, run in it once it has loaded"""
     html = io.open(path, encoding="utf-8").read()
@@ -63,6 +69,24 @@ def in_page(path, js, prof):
     m = re.search(r'<pre id="OUT">(.*?)</pre>', out, re.S)
     return json.loads(m.group(1)) if m else {"error": "the page gave no answer"}
 
+
+# a table's buttons and rows never stand in the order that fills it
+def table(vals, answer):
+    d = pp._table(type("C", (), {"q": {"values": vals, "answer": answer}, "b": {}}))[1]
+    return d["values"], [r[0] for r in d["rows"]], {r[0]: r[1:] for r in d["rows"]}
+
+
+v, r, right = table("opens, turns, lifts, carries, 1, 2, 3, 4", "Part | Job | Step\nValve | opens | 1\nPump | turns | 2\nCrane | lifts | 3\nPipe | carries | 4")
+check("a table's words are mixed and its numbers rise", v[:4] != ["opens", "turns", "lifts", "carries"] and sorted(v[:4]) == ["carries", "lifts", "opens", "turns"] and v[4:] == list("1234"), v)
+check("... its rows are mixed when their numbers would rise, each with its own answers",
+      r != ["Valve", "Pump", "Crane", "Pipe"] and right == {"Valve": ["opens", "1"], "Pump": ["turns", "2"], "Crane": ["lifts", "3"], "Pipe": ["carries", "4"]}, (r, right))
+v, r, _ = table("yes, no", "Space | Safe\nA | yes\nB | no\nC | yes")
+check("... two values and rows with no rising numbers stay as written", v == ["yes", "no"] and r == ["A", "B", "C"], (v, r))
+v = table("one, yes, two, no, three", "Row | A | B\nX | one | yes\nY | two | no\nZ | three | yes")[0]
+check("... yes and no stand together, last", v[-2:] == ["yes", "no"] and v[:3] != ["one", "two", "three"], v)
+v, r, _ = table("touch, breath, cold, no air, poison", "Harm | By | From\nBurn | touch | cold\nFaint | breath | no air\nIll | breath | poison")
+check("... read across or down the table, the words give nothing away",
+      v not in (["touch", "breath", "cold", "no air", "poison"], ["touch", "cold", "breath", "no air", "poison"]), v)
 
 FX = os.path.join(UX, "templates", "every_play.json")
 JS = io.open(os.path.join(UX, "assets", "gb_play.js"), encoding="utf-8").read()
@@ -133,8 +157,12 @@ try:
             near = json.loads(json.dumps(fx))
             near["script"]["screens"] = [s for s in near["script"]["screens"] if s["kind"] not in cs.TASKS or s["id"] in ("q23", "q24")]
             next(s for s in near["script"]["screens"] if s["id"] == "q24")["answer"] += "\nVent valve = closed"        # four: two rows of controls
+            plan = json.loads(json.dumps(fx))
+            pq = next(s for s in plan["script"]["screens"] if s.get("mechanic") == "build_the_plan")
+            plan["script"]["screens"] = [s for s in plan["script"]["screens"] if s["kind"] not in cs.TASKS or s["id"] == pq["id"]]
+            traps = [x for x in cs.lines_of(pq["answer"]) if not cs.starred(x)]
             got = {}
-            for name, f, js in (("team", team, TEAM_JS), ("first", again, TRY_JS), ("near", near, NEAR_JS)):
+            for name, f, js in (("team", team, TEAM_JS), ("first", again, TRY_JS), ("near", near, NEAR_JS), ("plan", plan, PLAN_JS)):
                 out = os.path.join(tmp, name)
                 src = os.path.join(os.path.dirname(FX), "_%s_test.json" % name)     # beside the fixture: its photos are named from there
                 try:
@@ -154,6 +182,8 @@ try:
             g = got["team"]
             check("a team's bar stays in sight above the frame", g.get("bar", 0) > 30 and abs(g["bar"] - g["frame"]) < 2 and g["foot"] <= g["win"] + 1, g)
             check("the class timer ends a played set: the frame goes, the result shows", g.get("left") == 0 and g.get("on") == "resScr", g)
+            cards = got["plan"].get("cards") or []
+            check("a card that does not belong lies among the first ones", traps and any(t in cards for t in traps), (traps, got["plan"]))
             says = got["near"].get("says", "")
             check("a number accepted beside the exact one says the exact one and the range", "The value is 4.5 bar" in says and "from 4.3 to 4.7 bar" in says, got["near"])
             check("the first screen of a played course asks for a choice, not for a card", got["first"].get("hello") and not got["first"].get("chip"), got["first"])

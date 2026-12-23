@@ -10,6 +10,7 @@ check_script_match.py compares them with the script as on every task page."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -33,6 +34,7 @@ ENGINE = {"single_choice": "ask", "multi_select": "ask", "choose_and_justify": "
           "tank_test": "tanktest", "radar_traffic": "radar", "clear_inbox": "inbox", "dock_plan": "plan", "open_phase": "probes"}
 SCENES = ("incident", "nextstep", "tape", "radio")          # played over a photograph of the place
 # what a played question shows of its build sheet's picture: only a photograph (under its words or beside them), or none
+NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?$")
 PHOTO_ONLY = ("scenario", "order", "build_the_plan", "timeline", "radio_call", "categorise", "match", "true_false", "find_the_fault")
 NO_PICTURE = ("spot_the_error", "cloze", "fill_matrix", "compare")
 CLOCK = re.compile(r"^\s*(\d{1,2}[:.]\d{2}|(?:Day|Week|Hour|Minute|Step)\s+\d+[^|]{0,12})\s*\|\s*(.+)$", re.I)
@@ -376,8 +378,36 @@ def _parts(c):
     return "parts", {"signs": signs, "parts": parts, "fig": c.ground()}, [p["w"] for p in parts if p["ok"]]
 
 
+def _mixed(xs, given):
+    """xs in an order of its own, the same at every build, that is none of the given ones"""
+    for salt in range(20):
+        out = sorted(xs, key=lambda x: hashlib.sha256(("%d %s" % (salt, x)).encode("utf-8")).hexdigest())
+        if out not in given:
+            break
+    return out
+
+
+def _unordered(vals, rows):
+    """a table's values and rows so placed that tapping from first to last does not fill it: numbers rise and words are mixed;
+    yes and no stand together;
+    where a column's numbers rise down the rows, the rows are mixed instead"""
+    cells = [list(v) for _, v in rows]
+    down = [x for col in zip(*cells) for x in col] if len({len(v) for v in cells}) == 1 else []
+    given = [[x for x in dict.fromkeys(way) if x in vals] for way in (down, [x for v in cells for x in v])]
+    nums, says = [x for x in vals if NUMBER.match(x)], [x for x in vals if x.lower() in ("yes", "no")]
+    words = [x for x in vals if x not in nums + says]
+    if len(words) > 2:
+        words = _mixed(words, [[x for x in way if x in words] for way in given] + [words])
+    num = lambda x: float(x.replace(",", "."))
+    if len(rows) > 2 and any(all(NUMBER.match(x) for x in col) and list(map(num, col)) == sorted(set(map(num, col))) for col in zip(*cells)):
+        names = [r for r, _ in rows]
+        rows = sorted(rows, key=lambda r, o=_mixed(names, [names]): o.index(r[0]))
+    return words + sorted(nums, key=num) + says, rows
+
+
 def _table(c):
     vals, head, rows = cs.matrix_of(c.q)
+    vals, rows = _unordered(vals, rows)
     return "table", {"values": vals, "head": head, "rows": [[r] + list(v) for r, v in rows], "legend": c.b.get("legend") or {}}, []
 
 

@@ -1596,7 +1596,7 @@
   };
   /* the rows, for the pins now in use (a step may name only some parts); rebuilt only when they change */
   P.listSync = function (pins) {
-    var S = this, key = pins.map(function (l) { return l.text + '|' + l.key + '|' + (l.pick ? 1 : 0); }).join(';');
+    var S = this, key = pins.map(function (l) { return (l.num0 || '') + l.text + '|' + l.key + '|' + (l.pick ? 1 : 0); }).join(';');
     if (!S.list || key === S.listKey) { return; }
     S.listKey = key;
     while (S.list.firstChild) { S.list.removeChild(S.list.firstChild); }
@@ -1604,7 +1604,7 @@
       var row = el(l.pick ? 'button' : 'div', 'k3-row', S.list);
       if (l.pick) { row.type = 'button'; row.setAttribute('data-3d-part', l.key); row.setAttribute('aria-pressed', 'false'); }
       else { row.setAttribute('role', 'listitem'); }
-      el('b', 'k3-rn', row).textContent = String(l.ownN || i + 1);
+      el('b', 'k3-rn', row).textContent = String(l.num0 || l.ownN || i + 1);
       el('span', 'k3-rt', row).appendChild(d.createTextNode(l.ownText || l.text));
       l.row = row;
     });
@@ -1622,6 +1622,9 @@
       if (l.num0 !== n) { l.num0 = n; l.num.textContent = String(n); }
     });
     if (inUse.length && inUse[0].ownN) { inUse.sort(function (a, b) { return a.ownN - b.ownN; }); }
+    /* one pin alone, on a step of a numbered line of the slide: it carries that line's number */
+    var ln = inUse.length === 1 && !inUse[0].ownN && (S.steps()[S.step] || {}).line, sl = ln && slideOf(S.stage), li = sl && sl.querySelector('ol>[data-i="' + ln + '"]');
+    if (li && inUse[0].num0 !== +ln) { inUse[0].num0 = +ln; inUse[0].num.textContent = String(ln); }
     S.listSync(inUse);
   };
   P.pillsLit = function () {

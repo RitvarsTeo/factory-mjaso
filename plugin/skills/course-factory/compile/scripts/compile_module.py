@@ -454,6 +454,28 @@ def ai_picture_note(mdir):
             "sheet marks them" % (len(names), ", ".join(names))) if names else ""
 
 
+def credit_words(s):
+    """one part of a photo's record as a reader may see it: no "none", no link, no file name, no word of the course's making"""
+    out = []
+    for x in re.split(r"\s*;\s*", str(s or "").strip()):
+        if re.search(r"\bkit3d\b|\b3D kit\b", x, re.I):
+            x = "3D picture made for this course"
+        x = re.sub(r"^NOVIKONTAS course factory$|^course factory$", "NOVIKONTAS", x)
+        x = re.sub(r"https?://(?:www\.)?([^/\s]+)\S*", lambda m: "Wikimedia Commons" if m.group(1).endswith("wikimedia.org") else m.group(1), x)
+        x = re.sub(r"\bFile:\s*", "", x)
+        x, files = re.subn(r"\.(?:pdf|pptx?|docx?|jpe?g|png|gif|webp|tiff?)\b", "", x, flags=re.I)
+        x = x.replace("_", " ") if files else x
+        x = re.sub(r"\s*\([^()]*\bknowledge[- ]base\b[^()]*\)|\bknowledge[- ]base(?: figure)?\b:?", " ", x, flags=re.I).strip(" ,;")
+        if x and x.lower() not in ("none", "n/a", "-", "unknown", "owner_cleared"):
+            out.append(x)
+    return "; ".join(dict.fromkeys(out))
+
+
+def credit_text(s):
+    """a credit written whole on the build sheet, each part as credit_words gives it"""
+    return " · ".join(filter(None, map(credit_words, str(s or "").split(" · "))))
+
+
 def credit_line(meta, with_title=True):
     """Title · Author · Source · Licence · resized - who made it, where it is from, the licence, and that it was
     changed (CC BY / BY-SA 4.0 require these; the title is good practice, left out beside a caption that already
@@ -462,7 +484,7 @@ def credit_line(meta, with_title=True):
     if is_generated(meta):
         return ""
     if named_clearance(meta) and not meta.get("licence") and (meta.get("source_work") or meta.get("credit")):
-        return "Source: " + (meta.get("credit") or meta.get("source_work"))   # 2.63.2: a cleared book figure - its book, edition, page
+        return "Source: " + credit_words(meta.get("credit") or meta.get("source_work"))   # 2.63.2: a cleared book figure - its book, edition, page
     author = re.split(r"\s*[(,]", (meta or {}).get("author") or "")[0].strip()
     owner = str((meta or {}).get("owner") or "").strip() or author
     licence = (meta or {}).get("licence") or (meta or {}).get("license")
@@ -479,7 +501,7 @@ def credit_line(meta, with_title=True):
         title = unquote(m.group(1)).replace("_", " ").strip()
     o, st = str(meta.get("orig_size") or ""), str(meta.get("stored_size") or "")
     changed = meta.get("modification") or ("resized" if "resized" in st or (o and st and o.split()[0] != st.split()[0]) else "")
-    parts = [x for x in (title, author, meta.get("source"), licence, changed) if x]
+    parts = list(dict.fromkeys(x for x in map(credit_words, (title, author, meta.get("source"), licence, changed)) if x))
     return "Photo: " + " · ".join(parts) if parts else ""
 
 
@@ -852,10 +874,10 @@ def figure_html(mdir, figdir, s, b, probs, where):
     if body is not None:
         credits = []
         page = hint_ignored(photos_in(body, mdir, probs, where, credits))
-        return page, b.get("credit") or fragment_credit(page, credits), False
+        return page, credit_text(b.get("credit")) or fragment_credit(page, credits), False
     meta = with_focus(photo_meta(mdir, rel), b)
     alt = b.get("alt") or first_sentence(s.get("visual")) or first_sentence(meta.get("description"))
-    credit = b.get("credit") or credit_line(meta)
+    credit = credit_text(b.get("credit")) or credit_line(meta)
     if meta.get("attribution_required") and not credit:
         probs.append("%s: the photograph %s needs a credit line, and assets\\img\\_photo_meta.json does not give one" % (where, rel))
     return '<img src="../%s" alt="%s"%s>' % (a(rel), a(alt), photo_panel(meta, credit, rel, probs, where, mdir)), credit, True
@@ -2293,7 +2315,7 @@ def inset_html(mdir, ins, probs, where):
         probs.append("%s: its inset photograph %s is not in the module folder" % (where, rel or "(none named)"))
         return ""
     meta = photo_meta(mdir, rel)
-    credit = "" if is_generated(meta) else (ins.get("credit") or credit_line(meta))
+    credit = "" if is_generated(meta) else (credit_text(ins.get("credit")) or credit_line(meta))
     cap = (ins.get("caption") or "").strip()
     alt = ins.get("alt") or first_sentence(cap) or first_sentence(meta.get("description"))
     return ('<figure class="inset" data-script-ignore><img src="../%s" alt="%s"%s>%s</figure>'
@@ -2315,7 +2337,7 @@ def tiles_list(mdir, b, probs, where):
             continue
         meta = with_focus(photo_meta(mdir, rel), t)
         cap = str(t.get("caption") or t.get("name") or "").strip()
-        credit = t.get("credit") or credit_line(meta)
+        credit = credit_text(t.get("credit")) or credit_line(meta)
         if meta.get("attribution_required") and not credit:
             probs.append("%s: the photograph %s needs a credit line, and its _photo_meta.json record gives none" % (where, rel))
         alt = cap or first_sentence(meta.get("description")) or os.path.basename(rel)
