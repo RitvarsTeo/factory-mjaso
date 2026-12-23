@@ -489,7 +489,7 @@
     S.labelLayer = el('div', 'k3-labels', S.wrap);
     S.labelLayer.style.visibility = 'hidden';
     if (spec.pill_max) { S.wrap.style.setProperty('--k3-pill-max', spec.pill_max + 'px'); }   /* the widest a pill wraps at */
-    S.ctl = el('div', 'k3-ctl' + (spec.controls_at === 'right' ? ' k3-ctl-col' : ''), S.wrap);
+    S.ctl = el('div', 'k3-ctl', st);          /* a strip along the picture's upper edge: beside the picture, never over it */
     /* captions: one line of words top left for the state the scene is in (IGF M04 "Warm natural gas: rises to the
        deckhead") - {"text", "when"}, the first whose state holds */
     if (spec.captions && spec.captions.length) { S.cap = el('div', 'k3-cap', S.wrap); S.cap.setAttribute('aria-live', 'polite'); }
@@ -614,7 +614,7 @@
       var m = el('div', 'k3-msg', S.stage);
       m.appendChild(d.createTextNode(S.spec.unavailable || 'The 3D view is not available on this device.'));
     }
-    if (S.wrap && S.r === null && S.wrap.parentNode) { S.wrap.parentNode.removeChild(S.wrap); }
+    if (S.wrap && S.r === null && S.wrap.parentNode) { S.wrap.parentNode.removeChild(S.wrap); S.stripOff(); }
   };
   P.warn = function (m) { (this.warnings = this.warnings || []).push(m); if (w.console && w.console.warn) { w.console.warn('KIT3D: ' + m); } };
 
@@ -1028,13 +1028,10 @@
     var u = new T.Vector3().crossVectors(r, f).normalize();
     return { dir: dir, r: r, u: u };
   };
-  /* the room the scene may use in the canvas: the labels above it, the controls below, the box edge */
+  /* the room the scene may use in the canvas: the labels above it, the box edge */
   P.reserve = function () {
     var S = this, W = S.W || 640, H = S.H || 400, top = num(S.spec.frame && S.spec.frame.top, 56);
-    var bot = 16, ch = S.ctl && S.ctl.offsetHeight ? S.ctl.offsetHeight + 20 : 0, cw = S.ctl && S.ctl.offsetWidth || 0, x0 = 16, x1 = W - 16;
-    if (S.spec.controls_at === 'right' && cw) { x1 = W - Math.min(cw + 28, W * 0.3); }   /* a column of buttons takes the right */
-    else if (ch && cw > W * 0.55) { bot = ch; }             /* a wide control bar takes the bottom; a small one sits in a corner */
-    else if (ch) { bot = Math.max(bot, ch * 0.5); }
+    var bot = 16, x0 = 16, x1 = W - 16;
     if (S.cap && S.cap.offsetHeight) { top = Math.max(top, S.cap.offsetHeight + 24); }   /* the caption, top left */
     /* in a deck: the slide's caption card lies over one side of a picture that runs to the screen's edge - the model keeps to the
        free side (Gas Basic M04 s01: pills and the model's labels under the white card) */
@@ -1048,7 +1045,7 @@
       }
     }
     if (S.pinN && !(S.cap && S.cap.offsetHeight)) { top = Math.min(top, 24); }       /* pins sit on the parts: no room kept above for plates */
-    top = Math.min(top, H * 0.2); bot = Math.min(bot, ch && cw > W * 0.55 ? H * 0.34 : H * 0.25);   /* a bar of buttons: never over the model */
+    top = Math.min(top, H * 0.2); bot = Math.min(bot, H * 0.25);
     return { x0: x0, x1: x1, y0: top, y1: H - bot };
   };
   /* the distance and target that show box b from (az, el) as large as fill allows inside the reserve */
@@ -1145,7 +1142,9 @@
     cam.updateMatrixWorld();
   };
   P.resize = function () {
-    var S = this, vs = S.viewSize(S.wrap.clientWidth || 640, S.wrap.clientHeight || 400), W = vs.w, H = vs.h;
+    var S = this;
+    S.stripFit();
+    var vs = S.viewSize(S.wrap.clientWidth || 640, S.wrap.clientHeight || 400), W = vs.w, H = vs.h;
     if (W === S.W && H === S.H) { return false; }
     S.W = W; S.H = H;
     S.size(W, H);
@@ -1179,9 +1178,9 @@
   };
   /* the size the stage will have when its slide shows: the slide laid out for a moment, unseen, as the one on screen is */
   P.measureHidden = function () {
-    var S = this, slide = slideOf(S.stage), out = { w: S.stage.clientWidth, h: S.stage.clientHeight };
+    var S = this, slide = slideOf(S.stage), out = { w: S.wrap.clientWidth, h: S.wrap.clientHeight };
     /* the picture's own size, less its list - the list is measured while the slide is laid out */
-    function view() { out = { w: S.stage.clientWidth, h: S.stage.clientHeight }; if (S.pinN && out.w && out.h) { out = S.viewSize(out.w, out.h); } }
+    function view() { S.stripFit(); out = { w: S.wrap.clientWidth, h: S.wrap.clientHeight }; if (S.pinN && out.w && out.h) { out = S.viewSize(out.w, out.h); } }
     if (out.w && out.h) { view(); return out; }
     if (!slide || !slide.parentNode) { return out; }
     var shown = null, sib = slide.parentNode.children, i;
@@ -1335,14 +1334,44 @@
   P.syncDeck = function () { if (w.GB3D && w.GB3D.sync && this.wired) { try { w.GB3D.sync(this.stage); } catch (e4) { /* deck */ } } };
 
   /* the controls: toggles that set states (with a view), buttons that select a group, or go to a step */
+  var ICONS = {
+    own: '<path d="M7 4.5v15l12-7.5z"/>', reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 3.5v4.2h4.2"/>',
+    labels: '<path d="M4 5h9l7 7-7 7H4z"/><g class="k3-on"><path d="M8 10h4M8 14h3"/></g><g class="k3-offed"><path d="M3 21 21 3"/></g>'
+  };
+  /* one button of the strip: its words first in the DOM (they are what changes), the drawing before them on the screen */
+  P.stripBtn = function (words, icon, act) {
+    var b = el('button', 'k3-btn' + (act ? ' k3-act' : ''), this.ctl), s = el('span', 'k3-w', b);
+    b.type = 'button';
+    s.appendChild(d.createTextNode(words));
+    b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[icon] + '</svg>');
+    return b;
+  };
+  /* the strip takes its room above the picture only when it holds a button, and its words what its width gives: tighter
+     first, then "Reset view" and "Full screen" as their drawings alone, named for a reader */
+  P.stripFit = function () {
+    var S = this, st = S.stage, c = S.ctl, full;
+    if (!c) { return; }
+    var box = st.closest ? st.closest('.gb-fs3d') : null, fb = box && box.querySelector('.gb-fs3d-btn');
+    if (fb && fb.parentNode !== c) { fb.style.cssText = ''; c.appendChild(fb); }      /* the deck's own Full screen button */
+    full = !!c.querySelector('button');
+    setCls(st, 'k3-strip', full);
+    if (!full || !st.clientWidth) { return; }
+    setCls(st, 'k3-strip-low', st.clientWidth < 560 || st.clientHeight < 460);
+    setCls(c, 'k3-tight', false); setCls(c, 'k3-bare', false);
+    if (c.scrollWidth > c.clientWidth + 1) { setCls(c, 'k3-tight', true); }
+    if (c.scrollWidth > c.clientWidth + 1) { setCls(c, 'k3-bare', true); }
+  };
+  P.stripOff = function () {
+    var S = this, c = S.ctl;
+    if (c && c.parentNode) { c.parentNode.removeChild(c); }
+    setCls(S.stage, 'k3-strip', false); setCls(S.stage, 'k3-strip-low', false);
+  };
   P.controlsMake = function () {
     var S = this, list = S.spec.controls || [];
     S.btns = [];
     list.forEach(function (c) {
-      var b = el('button', 'k3-btn', S.ctl);
-      b.type = 'button';
+      var b = S.stripBtn(c.text || '', 'own');
       b.setAttribute('aria-pressed', 'false');
-      b.appendChild(d.createTextNode(c.text || ''));
       b.__c = c;
       S.btns.push(b);
       S.listen(b, 'click', function (e) {
@@ -1352,18 +1381,15 @@
       });
     });
     if (S.spec.reset) {
-      var r = el('button', 'k3-btn', S.ctl);
-      r.type = 'button';
-      r.appendChild(d.createTextNode(S.spec.reset === true ? 'Reset view' : S.spec.reset));
+      var r = S.stripBtn(S.spec.reset === true ? 'Reset view' : S.spec.reset, 'reset', true);
+      r.setAttribute('aria-label', r.textContent);
       S.listen(r, 'click', function (e) { e.preventDefault(); e.stopPropagation(); S.goStep(S.step); if (e.detail) { r.blur(); } });
     }
     /* "Labels": the instructor hides the names to ask the class what each part is, and shows them again (the hand-made
        M03, M07, M09, M15 had it; the review of the kit ports missed it, 2026-10-23). "labels_button": false leaves it out */
     if (S.spec.labels_button !== false && (S.spec.labels || []).length + S.autoLabels.length > 0) {
-      var lb = el('button', 'k3-btn', S.ctl);
-      lb.type = 'button';
+      var lb = S.stripBtn(typeof S.spec.labels_button === 'string' ? S.spec.labels_button : 'Labels', 'labels');
       lb.setAttribute('aria-pressed', 'true');
-      lb.appendChild(d.createTextNode(typeof S.spec.labels_button === 'string' ? S.spec.labels_button : 'Labels'));
       S.labelsBtn = lb;
       S.listen(lb, 'click', function (e) {
         e.preventDefault(); e.stopPropagation();
@@ -1373,7 +1399,7 @@
         if (e.detail) { lb.blur(); }
       });
     }
-    if (!S.ctl.children.length) { S.ctl.style.display = 'none'; }
+    S.stripFit();
   };
   P.control = function (c) {
     var S = this, on;
@@ -1415,7 +1441,7 @@
     (S.btns || []).forEach(function (b) {
       var c = b.__c, on = S.ctlOn(c, pending);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      if (c.text_on) { b.firstChild.nodeValue = on ? c.text_on : c.text; }
+      if (c.text_on) { b.firstChild.firstChild.nodeValue = on ? c.text_on : c.text; }
     });
   };
   /* is a part's label shown in these states (a cut-open part has no label while closed) */
@@ -1562,7 +1588,7 @@
   P.overPicture = function () {
     var S = this, sl = S.stage.closest ? S.stage.closest('.slide') : null, out = [], a;
     if (!sl || !S.stage.offsetWidth) { return out; }
-    a = S.stage.getBoundingClientRect();
+    a = S.wrap.getBoundingClientRect();
     [d.getElementById('chrome'), sl.querySelector('.cap')].forEach(function (e) {
       if (!e || !e.offsetWidth || S.wrap.contains(e) || e.contains(S.wrap)) { return; }
       var b = e.getBoundingClientRect();
@@ -1783,12 +1809,11 @@
       var r = e2.getBoundingClientRect();
       return { x1: r.left - lr.left - pad, y1: r.top - lr.top - pad, x2: r.right - lr.left + pad, y2: r.bottom - lr.top + pad };
     }
-    /* while the view moves, the boxes of the controls and the slide's own cards are those of the last settled picture */
+    /* while the view moves, the boxes of the slide's own cards are those of the last settled picture */
     var rkey = W + 'x' + H + '|' + S.step + '|' + (S.cap ? S.cap.textContent : '');
     if (S.labMoving && S.resKey === rkey && S.resC) { res = S.resC; lr = S.resLr; }
     else {
     lr = S.labelLayer.getBoundingClientRect();
-    if (S.ctl.offsetWidth) { res.push(rectOf(S.ctl, 8)); }
     if (S.cap && S.cap.offsetWidth) { res.push(rectOf(S.cap, 6)); }
     /* in a deck: the slide's own caption card and Back / Next lie over a picture that runs to the screen's edge (a pill or a
        button under them is white on white, or Navy on Navy: Gas Basic M04 s01, s37) */
@@ -1798,7 +1823,7 @@
     });
     var box = S.stage.closest ? S.stage.closest('.gb-fs3d') || S.stage.parentNode : S.stage.parentNode;
     var fb = box && box.querySelector ? box.querySelector('.gb-fs3d-btn') : null;
-    if (fb && fb.offsetWidth) { res.push(rectOf(fb, 6)); } else { res.push({ x1: W - 60, y1: 0, x2: W, y2: 60 }); }
+    if (fb && fb.offsetWidth && !S.ctl.contains(fb)) { res.push(rectOf(fb, 6)); }
     S.resC = res; S.resLr = lr; S.resKey = rkey;
     }
     S.labels.forEach(function (l) {
@@ -2221,7 +2246,7 @@
     if (box) { S.listen(box, 'gb3d-resize', function () { S.schedule(); }); }
     S.listen(S.r.domElement, 'webglcontextlost', function (e) { e.preventDefault(); });
     S.listen(S.r.domElement, 'webglcontextrestored', function () { S.shadowsDone = false; S.schedule(); });
-    if (w.ResizeObserver) { S.ro = new w.ResizeObserver(function () { S.schedule(); }); S.ro.observe(S.wrap); }
+    if (w.ResizeObserver) { S.ro = new w.ResizeObserver(function () { S.schedule(); }); S.ro.observe(S.wrap); S.ro.observe(S.stage); }
   };
   /* a tap - not a drag - on a part picks it; a tap beside the parts lets go. A ring of 8 more rays 12 px round the
      point when the first finds nothing (IGF M04, M07). See-through and cut-away pieces let the ray through. */
@@ -2336,16 +2361,17 @@
   P.ownFull = function () {
     var S = this, box = S.stage;
     if (S.fsBtn || S.spec.fullscreen === false || (box.closest && box.closest('.gb-fs3d'))) { return; }
-    var b = el('button', 'gb-fs3d-btn k3-fs', S.wrap);
+    var b = el('button', 'gb-fs3d-btn k3-fs', S.ctl);
     b.type = 'button';
     function word(on) {
       b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.innerHTML = on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>'
-        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>';
+      b.innerHTML = on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg><span class="fsw">Exit full screen</span>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span class="fsw">Full screen</span>';
     }
     word(false);
     S.fsBtn = b;
+    S.stripFit();
     S.listen(b, 'click', function (e) {
       e.preventDefault(); e.stopPropagation();
       var fe = d.fullscreenElement || d.webkitFullscreenElement;
@@ -2608,6 +2634,7 @@
     if (S.envRT) { S.envRT.dispose(); }
     if (S.r) { S.r.dispose(); try { S.r.forceContextLoss(); } catch (e8) { /* gone */ } }
     if (S.wrap && S.wrap.parentNode) { S.wrap.parentNode.removeChild(S.wrap); }
+    S.stripOff();
     var i = scenes.indexOf(S);
     if (i >= 0) { scenes.splice(i, 1); }
   };

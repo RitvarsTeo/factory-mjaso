@@ -86,10 +86,9 @@ and ships `three.min.js`, `kit3d.js`, `kit3d.css` with the module. Alone (a test
 | `groups` | `{"leak": ["dd", "ba", "sv", "rv"]}` - one key that lights several parts (a control, a label or a step selects it) |
 | `states` | starting values: `{"pipe.cut": 0}` |
 | `steps` | what Next walks (below) |
-| `controls` | buttons in the scene's corner (below) |
+| `controls` | buttons at the left of the strip above the picture (below), beside "Labels"; "Reset view" and "Full screen" stand at its right |
 | `reset` | `true` (or the words) - a "Reset view" button |
 | `captions` | `[{"text": "Warm natural gas: rises to the deckhead", "when": "warm.on"}]` - one line top left, the first whose state holds |
-| `controls_at` | `"right"` - the buttons in a column on the right (many controls: the picture keeps its height) |
 | `labels_button` | the "Labels" on / off button every labelled scene gets (the instructor asks the class to name the parts; a tapped part still shows its name); `false` leaves it out, a string renames it |
 | `frame` | `{"top": 56}` - px kept free above the model for the labels |
 | `label_style` | `"words"` (the old plates), `"pins"` (numbered pins and a list), `"plain"` (dark words on a thin leader); default: pins for 4 or more names, plain for fewer |

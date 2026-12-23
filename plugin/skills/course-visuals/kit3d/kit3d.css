@@ -52,7 +52,6 @@
 .k3-cap{position:absolute;left:16px;top:16px;max-width:60%;font-size:20px;line-height:1.3;font-weight:700;color:var(--k3-white);
   background:var(--k3-dark-pill);border-radius:2px;padding:8px 14px;pointer-events:none;z-index:4}
 .k3-small .k3-cap{font-size:18px;padding:5px 9px;left:10px;top:10px}
-.k3-ctl.k3-ctl-col{flex-direction:column;flex-wrap:nowrap;align-items:stretch;max-width:30%}
 .k3-pill.k3-tag.k3-white{background:var(--k3-tag-white);color:var(--k3-navy);border-color:var(--k3-navy)}
 .k3-pill.k3-hl,.k3-pill.gb3d-on{background:var(--k3-amber);color:var(--k3-ink);border-color:var(--k3-ink)}
 /* a label is a button for its part: a 44 px tap area round it, the words unchanged (2.63.2) */
@@ -97,45 +96,43 @@ button.k3-row{cursor:pointer}
 .k3-row:focus-visible{outline:3px solid var(--k3-blue);outline-offset:-3px}
 .k3-list-right canvas,.k3-list-right .k3-labels{width:calc(100% - var(--k3-lw))}
 .k3-list-under canvas,.k3-list-under .k3-labels{height:calc(100% - var(--k3-lh))}
-.k3-ctl{position:absolute;right:16px;bottom:16px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100% - 92px)}
-/* the controls are plain: the deck's ink on a pale ground, a hairline; the one that is on has a line under its words */
-.k3-btn{min-height:44px;min-width:44px;padding:0 14px;border-radius:2px;border:1px solid var(--k3-hair);background:var(--k3-ctl-bg);
-  color:var(--k3-ctl-ink);font-weight:600;font-size:18px;line-height:1.1;font-family:inherit;cursor:pointer;
-  -webkit-appearance:none;appearance:none}
-.k3-btn:focus{outline:none}
-.k3-btn:focus-visible{outline:3px solid var(--k3-blue);outline-offset:2px}
-.k3-btn[aria-pressed="true"]{box-shadow:inset 0 -3px 0 var(--k3-ctl-ink)}
-/* a small box (under 560 px wide): smaller pills and buttons, so the labels have room (IGF slide review 2026-10-22) */
+/* the scene's buttons: one strip along the picture's upper edge, in every layout the same place. What is shown stands on the
+   left, what is done with the view on the right; the picture begins under it, so no name, pin or list is ever covered. A
+   button that is on is filled whole */
+.kit3d-stage,.k3-strip{--k3-sh:56px}
+.k3-strip-low{--k3-sh:48px}
+.k3-strip>.k3{top:var(--k3-sh)}
+.k3-ctl{position:absolute;left:0;right:0;top:0;z-index:5;height:var(--k3-sh);display:none;overflow:hidden;font-family:var(--font,Inter,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif);
+  color:var(--k3-navy);border-bottom:1px solid var(--k3-hair);box-sizing:border-box}
+.k3-strip>.k3-ctl{display:flex}
+.k3-ctl button{position:static;box-sizing:border-box;order:1;flex:none;width:auto;height:100%;min-width:48px;margin:0;padding:0 18px;border:0;border-radius:0;
+  background:none;color:inherit;display:flex;align-items:center;justify-content:center;gap:10px;font-family:inherit;font-weight:600;font-size:18px;line-height:1.1;
+  white-space:nowrap;cursor:pointer;-webkit-appearance:none;appearance:none}
+.k3-ctl svg{order:-1;flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.k3-ctl .fsw{display:inline}
+.k3-ctl .k3-act,.k3-ctl .gb-fs3d-btn{order:3}
+.k3-ctl .gb-fs3d-btn{order:4}
+.k3-ctl::before{content:"";order:2;flex:1 1 0;min-width:0}
+.k3-ctl button:focus{outline:none}
+.k3-ctl button:focus-visible{outline:3px solid var(--k3-blue);outline-offset:-3px}
+.k3-ctl button[aria-pressed="true"]{background:var(--k3-navy);color:var(--k3-white)}
+.k3-ctl button:active{background:var(--k3-blue);color:var(--k3-deep)}
+.k3-ctl [aria-pressed="true"] .k3-offed,.k3-ctl [aria-pressed="false"] .k3-on{display:none}
+.k3-ctl.k3-tight button{padding:0 11px;gap:7px}
+.k3-ctl.k3-bare :is(.k3-act .k3-w,.fsw){display:none}
+/* a small box (under 560 px wide): smaller pills, so the labels have room (IGF slide review 2026-10-22) */
 .k3-small .k3-pill{font-size:18px;padding:3px 7px;max-width:150px;border-radius:2px}
 .k3-small .k3-pill.k3-tag{font-size:18px;padding:1px 6px}
-.k3-small .k3-ctl{right:8px;bottom:8px;gap:4px}
-.k3-small .k3-btn{padding:0 10px}
 .k3-small .k3-pill.k3-pin{width:32px;max-width:none;padding:0;border-radius:50%;font-size:18px}
 /* on a projector (1600 px and wider) even the compact words are 20 px */
 @media (min-width:1600px){.k3-pill,.k3-small .k3-pill,.k3-pill.k3-tag,.k3-small .k3-pill.k3-tag,.k3-pill.k3-sm{font-size:20px}}
-/* in a deck: the deck's Full screen button (44 px, 8 px from a corner) may stand in the corner the buttons use - they
-   keep to its left */
-.gb-fs3d .k3-ctl,.gb-fs3d .k3-small .k3-ctl{right:64px;max-width:calc(100% - 140px)}
-/* in a deck: a picture that runs to the screen's bottom-right corner has the deck's Back and Next (#chrome) over that
-   corner - the scene's buttons stand above them, as the slide's own words do (--pad-b clears #chrome) */
-.side:not([data-side="left"])>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3-ctl,
-.L-photo-full>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3-ctl,
-.L-section[data-share="most"]>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3-ctl{bottom:calc(var(--pad-b,96px) + 4px)}
-/* with the list of names beside the picture the buttons stand in the picture's own corner; under it, above the list */
-.k3.k3-list-right .k3-ctl,.gb-fs3d .k3.k3-list-right .k3-ctl,.gb-fs3d .k3-small.k3-list-right .k3-ctl{right:calc(var(--k3-lw) + 8px);
-  max-width:calc(100% - var(--k3-lw) - 16px)}
-.k3.k3-list-under .k3-ctl,
-.side:not([data-side="left"])>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3.k3-list-under .k3-ctl,
-.L-photo-full>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3.k3-list-under .k3-ctl,
-.L-section[data-share="most"]>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3.k3-list-under .k3-ctl{bottom:calc(var(--k3-lh) + 8px)}
 .k3-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;
   font-weight:600;color:var(--k3-navy);padding:24px;box-sizing:border-box}
-/* the kit's own Full screen button - only outside a deck (the deck's gb_shell.css styles .gb-fs3d-btn there) */
-.k3-fs{position:absolute;top:8px;right:8px;z-index:6;width:44px;height:44px;padding:9px;border:0;border-radius:2px;
-  background:var(--k3-ctl-bg);color:var(--k3-ctl-ink);cursor:pointer;display:flex;align-items:center;justify-content:center}
-.k3-fs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .k3-fake{position:fixed !important;inset:0;z-index:1000;width:100vw !important;height:100vh !important;background:var(--k3-navy)}
 .kit3d-stage:fullscreen{background:var(--k3-navy)}
+/* on Navy - a deck's 3D panel, full screen - the strip is white on the ground, and a button that is on white with navy words */
+.pic.panel .k3-ctl,.gb-fs3d-on .k3-ctl,.k3-fake .k3-ctl,.kit3d-stage:fullscreen .k3-ctl{color:var(--k3-white);border-bottom-color:var(--k3-hair-dark)}
+.pic.panel .k3-ctl button[aria-pressed="true"],.gb-fs3d-on .k3-ctl button[aria-pressed="true"],.k3-fake .k3-ctl button[aria-pressed="true"],.kit3d-stage:fullscreen .k3-ctl button[aria-pressed="true"]{background:var(--k3-white);color:var(--k3-navy)}
 /* a deck's 3D panel and full screen stand on Navy: the list of names reads white there, and a name at its part gets a plate */
 .pic.panel .k3-list,.gb-fs3d-on .k3-list,.k3-fake .k3-list,.kit3d-stage:fullscreen .k3-list{color:var(--k3-white)}
 .pic.panel .k3-row,.gb-fs3d-on .k3-row,.k3-fake .k3-row,.kit3d-stage:fullscreen .k3-row{border-top-color:var(--k3-hair-dark)}

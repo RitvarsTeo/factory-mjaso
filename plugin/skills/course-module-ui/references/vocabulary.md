@@ -75,10 +75,10 @@ third of a module.
   Next lights one stop at a time - the line now `.cur`, the ones before
   `.lit`, the rest faint. `.reveal` waits hidden until its stop (the answer, the names of pins). A figure that steps
   with its lines (`data-i`) keeps them unmarked and lights them itself. `.picked` is what the room tapped.
-- A 3D scene: `.gb-fs3d` is its box, `.gb-fs3d-btn` the button that fills the screen with it (`.gb-fs3d-on` while it
+- A 3D scene: `.gb-fs3d` is its box, `.gb-fs3d-btn` the button that fills the screen with it, `.fsw` its words, shown in a scene's strip (`.gb-fs3d-on` while it
   does; `html.gb-fs3d-faked` where the browser has no full screen of its own). `.gb3d-lbl` is a tappable label on the
-  scene, `.gb3d-on` the one picked. `.kit3d-fig` is the scene's figure box, `.k3-ctl` the row of the scene's own
-  buttons (Labels) in it.
+  scene, `.gb3d-on` the one picked. The strip of a scene's buttons along its upper edge is
+  the 3D kit's own (kit3d.css).
 - `.kit-tap` is a control drawn inside a figure; on a slide it keeps the 44 px touch target.
 
 ## The frame

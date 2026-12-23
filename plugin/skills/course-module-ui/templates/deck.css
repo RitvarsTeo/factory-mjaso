@@ -539,10 +539,6 @@ body.dark-active #counter b{color:var(--navy)}
 /* a 4:3 screen has no height to give away: the controls are 452 px wide with the margin (6 buttons, the counter, the gaps), and the
    words stop a column gap short of the picture, so they keep the foot clear only where their right edge is past the controls' left */
 @media (max-aspect-ratio:7/5){.L-task.side[data-side="right"]{--pad-b:clamp(24px,calc((460px - var(--pw) - var(--pad-x) - var(--gap)) * 100),clamp(84px,10.5vh,112px))}}
-/* ... but the 3D scene's own buttons (Labels) still stand above Back and Next: the foot clearance above is the words', not theirs */
-.L-task.side[data-side="right"]>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3-ctl{bottom:calc(clamp(84px,10.5vh,112px) + 4px)}
-/* a picture that runs to the screen's edge with the caption card over its right half: the scene's buttons keep to the free left */
-.L-section[data-share="most"][data-side="right"]>.pic>.kit3d-fig:not(.gb-fs3d-on) .k3-ctl{right:auto;left:16px;justify-content:flex-start}
 /* a 4:3 screen: the steps a little smaller, so a task's whole sheet fits beside its picture */
 @media (max-aspect-ratio:7/5){.L-task .words>.steps{font-size:.88em}.L-task .words{gap:.35em}.L-task .tband p.done{-webkit-line-clamp:3;line-clamp:3}}
 /* ... and on a short screen (1280 x 720) a task's picture column stays narrow, the words wide */
@@ -618,6 +614,7 @@ body.dark-active #counter b{color:var(--navy)}
   border-radius:2px;background:var(--paper);color:var(--ink);cursor:pointer;
   display:flex;align-items:center;justify-content:center}
 .gb-fs3d-btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.gb-fs3d-btn .fsw{display:none}
 .gb-fs3d-btn:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .gb-fs3d.gb-fs3d-on{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;background:var(--navy);
   display:flex;flex-direction:column}

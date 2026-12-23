@@ -1050,7 +1050,7 @@ var GBDeck = (function (w, d) {
       b.setAttribute("aria-label", on ? T.fsOut : T.fsIn);
       b.setAttribute("title", on ? T.fsOut + " (Esc)" : T.fsIn);
       b.setAttribute("aria-pressed", on ? "true" : "false");
-      b.innerHTML = on ? ICON_OUT : ICON_IN;
+      b.innerHTML = (on ? ICON_OUT : ICON_IN) + '<span class="fsw">' + (on ? T.fsOut : T.fsIn) + "</span>";      /* the words show in a 3D scene's strip */
     }
     function kick(box) {
       w.requestAnimationFrame(function () {
@@ -1091,7 +1091,7 @@ var GBDeck = (function (w, d) {
 
     function fsPlace(box) {
       var btn = box.querySelector(".gb-fs3d-btn"), R = box.getBoundingClientRect(), best = null;
-      if (!btn || !R.width) { return; }
+      if (!btn || !R.width || btn.closest(".k3-ctl")) { return; }      /* in the strip of a 3D kit's scene it has its place */
       var words = [];
       each(box.querySelectorAll("button,a,[role=button],[data-3d-part],[data-hint],label,span,p,b,strong,div"), function (x) {
         if (x === btn || btn.contains(x) || x.contains(btn)) { return; }

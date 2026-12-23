@@ -215,7 +215,8 @@ plan("labels", [
 CTL = J % ("(function(){function lum(c){var a=c.match(/[\\d.]+/g).slice(0,3).map(function(v){v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)});"
            "return .2126*a[0]+.7152*a[1]+.0722*a[2]}"
            "var out={btns:[]};[].forEach.call(document.querySelectorAll('.k3-btn,.k3-fs,.gb-fs3d-btn'),function(b){var cs=getComputedStyle(b),r=b.getBoundingClientRect();"
-           "out.btns.push({t:b.textContent||'icon',pressed:b.getAttribute('aria-pressed'),bgL:lum(cs.backgroundColor),fgL:lum(cs.color),bg:cs.backgroundColor,h:Math.round(r.height),w:Math.round(r.width)});});return out;})()")
+           "out.btns.push({t:b.textContent||'icon',pressed:b.getAttribute('aria-pressed'),bgL:lum(cs.backgroundColor),fgL:lum(cs.color),bg:cs.backgroundColor,h:Math.round(r.height),w:Math.round(r.width),"
+           "in:!!b.closest('.k3-ctl'),x:r.left,x2:r.right,foot:r.bottom,top:(b.closest('.kit3d-stage')||document).querySelector('.k3').getBoundingClientRect().top});});return out;})()")
 DECK_FS = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d.html"
 plan("ctl", [
     {"url": STUDIO % ("kit_screw_compressor", 1000, 640), "wait": "window.k3ready", "settle": 800, "probe": CTL},
@@ -363,10 +364,13 @@ check("step 1: \"label_style\": \"words\" brings the old plates back", words.get
 
 for what, x in zip(("the studio page", "a deck"), R["ctl"]):
     bt = (x.get("probe") or {}).get("btns") or []
-    check("step 2: in %s the buttons are plain - a pale ground, dark words, no Navy or Amber fill, 44 px high" % what,
-          len(bt) >= 2 and all(b["bgL"] > 0.85 and b["fgL"] < 0.1 and 44 <= b["h"] <= 48 for b in bt), bt)
-    check("step 2: in %s the Labels button that is on has no Amber block" % what,
-          not any(b["t"] == "Labels" and b["bg"].startswith("rgb(233") for b in bt), bt)
+    off = [b for b in bt if b["pressed"] != "true"]
+    check("step 2: in %s the buttons are one strip above the picture, one after the other, 47 px or more to touch, none over the model" % what,
+          len(bt) >= 2 and all(b["h"] >= 47 and b["w"] >= 48 and b["in"] and b["foot"] <= b["top"] + 1 for b in bt) and
+          not any(p["x"] < q["x2"] - 1 and q["x"] < p["x2"] - 1 for i, p in enumerate(bt) for q in bt[i + 1:]), bt)
+    check("step 2: in %s a button that is on is filled whole, the others show the ground" % what,
+          any(b["t"] == "Labels" and b["pressed"] == "true" and "0, 0, 0, 0" not in b["bg"] and abs(b["bgL"] - b["fgL"]) > 0.6 for b in bt)
+          and off and all("0, 0, 0, 0" in b["bg"] for b in off), bt)
 
 a, b = [(x.get("probe") or {}) for x in R["light"]]
 check("step 3: the model stands on a soft ground picture drawn once (a texture, no depth write), and its flat shadow is faint",

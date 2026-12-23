@@ -30,7 +30,7 @@ PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
 <body>
 <section class="slide L-task side active" data-layout="task" data-side="right" data-share="third" data-items="5">
   <p class="slide-kind"><b>Task</b> · M08</p><h2>Locker walk-through</h2>
-  <div class="pic panel"><div class="fill fig kit3d-fig" data-3d-box><div class="kit3d-stage" data-stage>
+  <div class="pic panel"><div class="fill fig kit3d-fig" data-3d-box><div class="kit3d-stage k3-strip" data-stage>
     <div class="k3-ctl"><button type="button" class="k3-btn" aria-pressed="true">Labels</button></div></div></div></div>
   <div class="words"><p>Write the list.</p></div>
 </section>
