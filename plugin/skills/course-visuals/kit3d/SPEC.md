@@ -21,6 +21,8 @@ smoke3d, perf3d and a picture of every step in `working_claude\review\MNN_3d\` -
 - **Names without covering the model**: four or more names of parts are numbered pins on the parts (a white disc, a
   Navy ring, the number) and a plain list of the names beside the picture (under it in a narrow or short box): number,
   name, a hairline between rows; a row or a pin selects its part (44 px targets), the step's part is marked in both.
+  When the slide's own numbered lines already say every one of these names, there is no second list: the pins carry
+  the lines' numbers. In full screen, where the lines are not seen, the list is there.
   The picture is narrowed to make room, so nothing is covered. Pins that touch are pushed apart and joined to their
   point by a hairline. One to three names stay at the part as dark words on a thin leader, no box. A reading, a
   dimension (`tag`) and a numbered stop (`n`) keep their own look. `"label_style": "words"` brings the plates back,

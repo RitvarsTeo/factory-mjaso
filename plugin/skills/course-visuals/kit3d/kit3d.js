@@ -1516,6 +1516,39 @@
       return ok;
     });
     if (!all) { own.forEach(function (l) { l.ownN = 0; l.ownText = ''; }); }
+    this.linesSaid();
+  };
+  /* the words of a name or a line, small and in the singular, without the little ones */
+  function nameWords(t) {
+    return (String(t).toLowerCase().match(/[a-z0-9\u00c0-\u024f\u0400-\u04ff]+/g) || []).filter(function (x) { return !/^(the|a|an|of|and|or|in|on|at|to|for|its)$/.test(x); })
+      .map(function (x) { return x.length > 4 ? x.replace(/ies$/, 'y').replace(/([^s])s$/, '$1') : x; });
+  }
+  /* every name already stands in the slide's own numbered lines: the pins carry those lines' numbers and the lines are their
+     list - the same words are not said twice. One name that no line says keeps the whole list; a line that is asked first
+     (its answer hidden) says nothing yet */
+  P.linesSaid = function () {
+    var S = this, sl = slideOf(S.stage), own = S.labels.filter(function (l) { return l.pin; }), by = {}, used = {}, lines;
+    S.said = false;
+    if (!sl || !own.length) { return; }
+    lines = [].slice.call(sl.querySelectorAll('ol>[data-i]')).map(function (e) {
+      return { n: Number(e.getAttribute('data-i')), words: e.querySelector('.asks') ? [] : nameWords(e.textContent) };
+    });
+    S.said = own.every(function (l) {
+      var text = l.ownText || l.text, ws = nameWords(text), key = ws.join(' '), li;
+      if (!ws.length) { return false; }
+      if (!by[key]) {
+        li = lines.filter(function (x) { return !used[x.n] && (!l.ownN || l.ownN === x.n) && ws.every(function (y) { return x.words.indexOf(y) >= 0; }); })[0];
+        if (!li) { return false; }
+        used[li.n] = 1; by[key] = li.n;
+      }
+      return true;
+    });
+    if (S.said) { own.forEach(function (l) { l.ownN = by[nameWords(l.ownText || l.text).join(' ')]; }); }
+  };
+  /* in full screen the picture stands alone, so its list comes back */
+  P.listOff = function () {
+    var S = this, fe = d.fullscreenElement || d.webkitFullscreenElement;
+    return !!S.said && !(S.wrap.closest && S.wrap.closest('.gb-fs3d-on,.k3-fake')) && !(fe && fe.contains(S.wrap) && !fe.contains(slideOf(S.stage)));
   };
   /* the names of the pins, a plain list beside the model (under it in a narrow box): number, name, a hairline between rows */
   P.listMake = function () {
@@ -1530,7 +1563,7 @@
      else under it in as many columns as fit */
   P.listLayout = function (WW, HH) {
     var S = this, n = S.pinN, over = S.overPicture();
-    if (!S.list || !n) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
+    if (!S.list || !n || S.listOff()) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
     var key = [WW, HH, S.listKey, JSON.stringify(over)].join('|');
     if (S.listLayKey === key) { return S.listLayC; }
     if (!S.wrap.getClientRects().length) { return S.listLay; }                      /* not displayed: nothing to measure, nothing to keep */

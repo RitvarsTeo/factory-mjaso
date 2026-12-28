@@ -149,6 +149,32 @@ for _i, _l in enumerate(_three):
 write("one", spec_with(_g, labels=_three, label_style="pins", steps=[{"line": 1}, {"line": 2}, {"line": 3}, {}]))
 plan("one", [{"url": TSTUDIO % ("one", 1100, 640), "wait": "window.k3ready", "settle": 800, "probe": ONE}], "--w=1280", "--h=900")
 
+# ---------------------------------------------------------------- the slide's numbered lines already say every name: no second list
+SAID = J % r"""(function () {
+  var S = k3.scene, st = S.stage, sl = document.createElement('section');
+  sl.className = 'slide'; st.parentNode.insertBefore(sl, st); sl.appendChild(st);
+  function look(tag, lines) {
+    var o = sl.querySelector('.L'); if (o) { o.remove(); }
+    o = document.createElement(tag); o.className = 'L'; sl.appendChild(o);
+    o.innerHTML = lines.map(function (t, i) { return '<li data-i="' + (i + 1) + '">' + t + '</li>'; }).join('');
+    S.labels.forEach(function (l) { l.ownN = 0; }); S.pinNumbers(); S.listLayKey = ''; k3.render();
+    return { rows: S.list.offsetHeight > 0, pins: [].map.call(S.wrap.querySelectorAll('.k3-lab:not(.k3-off) .k3-pin'), function (p) { return p.textContent; }).join('') };
+  }
+  var all = ['Exposed boundaries facing the cargo area', 'Tank domes', 'Cargo connections and control valves', 'Lifeboats - facing the cargo area'], out = {};
+  out.said = look('ol', all);
+  S.wrap.parentNode.classList.add('gb-fs3d-on'); k3.render(); out.full = S.list.offsetHeight > 0; S.wrap.parentNode.classList.remove('gb-fs3d-on');
+  out.plain = look('ul', all);
+  out.missing = look('ol', all.slice(0, 3).concat('Escape routes'));
+  out.asked = look('ol', all.slice(0, 3).concat('<span class="asks">Which boats?</span> Lifeboats facing the cargo area'));
+  return out;
+})()"""
+_four = [dict(l) for l in _names]
+for _l, _t in zip(_four, ("Tank dome", "Cargo connections and control valves", "Boundary facing the cargo area", "Lifeboat facing the cargo area")):
+    _l.pop("steps", None)
+    _l["text"] = _t
+write("said", spec_with(_g, labels=_four, label_style="pins", steps=[{}]))
+plan("said", [{"url": TSTUDIO % ("said", 1100, 640), "wait": "window.k3ready", "settle": 800, "probe": SAID}], "--w=1280", "--h=900")
+
 # ---------------------------------------------------------------- a table whose rows each go to a step: every row a target of 44 px
 with open(os.path.join(TMP, "rows.html"), "w", encoding="utf-8") as _f:
     _f.write('<!DOCTYPE html><html><head><meta charset="utf-8">%s</head><body><main id="stage"><section class="slide L-table tight side active">'
@@ -413,6 +439,11 @@ for what, f in (("the studio page", fo1), ("a deck", fo2)):
 
 _o = (R.get("one") or [{}])[0]
 check("a pin alone carries the number of its line in a numbered list, and 1 beside an unnumbered one", _o.get("probe") == [["11", "22", "33"], ["11", "11", "11"]], _o)
+_s = ((R.get("said") or [{}])[0].get("probe")) or {}
+check("names the slide's numbered lines already say: no second list, and the pins carry those lines' numbers", _s.get("said") == {"rows": False, "pins": "2314"}, _s)
+check("in full screen, where the slide's lines are not seen, the list is back", _s.get("full") is True, _s)
+check("an unnumbered list, a name no line says or a line still asked keeps the picture's own list",
+      [(_s.get(k) or {}).get("rows") for k in ("plain", "missing", "asked")] == [True] * 3 and (_s.get("missing") or {}).get("pins") == "1234", _s)
 _r = (R.get("rows") or [{}])[0]
 check("a table's tappable rows are 44 px or more at 1024x768", len(_r.get("probe") or []) == 7 and min(_r["probe"]) >= 44, _r)
 for (_w, _h), x in zip(GROW_SIZES, R.get("grow") or []):
