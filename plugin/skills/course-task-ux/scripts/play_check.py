@@ -115,7 +115,11 @@ JOB = SEE + r"""<script>(async () => {
     const steps = $('.sim-step');
     for (let i = 0; i < steps.length; i++) {
       const now = document.querySelector('.sim-step.now'); if (!now || $('.sim-step .sim-yes').filter((n) => n.offsetWidth).length !== 1) { out.bad.push('step ' + (i + 1) + ': not one step open'); break; }
-      look('step ' + (i + 1)); if (stop()) { break walk; } now.querySelector(Q.right || i ? '.sim-yes' : '.sim-no').click(); await nap(420);
+      look('step ' + (i + 1));
+      const say = now.querySelector('.sim-do').getBoundingClientRect(), btn = now.querySelector('.sim-yes').getBoundingClientRect(), box = now.getBoundingClientRect(), list = now.parentNode.getBoundingClientRect();
+      if (say.bottom > btn.top + 1) { out.bad.push('step ' + (i + 1) + ': its button lies on its words'); }
+      if (box.top < list.top - 2 || box.bottom > list.bottom + 2) { out.bad.push('step ' + (i + 1) + ': open and not whole in sight'); }
+      if (stop()) { break walk; } now.querySelector(Q.right || i ? '.sim-yes' : '.sim-no').click(); await nap(420);
     }
     go.click(); await nap(30);
     for (let i = 0; i < 40 && document.body.dataset.part === 'simRep'; i++) {

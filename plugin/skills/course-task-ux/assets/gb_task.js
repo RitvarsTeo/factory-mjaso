@@ -765,6 +765,11 @@
     return {
       paint: function () {
         steps.forEach(function (li, i) { tog(li, 'now', i === cur.run); });
+        if (open('simRun') && steps.length) {            /* a list longer than the screen: the open step in sight, the next one with it */
+          var list = $('.sim-steps', run), li0 = steps[cur.run], nx = steps[cur.run + 1] || li0;
+          var foot = nx.offsetTop + nx.offsetHeight - list.clientHeight;
+          if (li0.offsetTop < list.scrollTop || foot > list.scrollTop) { list.scrollTop = Math.min(li0.offsetTop, Math.max(0, foot)); }
+        }
         groups.forEach(function (g, i) {
           g.forEach(function (f) { tog(f, 'now', i === cur.rep); });
           rb[i].setAttribute('class', (i === cur.rep ? 'now ' : '') + (full(g) ? 'done' : ''));

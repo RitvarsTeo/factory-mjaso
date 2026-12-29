@@ -692,17 +692,28 @@ def cmd_rebuild(course, modules, force=False):
     import precheck
     import build_module                              # its reader of the compiler's "To fix before it is shown" list
 
+    import threading
+    import compile_module as cm
+    said = threading.Lock()                          # the pre-check keeps the compile's own notes quiet by turning this process's
+    last = cm.module_folder(course, "final")[0]      # output away: two at once left it away, and the whole rebuild ended unsaid
+
+    def script_of(m):
+        """the module as the compile names it: its number, or "final" for the folder the final assessment is built in"""
+        own = os.path.isfile(cs.paths(course, m)["script"])
+        return "final" if not own and last and os.path.normcase(os.path.abspath(last)) == os.path.normcase(os.path.abspath(mods[m])) else str(m)
+
     def one(m):
         """one module rebuilt: (its lines, "built" | "stopped", whether only the full build settles a drawing)"""
-        out_ = []
-        must, notes = precheck.check(course, m, rebuild=True)
+        out_, name = [], script_of(m)
+        with said:
+            must, notes = precheck.check(course, name, rebuild=True)
         if must is None:
             return ["Module %d: no content script - nothing to rebuild from" % m], "stopped", False
         if must:
             return (["Module %d: not rebuilt - the pre-check found %d thing(s) to fix first:\n%s"
                      % (m, len(must), "\n".join("    - " + x for x in must))], "stopped", False)
         run([design_py, "install", mods[m], "--update"])
-        rc, out = run([compile_py, course, "--module", str(m)] + (["--force"] if force else []))
+        rc, out = run([compile_py, course, "--module", name] + (["--force"] if force else []))
         if rc == 2:
             return ["Module %d: not rebuilt - %s" % (m, (out.splitlines() or ["the compiler stopped"])[0])], "stopped", False
         probs, _ = build_module.compile_problems(out)
@@ -712,7 +723,7 @@ def cmd_rebuild(course, modules, force=False):
         out_ += ["    - " + x for x in other[:12]]
         if drawing:
             out_.append("    - %d drawing finding(s) - a drawing no longer fits its slide; only the full build's figure stage settles "
-                        "that: build_module.py <course> --module %d" % (len(drawing), m))
+                        "that: build_module.py <course> --module %s" % (len(drawing), name))
         out_ += ["    note: " + x for x in notes]
         return out_, "built", bool(drawing)
 

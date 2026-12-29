@@ -608,7 +608,8 @@ def slide_audit(got, deck_html):
         tag = "%dx%d" % tuple(size)
         for name, _, _ in ra.PROBES:
             for x in ra.summarise(name, (res or {}).get(name) or {"ABORTED": "no result"})[2]:
-                f = re.match(r"^slide (\d+) \((\w+)\): (.*)$", x) or re.match(r"^screen (\d+)() (.*)$", x)
+                # a contrast finding names its ground too: "slide 14 (s17), light ground: mark ..."
+                f = re.match(r"^slide (\d+) \((\w+)\)(?:, [\w ]+ ground)?: (.*)$", x) or re.match(r"^screen (\d+)() (.*)$", x)
                 sid = f and (f.group(2) or ids.get(int(f.group(1)) - 1))
                 if sid:
                     out.setdefault(sid, {"fit": [], "other": []})["fit" if FIT_WORDS.search(f.group(3)) else "other"].append(

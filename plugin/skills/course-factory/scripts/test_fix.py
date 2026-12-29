@@ -55,6 +55,39 @@ import test_content_script as tcs  # noqa: E402  - the example module that valid
 PASS, FAIL = [], []
 
 
+def rebuild_says(course, fix_py):
+    """two pre-checks at once each keep the compile's notes quiet: the answer must still be said, and module 03, which holds
+    the final assessment, is compiled as final"""
+    import time
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
+    import precheck
+    for n in (1, 2, 3):
+        os.makedirs(os.path.join(course, "modules", "module%02d" % n, "presentation"))
+        io.open(os.path.join(course, "modules", "module%02d" % n, "presentation", "index.html"), "w").write('<main data-block="FINAL"></main>' if n == 3 else "<main></main>")
+    os.makedirs(os.path.join(course, "working_claude", "script"))
+    for n in ("M01", "M02", "FINAL"):
+        io.open(os.path.join(course, "working_claude", "script", n + ".json"), "w").write("{}")
+    asked, old = [], (precheck.check, fix_py.run)
+
+    def quiet(c, m, rebuild=False):
+        with contextlib.redirect_stdout(io.StringIO()):
+            time.sleep(0.05 * (4 - len(asked) % 3))
+        return [], []
+
+    def ran(args):
+        if "compile_module.py" in args[0]:
+            asked.append(args[args.index("--module") + 1])
+        return 0, ""
+    precheck.check, fix_py.run, buf = quiet, ran, io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            fix_py.cmd_rebuild(course, None)
+    finally:
+        precheck.check, fix_py.run = old
+    check("every module's line is said", all("Module %d: rebuilt" % n in buf.getvalue() for n in (1, 2, 3)), buf.getvalue()[:300])
+    check("the folder of the final assessment is compiled as the final", sorted(asked) == ["1", "2", "final"], asked)
+
+
 def check(name, ok, detail=""):
     (PASS if ok else FAIL).append(name)
     print(("  ok    " if ok else "  FAIL  ") + name + (("  -> " + str(detail)[:500]) if detail and not ok else ""))
@@ -440,8 +473,10 @@ def main():
         regressions(os.path.join(tmp, "reg"))
         quick(tmp)
 
-        print("\n-- a rebuild ends by putting the course into the training app's editor, unasked")
         import fix as fix_py
+        print("\n-- a rebuild of several modules says what it did, the final assessment with it")
+        rebuild_says(os.path.join(tmp, "says"), fix_py)
+        print("\n-- a rebuild ends by putting the course into the training app's editor, unasked")
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             fix_py.upload(c)

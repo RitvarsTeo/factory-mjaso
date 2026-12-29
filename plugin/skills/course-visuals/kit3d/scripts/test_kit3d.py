@@ -190,6 +190,15 @@ plan("deck", [
      "probe": J % ("(function(){return {active:document.querySelector('.slide.active').id,step:%s.info().step}})()" % API)},
 ], "--w=1280", "--h=800")
 
+# ---------------------------------------------------------------- in a deck: the scene's slide reached without a pause on the one before (IGF Basic M12 s02)
+plan("fast", [
+    {"url": DECK, "wait": "document.getElementById('startBtn')",
+     "do": ["(function(){document.getElementById('startBtn').click();document.getElementById('btnNext').click()})()"], "settle": 1500,
+     "probe": J % ("(function(){var i=%s.info();return {active:document.querySelector('.slide.active').id,step:i.step}})()" % API)},
+    {"do": "document.getElementById('btnNext').click()", "settle": 1300,
+     "probe": J % ("(function(){var i=%s.info();return {active:document.querySelector('.slide.active').id,step:i.step,cut:i.states['pipe.cut']}})()" % API)},
+], "--w=1280", "--h=800")
+
 # ---------------------------------------------------------------- in a deck: four lines, four scene steps and a question (Gas Basic M11 s05b)
 ASK = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_ask.html"
 _AT = J % ("(function(){var i=%s.info();return {step:i.step,at:document.querySelector('.slide.active').getAttribute('data-at'),"
@@ -454,6 +463,11 @@ check("the catalogue has one of every part type the kit defines", set(a.get("all
 check("every part draws something (a box to frame)", a.get("empty") == [], a.get("empty"))
 check("every state a step sets arrives (cut, open, alarm, shut, gas, flow)", all(b.get(k) == 1 for k in
       ("pipe_dw.cut", "tcs.open", "detector.alarm", "valve_act.shut", "gas.on", "plume.on", "flow.on", "relief.open", "tank_c.ghost")), b)
+
+r = R["fast"]
+a, b = (x.get("probe") or {} for x in r)
+check("in a deck: a scene reached without a pause on the slide before still starts and walks its steps", not r[0].get("errors") and not r[1].get("errors")
+      and a.get("active") == "s2" and a.get("step") == 0 and b.get("step") == 1 and b.get("cut") == 1, (a, b, r[0].get("errors")))
 
 r = R["deck"]
 a, b, c, d, e = (x.get("probe") or {} for x in r[1:])

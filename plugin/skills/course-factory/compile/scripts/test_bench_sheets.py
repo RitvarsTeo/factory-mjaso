@@ -282,6 +282,14 @@ def job_part(tmp):
         last = got.get("last") or {}
         check("done %s: every screen fits, one step open, handed in" % ("well" if good else "badly"), got["bad"] == [] and last.get("kind") == "bench", got["bad"])
         check("the instructor's marks decide it", (last.get("bench") or {}).get("pass") is good, last.get("bench"))
+    # a long practical: 14 steps at both tablet shapes - the open step's button never on its words, the step whole in sight
+    li = re.search(r'<li class="sim-step.*?</li>', t, re.S).group(0)
+    long_page = os.path.join(os.path.dirname(page), "long_" + os.path.basename(page))
+    n = t.count('<li class="sim-step')
+    io.open(long_page, "w", encoding="utf-8").write(t.replace(li, li * (15 - n), 1))
+    for win in ((1280, 800), (1024, 768)):
+        got = play_check.job(exe, long_page, True, tmp, win=win) or {"bad": ["did not finish"]}
+        check("14 steps at %dx%d: every step readable, whole and in sight" % win, got["bad"] == [], got["bad"][:4])
 
 
 def main():
