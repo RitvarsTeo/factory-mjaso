@@ -45,7 +45,7 @@ names: keep the old order and what each old slide explained, lift the delivery a
 marked CONFLICT is not settled - name it in the notes, never pick a value. Never open a whole `document.md`.
 
 Module 1 is written, built and looked at (the visual review) before the other modules are written; every later writer
-reads `working_claude/SEEN_IN_EARLIER_MODULES.md` first. Ten modules written side by side before any look repeat the
+reads `working_claude/RUN_LESSONS.md` and `SEEN_IN_EARLIER_MODULES.md` first. Ten modules written side by side before any look repeat the
 same faults in every one.
 
 ## The skeleton

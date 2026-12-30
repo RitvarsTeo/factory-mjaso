@@ -57,6 +57,7 @@ to make a screen look finished. An empty area is cheaper than a misleading figur
 
 ## L23 — a topic screen leads with the thing that shows it
 
+In a whole-course run the photographs are chosen for all modules at once (`course-factory/scripts/photo_plan.py`).
 For a topic screen, find the visual first: the source files and knowledge base, then a real photograph from the
 internet, author it if it is structural, generate only when all of that comes back empty. A screen without a figure
 is a declared decision (`data-novisual="<reason>"`), never silence. `scripts/check_visual_first.py --strict` enforces

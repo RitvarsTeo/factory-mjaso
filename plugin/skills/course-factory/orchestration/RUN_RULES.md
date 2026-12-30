@@ -8,11 +8,20 @@ Copy this page into every run sheet. It holds for the coordinator and each modul
   many: half the processor's cores, 4 to 8, helpers of helpers counted; half of that from 60 % of the five-hour allowance,
   2 from 85 %. The coordinator looks at the usage before each wave and at every hourly check and tells it:
   `python hooks/limit_helpers.py usage 71 --resets 04:10`. A refused start waits or is done by the session itself; the limit
-  is raised only on the owner's word. No more modules at once than `run_status.py next` lists. A script of your own that
-  opens a hidden browser takes a slot (`browser_slots.slot()`).
-- **Faults that many modules share are looked for before the first build**, in every module at once: every old picture and
-  3D part by a picture checker, photographs shown in more than two modules, card text over a pale picture. One wrong part
-  drawn once stood in 12 modules and cost a whole extra round of builds.
+  is raised only on the owner's word. A script of your own that opens a hidden browser takes a slot (`browser_slots.slot()`).
+- **One wave is finished before the next one starts.** `run_status.py` opens a wave of modules (half of the helpers this
+  computer carries, 2 to 4; the first module alone) and lists no job of another module until each of them is built, reviewed
+  and signed, or waits for a person; one that waits is named and holds nobody up. A claim outside the wave is refused; only
+  the owner's word lets it in (`claim ... --despite "<their words>"`, written down). Never go round it: in one run nearly
+  every module was open at once, and what the first ones would have shown was found in all of them.
+- **Between two waves: the lessons.** One short job writes what the wave's checks, reviews and mends found more than once
+  into `working_claude/RUN_LESSONS.md` and looks for the same faults in what later modules have already. Every writer,
+  picture and build agent reads that page first and mends what it names in its own module. Queued factory fixes go in here too.
+- **Faults that many modules share are looked for before the first build**, in every module at once. The photographs of all
+  written modules are chosen in one go and looked at once (`scripts/photo_plan.py`, the jobs `photos` and `photo-check`), and in
+  a rework the pictures and shared 3D parts the course already has, each once: a source in two modules at most and never in
+  neighbours, card text on a dark, calm picture. Nobody picks a photograph for a single module past the plan. One wrong
+  part drawn once stood in 12 modules and cost a whole extra round of builds.
 - **The quick checks come before the queue**: `precheck.py`, and `build_module.py --slides` for the slides that changed. A
   build that stops on what they would have said holds a slot for nothing.
 - **Agents report through `run_status.py claim / done / blocked`**, never by messages between sessions. There are no
