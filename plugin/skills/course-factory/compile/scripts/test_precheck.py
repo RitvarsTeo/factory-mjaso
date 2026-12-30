@@ -150,6 +150,20 @@ def unseen_photo_part():
           len(got) == 5 and not any("(q06)" in x for x in got), got)
 
 
+def credit_part():
+    """a record's author or credit with a page's script in it"""
+    import precheck
+    import compile_module as cm
+    real = cm.photo_meta
+    try:
+        cm.photo_meta = lambda mdir, rel: {"author": "Navy photo via DVIDS.';\r\n navigator.clipboard.writeText(x);" if "bad" in rel else "Joe (Navy)"}
+        got = precheck.script_credits("m", {"screens": {"s01": {"figure": "assets/img/bad.jpg"}, "s02": {"figure": "assets/img/ok.jpg"}}})
+        check("a photograph's author with page script behind it is a thing to fix", len(got) == 1 and got[0].startswith("s01:")
+              and "Navy photo via DVIDS" in got[0], got)
+    finally:
+        cm.photo_meta = real
+
+
 def unseen_part():
     """a played question's drawing that its way of answering never shows"""
     import inspect
@@ -194,6 +208,7 @@ def safety_part():
 def main():
     unseen_part()
     unseen_photo_part()
+    credit_part()
     safety_part()
     hotspot_part()
     tmp = tempfile.mkdtemp(prefix="pre_")
