@@ -276,11 +276,22 @@ with tempfile.TemporaryDirectory() as tmp:
     check("not done while places are open", rs.done(c, None, "photos", "p")[0] == 1)
     import photo_plan
     photo_plan.make(c)
-    photo_plan.leave(c, ["M02 s01", "M03 s01"], "nothing true was found")
+    from PIL import Image
+    pump = os.path.join(tmp, "pump.png")
+    Image.linear_gradient("L").resize((1700, 1000)).save(pump)
+    photo_plan.pick(c, ["M02 s01"], "a cargo pump on deck", "p", file=pump, source="https://example.org/pump.jpg")
+    photo_plan.leave(c, ["M03 s01"], "nothing true was found")
     code, line = rs.done(c, None, "photos", "p")
     check("done once each has a photograph or is left for a figure", code == 0, line)
-    jobs = jobs_of(c)[0]
-    check("a module's own picture pass then makes the figures that are left", jobs == [(2, "pictures"), (3, "pictures")], jobs)
+    check("then one look for them all, beside the figures a module makes itself", jobs_of(c)[0] == [(None, "photo-check"), (3, "pictures")],
+          jobs_of(c))
+    check("not done without a verdict", rs.done(c, None, "photo-check", "k")[0] == 1)
+    photo_plan.verdict(c, "p001", "k", {"sees": "a pump", "subject_match": "yes", "subject_kind": "component", "ship_context": "aboard",
+                                        "wrong_subject": [], "people": "none"})
+    put(photo_plan.sheet_of(c, 2)[0], {"module": 2, "screens": {}})
+    check("nor before what passed is in its module", "not in the module yet" in rs.done(c, None, "photo-check", "k")[1])
+    photo_plan.place(c)
+    check("then the module is built", rs.done(c, None, "photo-check", "k")[0] == 0 and (2, "build") in jobs_of(c)[0], jobs_of(c))
 
     # ---------------------------------------------------------------- many agents at once
     c = course_in(tmp, "crowd", 12)
