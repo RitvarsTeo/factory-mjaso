@@ -36,7 +36,8 @@ SCENES = ("incident", "nextstep", "tape", "radio")          # played over a phot
 # what a played question shows of its build sheet's picture: only a photograph (under its words or beside them), or none
 NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?$")
 PHOTO_ONLY = ("scenario", "order", "build_the_plan", "timeline", "radio_call", "categorise", "match", "true_false", "find_the_fault")
-NO_PICTURE = ("spot_the_error", "cloze", "fill_matrix", "compare")
+NO_PICTURE = ("spot_the_error", "cloze", "fill_matrix", "compare", "operate_system", "read_meter", "find_the_limit",
+              "predict_curve", "tank_test", "radar_traffic", "clear_inbox", "dock_plan", "open_phase")
 CLOCK = re.compile(r"^\s*(\d{1,2}[:.]\d{2}|(?:Day|Week|Hour|Minute|Step)\s+\d+[^|]{0,12})\s*\|\s*(.+)$", re.I)
 
 
@@ -47,6 +48,8 @@ def on(build):
 def unshown(q, b):
     """why the picture the build sheet gives a played question is never seen, or \"\""""
     rel, m = str((b or {}).get("photo") or (b or {}).get("figure") or "").replace("\\", "/"), q.get("mechanic")
+    if (b or {}).get("photo") and m not in PHOTO_ONLY + NO_PICTURE:
+        return "'%s' takes its picture from \"figure\": the \"photo\" is never shown" % m
     if not rel or m not in PHOTO_ONLY + NO_PICTURE:
         return ""
     if m in NO_PICTURE:

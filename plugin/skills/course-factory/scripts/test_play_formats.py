@@ -46,6 +46,9 @@ check("dock_plan: a job that waits for one that is not there is told", bool(swap
 for t, old in (("Drag the labels onto the drawing of a pipe.", 1), ("Flick each card: true or false.", 1), ("Fill the table: tap a value, then the cell where it belongs.", 1),
                ("The anchor starts to drag in the gale. Decide what you do.", 0), ("Show each part of the line.", 0)):
     check("old gesture %s: %s" % ("told" if old else "not told", t[:34]), bool(pf.OLD_GESTURE.search(t)) == bool(old))
+lost = cs.read_answer({"id": "q01", "kind": "self-check", "mechanic": "calculate", "question": "?",
+                       "answer": "0.84 % vol ± 0.02\n! meter reads 40 % LEL\nPropane LEL | 2.1"})[0]
+check("calculate: a data line written without # is named, never dropped in silence", any("Propane LEL | 2.1" in p for p in lost), lost)
 check("a final assessment never asks a played kind", all(cs.read_answer(dict(q(m), kind="final"))[0] for m in pf.TYPES))
 # before the answer: what the page shows, and none of what it holds back
 for m, there, held in (("operate_system", ("Shore ESD valve", "red from 10"), ("nowhere to go", "stopped")),
