@@ -3,14 +3,21 @@
 that can start now, and one line in a file for every job an agent takes, finishes or cannot do.
 
     python run_status.py status  <course>
-    python run_status.py next    <course> [--wave 4] [--builds 1] 
-    python run_status.py claim   <course> --module N --job <kind> [--by <name>]
+    python run_status.py next    <course> [--wave N] [--builds 1]
+    python run_status.py claim   <course> --module N --job <kind> [--by <name>] [--despite "<the owner's word>"]
     python run_status.py done    <course> --module N --job <kind> [--by <name>]
     python run_status.py blocked <course> --module N --job <kind> [--by <name>] --note "<one line>"
     python run_status.py stalled <course> [--minutes 30]
+    python run_status.py found   <course> [--modules 2,3,4,5]
 
 <course> is the master folder or its course\\ folder. --module is a number or "final"; the course's own jobs (intake,
-outcomes, package) take no --module.
+outcomes, photos, photo-check, lessons, package) take no --module.
+
+Modules go in waves: no job of a module outside the open wave starts until every module of it is finished (built, reviewed,
+signed) or waits for a person; such a module is named and holds nobody up. Between two waves the job "lessons" writes what
+the wave's checks found more than once into RUN_LESSONS.md, which every later brief names. The wave's size is --wave, by
+default half of the helpers that may work at once (hooks/limit_helpers.py), 2 to 4. The first module is a wave of its own.
+In a wave, once its scripts are reviewed, the photographs are chosen in one go (photos) and looked at once (photo-check).
 
 How the course is approved is its mode (course_mode.py): nothing here waits for a person but, in manual mode, the course
 plan and the look at module 1. What a person decides at the end - AI pictures, a fail left after two rounds - leaves its
@@ -49,6 +56,7 @@ for p in (HERE, COMPILE, MEASURE):
 import workspace  # noqa: E402
 import content_script as cs  # noqa: E402
 import course_mode  # noqa: E402
+import photo_plan  # noqa: E402
 
 STATE_FILE = "RUN_STATUS.json"
 MD_FILE = "RUN_STATUS.md"
@@ -56,7 +64,9 @@ LOCK_FILE = "RUN_STATUS.lock"
 STALL_MINUTES = 30
 LOCK_STALE = 60                       # s: a lock this old was left by a process that died
 BUILDS = ("build", "fix")             # the jobs that run a full build
-COURSE_JOBS = ("intake", "outcomes", "package")
+COURSE_JOBS = ("intake", "outcomes", "photos", "photo-check", "lessons", "package")
+LESSONS = "RUN_LESSONS.md"
+BEFORE_PHOTOS = ("photo shelf", "script", "script review", "script fix")     # a module here has no settled wishes yet
 JOBS = ("shelf", "script", "facts", "cold", "script-fix", "pictures", "picture-check", "build", "compose", "review",
         "fix") + COURSE_JOBS
 AT_END = "for the end"                # what is left is a person's, with the finished course (course_mode.py)
@@ -111,11 +121,24 @@ def locked(course, wait=60.0):
             os.remove(path)
 
 
+def default_wave():
+    """how many modules at once: about two helpers a module, of those that may work at once on this computer"""
+    hooks = os.path.join(os.path.dirname(SKILLS), "hooks")
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    try:
+        import limit_helpers
+        return min(4, max(2, (limit_helpers.base() + 1) // 2))
+    except ImportError:
+        return 4
+
+
 def read_state(course):
     s = load(workspace.claude_path(course, STATE_FILE), {}) or {}
     for k in ("claims", "blocked", "stalled", "composed", "package"):
         s.setdefault(k, {})
-    s.setdefault("limits", {"wave": 4, "builds": 1})
+    s.setdefault("limits", {"wave": default_wave(), "builds": 1})
+    s.setdefault("waves", [])             # [{"modules": ["2", "3"], "opened", "lessons": {"by", "on"} once written}]
     return s
 
 
@@ -286,6 +309,16 @@ def state_of(course, module, composed=None):
         return at("approval", waiting="the outcomes changed since a person approved the script: approve it again",
                   note="; ".join(changed)[:200])
     ready = built(course, module)
+    chosen = photo_plan.status(course, module, script) if not ready else None
+    if chosen and chosen["open"]:
+        return at("photo plan", note="%d photograph(s) to choose in the course's photo plan" % len(chosen["open"]))
+    if chosen and (chosen["look"] or chosen["place"]):
+        return at("photo check", note="%d of its pictures wait for the course's one picture check" % len(chosen["look"] + chosen["place"]))
+    if chosen and chosen["wrong"]:
+        return at("photo check", waiting="%s is wrong: mend it in the factory's fix window before a module with it is built, then photo_plan.py make"
+                  % ", ".join(chosen["wrong"]))
+    if chosen and chosen["figures"]:
+        return at("pictures", ["pictures"], note="no photograph was found, a figure is to be made: " + ", ".join(chosen["figures"]))
     if not ready and not placed(sheet_of(course, module)):
         return at("pictures", ["pictures"], note="the build sheet places no picture or figure")
     look, fail, missing = pictures(course, module)
@@ -330,8 +363,8 @@ def activity(course, module=None):
     work = workspace.claude_path(course)
     roots = []
     if module is None:
-        roots = [os.path.join(work, x) for x in ("_build", "figures", "script", "fact_check", "picture_checks")]
-        roots += [os.path.join(course, "modules"), os.path.join(work, "architecture.json"),
+        roots = [os.path.join(work, x) for x in ("_build", "figures", "script", "fact_check", "picture_checks", "visuals", photo_plan.FOLDER)]
+        roots += [os.path.join(course, "modules"), os.path.join(work, "architecture.json"), os.path.join(work, photo_plan.PLAN),
                   os.path.join(work, "pedagogy_review.json"), os.path.join(work, "COURSE_STATE.md")]
     else:
         m = cs.mid(module)
@@ -407,6 +440,92 @@ def snapshot(course, s, only=None):
     return table
 
 
+# --------------------------------------------------------------------------------------------- the waves
+def held(s, r):
+    """why this module waits for a person - it holds nobody up - or \"\" """
+    m = str(r["module"])
+    if any(k.rpartition(":")[0] == m for k in s["claims"]):
+        return ""                                             # another job of it still runs
+    stop = ["%s: %s" % (k.rpartition(":")[2], c["note"]) for k, c in sorted(s["blocked"].items()) if k.rpartition(":")[0] == m]
+    return "; ".join(stop) or r["waiting"]
+
+
+def opened(s):
+    """the modules of every wave so far - only they may be worked on"""
+    return {m for w in s["waves"] for m in w["modules"]}
+
+
+def in_work(s):
+    """the rows of the open wave that keep the next one shut"""
+    last = s["waves"][-1]["modules"] if s["waves"] else []
+    return [r for r in s.get("table") or [] if str(r["module"]) in last and r["stage"] not in FINISHED and not held(s, r)]
+
+
+def later(s):
+    """the unfinished modules no wave has taken yet"""
+    return [r for r in s.get("table") or [] if str(r["module"]) not in opened(s) and r["stage"] not in FINISHED]
+
+
+def lessons_due(s):
+    return bool(s["waves"] and later(s) and not in_work(s) and not s["waves"][-1].get("lessons"))
+
+
+def turn_wave(course, s):
+    """opens the next wave once the open one is finished and its lessons are written: started modules first"""
+    if s["course"]["stage"] != "modules" or in_work(s) or lessons_due(s):
+        return
+    table = s["table"]
+    left = [r for r in later(s) if not held(s, r)]
+    if not left:
+        return
+    if not any(build_record(course, r["module"]) for r in table[1:]):
+        if table[0]["stage"] not in FINISHED:                 # the first module alone
+            left = left[:1] if left[0] is table[0] else []
+        elif course_mode.first_module_waits(course):
+            return
+    started = lambda r: os.path.isfile(cs.paths(course, r["module"])["script"])        # noqa: E731
+    take = sorted(left, key=lambda r: not started(r))[:s["limits"]["wave"]]
+    if take:
+        s["waves"].append({"modules": [str(r["module"]) for r in take], "opened": when(time.time())})
+
+
+def names(mods):
+    return ", ".join(cs.mid(parse_module(m)) for m in mods)
+
+
+def found(course, mods):
+    """[lines] - what the checks, reviews and mends of these modules found, for the lessons between two waves"""
+    out = []
+    for m in mods:
+        mid = cs.mid(m)
+        said = []
+        for p in (workspace.claude_path(course, "_build", mid + "_visual_notes.json"),
+                  workspace.claude_path(course, "_build", "walk", mid, "visual.json"),
+                  workspace.claude_path(course, "_build", "walk", mid, "visual_signed.json")):
+            d = load(p, {}) or {}
+            for f in d.get("fails") or []:
+                said.append("review: %s" % (f.get("what") if isinstance(f, dict) else f))
+            said += ["review note, %s: %s" % (k, v) for k, v in sorted((d.get("notes") or {}).items()) if v] \
+                if isinstance(d.get("notes"), dict) else []
+        for f, v in sorted((load(workspace.claude_path(course, "picture_checks", mid + ".json"), {}) or {}).items()):
+            import picture_check
+            why = picture_check.failing(v) if isinstance(v, dict) else ""
+            said += ["picture check, %s: %s" % (os.path.basename(f), why)] if why else []
+        said += ["cold trainee, %s: %s" % (f.get("id"), f.get("what")) for f in (load(cs.readiness_path(course, m), {}) or {}).get("findings") or []
+                 if isinstance(f, dict)]
+        said += ["last build failed: " + x for x in build_record(course, m).get("fails") or []]
+        out += ["%s  %s" % (mid, " ".join(str(x).split())[:300]) for x in dict.fromkeys(said)]
+    plan_ = photo_plan.load(course) or {}
+    ids = {cs.mid(m) for m in mods}
+    for p in plan_.get("places") or []:
+        out += ["%s  photograph failed, %s: %s" % (p["module"], p["id"], photo_plan.verdict_fails(plan_["photos"][k]) or "")
+                for k in p.get("failed") or [] if p["module"] in ids and k in plan_["photos"]]
+    fixes = workspace.claude_path(course, "FACTORY_FIXES.md")
+    if os.path.isfile(fixes):
+        out.append("and the faults of the factory itself: %s" % fixes)
+    return out
+
+
 def when(t):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "-"
 
@@ -444,6 +563,15 @@ def table_lines(s):
     if c.get("stage") not in (None, "modules"):
         lines.append("course: %s - %s" % (c["stage"], c.get("waiting") or c.get("note")))
     lines.append("%d of %d module(s) complete; %s" % (done, len(rows), package_line(s)))
+    if s.get("waves"):
+        n, w = len(s["waves"]), s["waves"][-1]
+        lines.append("wave %d: %s%s" % (n, names(w["modules"]), "" if in_work(s) else " - finished, its lessons come next" if lessons_due(s)
+                                        else " - finished"))
+        lines += ["%s waits for a person and holds nobody up: %s" % (cs.mid(r["module"]), held(s, r)[:160])
+                  for r in rows if str(r["module"]) in opened(s) and r["stage"] not in FINISHED and held(s, r)]
+        if s.get("despite"):
+            lines += ["let into a wave: %s, %s - \"%s\" (%s)" % (cs.mid(parse_module(d["module"])), d["job"], d["word"], d["by"])
+                      for d in s["despite"]]
     return lines
 
 
@@ -479,6 +607,7 @@ def refresh(course, minutes, only=None, change=None):
             change(s)
         release_stalled(course, s, minutes)
         snapshot(course, s, only)
+        turn_wave(course, s)
         save(course, s)
     return s
 
@@ -491,7 +620,7 @@ const src = fs.readFileSync(process.env.CF_WORKFLOW_JS, 'utf8').replace(/export 
 const got = {}
 const answers = { 'intake:kb': { kb_ok: true, skipped: [] }, outcomes: { modules: [], approved: false }, gate: { open: true },
   'script-fix': { approved: true }, facts: { said: '@@FACTS@@' }, cold: { said: '@@COLD@@' },
-  'picture-check': { failed: ['@@FAILED@@'] }, 'picture-check2': { failed: [] }, build: { clean: true }, fix: { clean: true },
+  photos: { open: 0 }, 'photo-check': { failed: [] }, 'picture-check': { failed: ['@@FAILED@@'] }, 'picture-check2': { failed: [] }, build: { clean: true }, fix: { clean: true },
   visual: { signed: true, fails: ['@@FAILS@@'] }, visual2: { signed: true, fails: [] } }
 const agent = async (prompt, o) => {
   got[o.label] = { prompt, model: o.model || null }
@@ -540,7 +669,14 @@ def brief(course, module, job, rounds=0):
     """-> (the brief's text, the model): build_course.js's own prompt for this job, its placeholders filled from the files"""
     if job in COURSE_JOBS:
         mods = [m for m in modules(course) if m != "final"]
-        if job == "package":
+        if job == "lessons":
+            s = read_state(course)
+            last = [FINAL_STAND_IN if m == "final" else int(m) for m in (s["waves"][-1]["modules"] if s["waves"] else ["1"])]
+            p = workflow_prompts(dict(args_for(course, last + [FINAL_STAND_IN + 1]), wave=len(last)))["lessons"]
+            p["prompt"] = p["prompt"].replace("M%d" % FINAL_STAND_IN, "FINAL").replace(str(FINAL_STAND_IN), "final")
+        elif job in ("photos", "photo-check"):
+            p = workflow_prompts(args_for(course, [1]))[job]
+        elif job == "package":
             p = workflow_prompts(args_for(course, mods or [1]))["package"]
         else:
             p = workflow_prompts(args_for(course, None))["intake:kb" if job == "intake" else "outcomes"]
@@ -591,20 +727,31 @@ def plan(course, s):
     why = []
     first, rest = table[0], table[1:]
     others_built = any(build_record(course, r["module"]) for r in rest)
+    rows = [r for r in table if str(r["module"]) in opened(s)]
+    jobs = []
     if first["stage"] not in FINISHED and not others_built:
-        rows = [first]
         if rest:
             why.append("%s is built and looked at before any other module starts" % cs.mid(first["module"]))
     elif rest and course_mode.first_module_waits(course) and not others_built:
-        return [], ["manual mode: the expert checks %s's deck first; then: course_mode.py <course> --first-module-ok --by "
-                    "\"<name>\"" % cs.mid(first["module"])]
-    else:
-        rows = table
+        why.append("manual mode: the expert checks %s's deck first; then: course_mode.py <course> --first-module-ok --by "
+                   "\"<name>\"" % cs.mid(first["module"]))
+    elif in_work(s) and later(s):
+        why.append("%s wait: %s of the open wave are not finished" % (names(r["module"] for r in later(s)),
+                                                                      names(r["module"] for r in in_work(s))))
+    why += ["%s waits for a person and holds nobody up: %s" % (cs.mid(r["module"]), held(s, r)) for r in rows
+            if r["stage"] not in FINISHED and held(s, r) and not r["waiting"]]
+    why += ["the course's job %s is blocked: %s" % (k, c["note"]) for k, c in sorted(s["blocked"].items()) if k in COURSE_JOBS]
+    if lessons_due(s):
+        jobs.append((None, "lessons"))
+    at = {r["stage"] for r in rows if not held(s, r)}         # the photographs: once every script at work is reviewed
+    if not at & set(BEFORE_PHOTOS):
+        jobs += [(None, "photos")] if "photo plan" in at else [(None, "photo-check")] if "photo check" in at else []
+    jobs = [j for j in jobs if j[1] not in taken and not (j[1] == "photo-check" and "photos" in s["claims"])]
     claimed = {k.rpartition(":")[0] for k in s["claims"] if ":" in k}
     running = {str(r["module"]) for r in table if r["note"] == "a build is running"}
     busy = claimed | running
     used_builds = len({k.rpartition(":")[0] for k in s["claims"] if k.rpartition(":")[2] in BUILDS} | running)
-    used, jobs = len(busy), []
+    used = len(busy)
     started = lambda r: os.path.isfile(cs.paths(course, r["module"])["script"])        # noqa: E731
     for r in sorted(rows, key=lambda r: not started(r)):
         m = str(r["module"])
@@ -645,6 +792,14 @@ def proven(course, module, job, s):
         found = said.split("classroom:", 1)[-1].split("Worth a look")[0]      # its list of things to fix, else what it said
         lines = [x.strip() for x in found.splitlines() if x.strip()][:3]
         return "" if r.returncode == 0 else "check_course_package.py does not pass: " + " / ".join(lines)[:600]
+    if job in ("photos", "photo-check"):
+        left = photo_plan.problems(course) if job == "photos" else photo_plan.to_look_at(course)
+        return "%d thing(s) left: %s" % (len(left), "; ".join(left)[:600]) if left else ""
+    if job == "lessons":
+        last = s["waves"][-1]["modules"] if s["waves"] else []
+        head = [x for x in (read_text(workspace.claude_path(course, LESSONS))).splitlines() if x.startswith("## ")]
+        return "" if any(all(cs.mid(parse_module(m)) in x for m in last) for x in head) else \
+            "%s has no part headed \"## %s\"" % (LESSONS, names(last))
     if job == "shelf":
         return "" if shelf_of(course, module) is not None else "there is no photo shelf (photo_shelf.py make)"
     script = load(cs.paths(course, module)["script"])
@@ -686,11 +841,34 @@ def proven(course, module, job, s):
     return "the walk review is %s" % kind if kind in ("missing", "stale", "incomplete") else ""
 
 
-def claim(course, module, job, by):
-    """-> (exit code, line)"""
+def read_text(path):
+    try:
+        with io.open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def claim(course, module, job, by, despite=""):
+    """-> (exit code, line). A module outside the open wave is refused; the owner's word lets it into the wave"""
     k = key(module, job)
     with locked(course):
         s = read_state(course)
+        if module is not None and not s["waves"]:
+            snapshot(course, s)
+            turn_wave(course, s)
+        if module is not None and str(module) not in opened(s):
+            if not despite.strip():
+                now = in_work(s)
+                return 1, "Not claimed - %s is outside the open wave%s: %s. Only on the owner's word: --despite \"<their words>\"" % (
+                    cs.mid(module), " (%s)" % names(s["waves"][-1]["modules"]) if s["waves"] else "",
+                    "%s first" % names(r["module"] for r in now) if now else "the wave's lessons come first" if lessons_due(s)
+                    else "it opens with run_status.py next")
+            if not s["waves"]:
+                s["waves"].append({"modules": [], "opened": when(time.time())})
+            s["waves"][-1]["modules"].append(str(module))
+            s.setdefault("despite", []).append({"module": str(module), "job": job, "by": by, "word": " ".join(despite.split()),
+                                                "on": when(time.time())})
         c = s["claims"].get(k)
         if c and c["by"] != by:
             return 1, "Not claimed - %s is claimed by %s since %s" % (name_of(k), c["by"], when(c["at"]))
@@ -721,6 +899,8 @@ def done(course, module, job, by):
         s["stalled"].pop(k, None)
         if job == "compose":
             s["composed"][str(module)] = digest(scene_specs(course, module))
+        if job == "lessons" and s["waves"]:
+            s["waves"][-1]["lessons"] = {"by": by, "on": when(time.time())}
         if job == "package":
             s["package"] = {"decks": decks_digest(course, modules(course)), "on": when(time.time()), "by": by}
 
@@ -758,7 +938,7 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("status", "next", "claim", "done", "blocked", "stalled"):
+    for name in ("status", "next", "claim", "done", "blocked", "stalled", "found"):
         p = sub.add_parser(name)
         p.add_argument("course")
         if name in ("status", "next", "stalled"):
@@ -772,6 +952,10 @@ def main(argv=None):
             p.add_argument("--by", default="agent")
         if name == "blocked":
             p.add_argument("--note", required=True)
+        if name == "claim":
+            p.add_argument("--despite", default="", help="the owner's word that lets a module into the open wave")
+        if name == "found":
+            p.add_argument("--modules", help="2,3,4 - without it, the last wave's")
     o = ap.parse_args(argv)
     course = os.path.abspath(o.course)
     if not os.path.isdir(course):
@@ -780,6 +964,11 @@ def main(argv=None):
     course = workspace.work_folder(course, create=False)
     if o.cmd == "status":
         print("\n".join(table_lines(refresh(course, o.minutes))))
+        return 0
+    if o.cmd == "found":
+        s = read_state(course)
+        mods = [x for x in (o.modules or "").split(",") if x.strip()] or (s["waves"][-1]["modules"] if s["waves"] else [])
+        print("\n".join(found(course, [parse_module(m) for m in mods])) or "nothing was found")
         return 0
     if o.cmd == "stalled":
         code, lines = stalled(course, o.minutes)
@@ -816,7 +1005,7 @@ def main(argv=None):
             print("Not done - --job %s needs --module <number or final>" % o.job)
             return 2
     if o.cmd == "claim":
-        code, line = claim(course, module, o.job, o.by)
+        code, line = claim(course, module, o.job, o.by, o.despite)
     elif o.cmd == "done":
         code, line = done(course, module, o.job, o.by)
     else:

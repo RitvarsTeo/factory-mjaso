@@ -84,6 +84,14 @@ def jobs_of(course, **change):
     return rs.plan(course, s)
 
 
+def lessons(course, *mods):
+    """the lessons of a finished wave, written and reported"""
+    path = os.path.join(course, "working_claude", rs.LESSONS)
+    before = io.open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    put(path, before + "## %s\n- nothing twice\n" % ", ".join("M%02d" % m for m in mods))
+    return rs.done(course, None, "lessons", "L")
+
+
 def age(course, seconds):
     then = time.time() - seconds
     for r, ds, fs in os.walk(course):
@@ -149,13 +157,20 @@ with tempfile.TemporaryDirectory() as tmp:
     script_of(c, 1)
     build_of(c, 1, sign=True)
     jobs, why = jobs_of(c)
-    check("module 1 signed, automatic mode: the others start", [m for m, _ in jobs] == [2, 3, 4], (jobs, why))
+    check("module 1 signed: its lessons are written before any other starts", jobs == [(None, "lessons")], (jobs, why))
+    code, line = rs.done(c, None, "lessons", "L")
+    check("the lessons are not done before their part stands in the page", code == 1 and "## M01" in line, line)
     rs.course_mode.keep(c, mode="manual", by="owner")
+    check("the lessons are done once it does", lessons(c, 1)[0] == 0)
     jobs, why = jobs_of(c)
     check("manual mode: they wait for the expert's check of module 1", jobs == [] and "--first-module-ok" in why[0], (jobs, why))
+    s = rs.read_state(c)
+    rs.write_state(c, dict(s, limits={"wave": 3, "builds": 1}))
     rs.course_mode.keep(c, first_module={"by": "expert", "on": "2000-01-01"})
+    jobs, why = jobs_of(c)
+    check("then the others start, a wave of them", jobs == [(2, "script"), (3, "script"), (4, "script")], (jobs, why))
     jobs, why = jobs_of(c, limits={"wave": 2, "builds": 1})
-    check("then at most --wave modules", jobs == [(2, "script"), (3, "script")], jobs)
+    check("and never more than --wave at once", jobs == [(2, "script"), (3, "script")], jobs)
     for n in (2, 3, 4):
         script_of(c, n)
         build_of(c, n)
@@ -203,10 +218,75 @@ with tempfile.TemporaryDirectory() as tmp:
     code, lines = rs.stalled(c, 30)
     check("unfinished work, nothing claimed, nothing written: stalled", code == 1 and "no job is claimed" in lines[-1], lines)
 
+    # ---------------------------------------------------------------- the waves
+    c = course_in(tmp, "waves", 7)
+    shelf(c, *range(1, 8))
+    script_of(c, 1)
+    build_of(c, 1, sign=True)
+    s = rs.read_state(c)
+    rs.write_state(c, dict(s, limits={"wave": 2, "builds": 2}))
+    jobs, why = jobs_of(c)
+    check("a wave of the next modules opens, and the others are said to wait", jobs == [(2, "script"), (3, "script")]
+          and any("M04, M05, M06, M07 wait: M02, M03" in x for x in why), (jobs, why))
+    code, line = rs.claim(c, 4, "script", "w4")
+    check("a job outside the open wave is refused with the reason", code == 1 and "outside the open wave (M02, M03)" in line, line)
+    script_of(c, 2)
+    build_of(c, 2, sign=True)
+    check("one finished, one not: the wave is held", jobs_of(c)[0] == [(3, "script")], jobs_of(c))
+    rs.claim(c, 3, "script", "w3")
+    rs.blocked(c, 3, "script", "w3", "the programme lacks an outcome")
+    jobs, why = jobs_of(c)
+    check("a module that waits for a person holds nobody up, and is named", jobs == [(None, "lessons")]
+          and any("M03 waits for a person and holds nobody up: script: the programme lacks" in x for x in why), (jobs, why))
+    check("until the lessons are written the next one is refused", "lessons come first" in rs.claim(c, 4, "script", "w4")[1])
+    lessons(c, 2, 3)
+    jobs, why = jobs_of(c)
+    check("the next wave opens", jobs == [(4, "script"), (5, "script")], (jobs, why))
+    check("the blocked module is taken up again whenever the person has spoken", rs.claim(c, 3, "script", "w3")[0] == 0
+          and rs.done(c, 3, "script", "w3")[0] == 1)
+    rs.blocked(c, 3, "script", "w3", "still open")
+    code, line = rs.claim(c, 7, "script", "w7", despite="do module 7 now")
+    s = rs.read_state(c)
+    md = io.open(os.path.join(c, "working_claude", rs.MD_FILE), encoding="utf-8").read()
+    check("the owner's word lets a module into the wave, and it is written down", code == 0 and s["waves"][-1]["modules"] == ["4", "5", "7"]
+          and s["despite"][0]["word"] == "do module 7 now" and "do module 7 now" in md, (line, s["waves"]))
+    check("the default wave: about two helpers a module, 2 to 4", 2 <= rs.default_wave() <= 4)
+    import limit_helpers
+    was = limit_helpers.os.cpu_count
+    limit_helpers.os.cpu_count = lambda: 14
+    env = os.environ.pop("CF_HELPERS", None)
+    check("... 4 on a computer with 14 cores", rs.default_wave() == 4)
+    limit_helpers.os.cpu_count = was
+    if env:
+        os.environ["CF_HELPERS"] = env
+
+    # ---------------------------------------------------------------- the photographs of a wave, in one go
+    c = course_in(tmp, "photos", 4)
+    shelf(c, 1, 2, 3, 4)
+    script_of(c, 1)
+    build_of(c, 1, sign=True)
+    photo = {"picture": {"kind": "photo", "aspect": "16:9", "shows": "a pump on deck"}, "visual_kind": "photo"}
+    script_of(c, 2, **photo)
+    s = rs.read_state(c)
+    rs.write_state(c, dict(s, limits={"wave": 2, "builds": 1}))
+    jobs, why = jobs_of(c)
+    check("the photographs wait until every script of the wave is reviewed", jobs == [(3, "script")], (jobs, why))
+    script_of(c, 3, **photo)
+    check("then they are chosen in one go", jobs_of(c)[0] == [(None, "photos")], jobs_of(c))
+    check("not done while places are open", rs.done(c, None, "photos", "p")[0] == 1)
+    import photo_plan
+    photo_plan.make(c)
+    photo_plan.leave(c, ["M02 s01", "M03 s01"], "nothing true was found")
+    code, line = rs.done(c, None, "photos", "p")
+    check("done once each has a photograph or is left for a figure", code == 0, line)
+    jobs = jobs_of(c)[0]
+    check("a module's own picture pass then makes the figures that are left", jobs == [(2, "pictures"), (3, "pictures")], jobs)
+
     # ---------------------------------------------------------------- many agents at once
     c = course_in(tmp, "crowd", 12)
     for n in range(1, 13):
         script_of(c, n, approve=False)
+    rs.write_state(c, dict(rs.read_state(c), waves=[{"modules": [str(n) for n in range(1, 13)], "opened": "-"}]))
     me = os.path.join(HERE, "run_status.py")
     ps = [subprocess.Popen([sys.executable, me, "claim", c, "--module", str(n), "--job", "cold", "--by", "a%d" % n],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE) for n in range(1, 13)]
@@ -223,7 +303,8 @@ with tempfile.TemporaryDirectory() as tmp:
                           ("cold", "task-readiness"), ("script-fix", "Never approve the script"), ("pictures", "Picture pass for module 1"),
                           ("picture-check", "You did NOT pick them"), ("build", "BUILDER_CARD.md"), ("compose", "scene-composer"),
                           ("review", "sign-visual"), ("fix", "fix exactly them"), ("intake", "course_memory.py"),
-                          ("outcomes", "Stage 2"), ("package", "compile_course.py")):
+                          ("outcomes", "Stage 2"), ("photos", "photo_plan.py"), ("photo-check", "You did NOT pick these"),
+                          ("lessons", "## M01"), ("package", "compile_course.py")):
             m = None if job in rs.COURSE_JOBS else 1
             text = rs.brief(c, m, job)[0]
             check("brief %s: the workflow's words, the commands to claim and report" % job,
