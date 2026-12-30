@@ -279,7 +279,9 @@ that name before it starts: it says what is judged, never the right result ("Dec
 
 The sheet's photographs are the build sheet's: `"photo"` under the activity's screen (the equipment or the place, on the
 briefing) and `"step_photos": {"3": "assets/img/<file>"}` for a step a picture explains better than words. The same `"photo"`
-serves a simulator task. Write each step as one thing to do, in one sentence: the tablet opens one step at a time. All steps
+serves a simulator task. The slide's picture is tall and the page's wide: `"bench_photo": "assets/img/<file>"` gives the page its own,
+and `"fit": "contain"` shows the slide's picture whole on both. The place is the activity's own `"where"`; without it the
+sheet says "In the classroom" for an exercise done with papers only. Write each step as one thing to do, in one sentence: the tablet opens one step at a time. All steps
 stay in sight, so where trainees must decide first ("Say which valve you will operate first"), no later step names the answer.
 A limit belongs to a measured reading only; a count of things found has none (it would give the answer away). A step that says
 "on the picture" names where that picture is: the printed card, or the step's own photograph.

@@ -129,7 +129,10 @@ JOB = SEE + r"""<script>(async () => {
       for (let k = 0; k < fs().length; k++) { fill(fs()[k]); } look('record ' + (i + 1));
       if (go.disabled) { out.bad.push('record ' + (i + 1) + ': answered and still closed'); break; } go.click(); await nap(30);
     }
-    if (document.body.dataset.part === 'simSign') { look('the sign-off'); $('#simSign .sim-f').forEach(fill); if (stop()) { break walk; } go.click(); await nap(30); }
+    if (document.body.dataset.part === 'simSign') {
+      const open = document.querySelector('#signOpen');
+      if (open) { look('the hand-over'); if ($('#signMarks .sim-f').some((f) => f.offsetWidth)) { out.bad.push('the marking shows before the instructor opens it'); } open.click(); await nap(30); if ($('#simBack').some((b) => b.offsetWidth)) { out.bad.push('the marking is open and the trainee can still go back'); } }
+      look('the sign-off'); $('#simSign .sim-f').forEach(fill); if (stop()) { break walk; } go.click(); await nap(30); }
     look('handed in'); stop(); out.last = window.GB_SIM_LAST || null;
   }
   if (Q.stop < 0) { const n = document.createElement('pre'); n.id = 'play-check'; n.textContent = JSON.stringify(out); document.body.appendChild(n); }

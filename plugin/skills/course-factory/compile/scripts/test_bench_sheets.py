@@ -58,6 +58,7 @@ ACT = {"id": "a02", "kind": "activity", "title": "Measure the insulation resista
                   {"id": "note", "ask": "What I noticed", "kind": "text"},
                   {"id": "call", "ask": "Verdict on the motor", "kind": "choice", "options": ["Accept", "Reject"]}],
        "criteria": [{"item": "Motor proved dead before the tester is connected", "critical": True},
+                    {"item": "Discharged before the leads come off (CRITICAL)", "critical": True},
                     {"item": "Value written with its unit", "critical": False}],
        "debrief": {"questions": ["Which step would you have skipped?"], "minutes": 5}, "visual_kind": "photo_to_take"}
 SCRIPT = {"module": 1, "course_language": "English", "screens": [{"id": "s01", "kind": "slide"}, ACT]}
@@ -98,6 +99,15 @@ def spec_part():
           and bs.is_bench({"kind": "activity", "title": "At the rig", "text": "Test the air with the gas detectors."}))
 
 
+    paper = dict(ACT, instrument="Calculator", equipment=["Printed data sheet, one a pair", "Loading table (page 3)"])
+    place = lambda **k: bs.place_of(bs.spec(dict(paper, **k))[0])  # noqa: E731
+    check("the place is the exercise's own: its \"where\", a table for papers, equipment for equipment",
+          [place(where="Ship simulator, bridge B"), place(), place(instrument="500 V insulation tester"), place(equipment=["Pump motor with its printed card"])]
+          == ["Ship simulator, bridge B", "In the classroom", "At the real equipment", "At the real equipment"], place())
+    page = bs.trainee_page(SCRIPT, bs.spec(paper)[0], "A02", "test", False)
+    check("an exercise on paper speaks of no equipment on its page", not re.search(r"(?i)the (real )?(equipment|instrument)\b", page), re.findall(r"(?i).{30}the (?:real )?(?:equipment|instrument)\b", page))
+
+
 def build(tmp, sheet=None, before=None):
     md = os.path.join(tmp, "module01")
     os.makedirs(os.path.join(md, "assets"))
@@ -128,7 +138,11 @@ def pages_part(tmp):
           and "data-keys" not in t and 'data-kind="number"' in t)
     check("a verdict and a reason that open on a flagged reading", 'data-when="ir"' in t and 'data-f="ir_verdict"' in t and 'data-f="ir_why"' in t)
     check("the instructor's observation is its own screen, the critical criterion marked",
-          'id="simSign"' in t and t.count('data-role="criterion"') == 2 and t.count('data-crit="1"') == 1)
+          'id="simSign"' in t and t.count('data-role="criterion"') == 3 and t.count('data-crit="1"') == 2)
+    check("... out of sight until the instructor opens the marking, \"critical\" said once in a line",
+          t.index('id="signOpen"') < t.index('id="signMarks" hidden') < t.index('data-role="criterion"')
+          and all(len(re.findall("critical", x, re.I)) == 1 for x in re.findall(r"<legend>(.*?)</legend>", t) if re.search("critical", x, re.I)),
+          re.findall(r"<legend>(.*?)</legend>", t))
     check("a photo still to take says so", "still to be taken" in t)
     check("body tells the engine it is a bench sheet", 'data-kind="bench"' in t)
     i = io.open(os.path.join(md, "instructor", "M01_A02_bench.html"), encoding="utf-8").read()
@@ -206,8 +220,13 @@ DRIVER = r"""
       out.openAfter = !$('#simGo').disabled;
       out.go.push($('#simGo').textContent); $('#simGo').click();
       out.onSign = $('#simSign').className;
+      out.marksBefore = $('#signMarks').offsetHeight; out.backBefore = !$('#simBack').hidden; out.shut = $('#simGo').disabled;
+      $('#signOpen').click();
+      out.marksAfter = $('#signMarks').offsetHeight; $('#simBack').click(); $('.gbt-topback').click();
+      out.stays = $('#simSign').className; out.backAfter = !$('#simBack').hidden;
+      out.free = document.querySelectorAll('#simRun button:not(:disabled), #simRep button:not(:disabled), #simRep input:not(:disabled), #simRep textarea:not(:disabled)').length;
       out.blockedSign = $('#simGo').disabled;
-      opt('crit1', 'Not observed').click(); opt('crit2', 'Observed').click();
+      opt('crit1', 'Not observed').click(); opt('crit2', 'Observed').click(); opt('crit3', 'Observed').click();
       out.go.push($('#simGo').textContent); $('#simGo').click();
       out.report = window.GB_SIM_LAST;
     } catch (err) { out.errors.push(String(err && err.stack || err)); }
@@ -245,6 +264,9 @@ def browser_part(md, tmp):
     check("a reading outside the limit is flagged", out.get("flagShown") is True)
     check("the record waits for the verdict and the reason on the flagged reading", out.get("blockedNoVerdict") is True and out.get("openAfter") is True, out)
     check("the sign-off is a screen of its own and waits for every criterion", "on" in (out.get("onSign") or "") and out.get("blockedSign") is True, out)
+    check("the criteria show only once the instructor opens them, and from then on the trainee's record is closed",
+          out.get("marksBefore") == 0 and out.get("backBefore") and out.get("shut") and out.get("marksAfter", 0) > 0 and "on" in (out.get("stays") or "")
+          and out.get("backAfter") is False and out.get("free") == 0, out)
     r = out.get("report") or {}
     check("handed in as a bench sheet", (r.get("type"), r.get("kind"), r.get("code")) == ("gb-task-done", "bench", "A02"), r)
     b = r.get("bench") or {}
@@ -254,6 +276,25 @@ def browser_part(md, tmp):
     check("the readings are the trainee's own and are not graded against a key",
           rep.get("ir") == "0.4" and rep.get("v") == "500" and all(i["ok"] is None for i in r.get("items", []) if i["t"] in
                                                                        ("Insulation resistance at 60 s", "Test voltage")), (rep, r.get("items")))
+
+
+def pill_page(page):
+    """the page with a record of ten tabs, its number field and then its note field focused"""
+    t = io.open(page, encoding="utf-8").read()
+    f = re.search(r'  <fieldset class="sim-f" data-f="v".*?</fieldset>', t, re.S).group(0)
+    t = t.replace(f, "\n".join([f] + [f.replace('data-f="v"', 'data-f="v%d"' % i) for i in range(8)]), 1)
+    js = """<script>addEventListener('load', function () {
+      var $ = function (s) { return document.querySelector(s); }, out = {}, p = $('#kbd-done'), on = function () { return p.offsetHeight > 0; };
+      $('#simGo').click(); $('#simGo').click();
+      var tab = function (f) { var l = [].slice.call(document.querySelectorAll('#simRep .sim-f:not([data-when])')); document.querySelectorAll('.jb-strip button')[l.indexOf(f)].click(); };
+      tab($('[data-f=v]')); $('[data-f=v] input').focus(); $('[data-f=v] input').dispatchEvent(new FocusEvent('focusin', {bubbles: true})); out.number = on();
+      tab($('[data-f=note]')); $('[data-f=note] textarea').focus(); $('[data-f=note] textarea').dispatchEvent(new FocusEvent('focusin', {bubbles: true})); out.note = on();
+      var a = p.getBoundingClientRect(), x = getComputedStyle(p).display; out.tabs = document.querySelectorAll('.jb-strip button').length;
+      out.over = [].filter.call(document.querySelectorAll('.jb-strip button, #simRep .sim-f.now legend, #simRep .sim-f.now textarea'), function (b) { var r = b.getBoundingClientRect(); return r.height && r.left < a.right - 1 && r.right > a.left + 1 && r.top < a.bottom - 1 && r.bottom > a.top + 1; }).map(function (b) { return b.tagName + b.textContent; });
+      var o = document.createElement('pre'); o.id = 'gbtest'; o.textContent = JSON.stringify(out); document.body.appendChild(o); });</script></body>"""
+    p = page.replace(".html", "_pill.html")
+    io.open(p, "w", encoding="utf-8").write(t.replace("</body>", js, 1))
+    return p
 
 
 def job_part(tmp):
@@ -271,6 +312,10 @@ def job_part(tmp):
     check("the build sheet's frame reaches the page", 'data-frame="job"' in t)
     check("the build sheet's photograph is on the briefing", 'src="../assets/img/rig.jpg"' in t and "still to be taken" not in t)
     check("... and opens full screen: the page loads the viewer", "../assets/gb_deck.js" in t)
+    own = bs.spec(ACT, build={"screens": {"a02": {"photo": "assets/img/tall.jpg", "bench_photo": "assets/img/wide.jpg", "fit": "contain"}}})[0]
+    slide = bs.spec(ACT, build={"screens": {"a02": {"photo": "assets/img/tall.jpg", "fit": "contain"}}})[0]
+    check("the page takes its own picture where the slide's does not suit it, else the slide's, whole when the slide's is",
+          (own["photo"], own["photo_whole"], slide["photo"], slide["photo_whole"]) == ("assets/img/wide.jpg", False, "assets/img/tall.jpg", True), (own["photo"], slide["photo"]))
     check("a step's photograph that is not there is a problem", any("step 1" in x and "gone.jpg" in x for x in probs), probs)
     check("two people of one role line are two entries", st.job_roles([("", "one reads the sheet, one checks it")]) == [("", "One reads the sheet"), ("", "One checks it")])
     exe = play_check.find_browser()
@@ -282,6 +327,12 @@ def job_part(tmp):
         last = got.get("last") or {}
         check("done %s: every screen fits, one step open, handed in" % ("well" if good else "badly"), got["bad"] == [] and last.get("kind") == "bench", got["bad"])
         check("the instructor's marks decide it", (last.get("bench") or {}).get("pass") is good, last.get("bench"))
+    # writing a note: the button that closes the keyboard lies on no number of the row; a number is typed with no such button
+    r = play_check.browser(exe, os.path.join(tmp, "prof_pill"), ["--window-size=1024,863", "--virtual-time-budget=9000", "--dump-dom", Path(pill_page(page)).as_uri()])
+    m = re.search(r'<pre id="gbtest">(.*?)</pre>', r, re.S)
+    got = json.loads(html.unescape(m.group(1))) if m else {}
+    check("the Done button shows for a note, over no number of the row, and not for a number on the page's own keys",
+          got.get("note") is True and got.get("number") is False and got.get("over") == [], got)
     # a long practical: 14 steps at both tablet shapes - the open step's button never on its words, the step whole in sight
     li = re.search(r'<li class="sim-step.*?</li>', t, re.S).group(0)
     long_page = os.path.join(os.path.dirname(page), "long_" + os.path.basename(page))
