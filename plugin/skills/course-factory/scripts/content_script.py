@@ -3022,7 +3022,7 @@ def kb_numbers(course):
         src = json.load(io.open(workspace.claude_path(course, "kb_sources.json"), encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return set()
-    kbs = [x.get("knowledge_base") for x in (src if isinstance(src, list) else src.get("entries") or [src]) if isinstance(x, dict)]
+    kbs = [x.get("knowledge_base") for x in (src if isinstance(src, list) else src.get("entries") or src.get("knowledge_bases") or [src]) if isinstance(x, dict)]
     out = set()
     for kb in [k for k in kbs if k]:
         for p in glob.glob(os.path.join(kb, "search_index", "chunks.jsonl")) + glob.glob(os.path.join(kb, "*", "chunks.jsonl")):

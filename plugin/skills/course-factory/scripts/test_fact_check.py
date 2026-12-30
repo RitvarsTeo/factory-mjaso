@@ -485,6 +485,34 @@ def main():
                   or next(iter(st["claims"].values())).get("by") != "writer", st)
         finally:
             os.environ["NOVIKONTAS_AGENT_ROLE"] = "fact-checker"
+        kb2 = os.path.join(tmp, "KB2")
+        make_kb(kb2)
+        print("\n-- the words the instructor says are claims; a joined kb_sources.json; a verdict by another role is told")
+        said = {"module": 9, "title": "Said", "operator_language": "en", "status": "draft", "screens": [
+            {"id": "s01", "kind": "slide", "title": "T", "text": "Short line", "minutes": 3,
+             "notes": "Say: Semi-refrigerated ships cool the cargo. Every ship is painted bright orange by law. Why is that? "
+                      "Look at the drawing.\nAsk: What is cooled?"}]}
+        cs.save(cs.paths(c, 9)["script"], said)
+        got = [x[4] for x in fc.claims_of(said) if x[2] == "notes"]
+        check("every sentence of the notes' \"Say:\" that states something is a claim; a question and an instruction are not",
+              got == ["Semi-refrigerated ships cool the cargo.", "Every ship is painted bright orange by law."], got)
+        st, _, _ = fc.prepare(c, 9)
+        cid = next(k for k, r in st["claims"].items() if "orange" in r["text"])
+        fc.judge(c, 9, [{"id": cid, "verdict": "not_found", "fix": "cut"}])
+        ch, _ = fc.fixes(c, 9)
+        check("... and a sentence found nowhere is cut from the line, the rest of the line stays",
+              len(ch) == 1 and "orange" not in ch[0]["new"] and "cool the cargo." in ch[0]["new"] and "Ask:" in ch[0]["new"], ch)
+        notes = []
+        fc.judge(c, 9, [{"id": cid, "verdict": "not_a_claim", "why": "x"}], notes=notes, by="closer")
+        s9 = fc.status(c, 9)
+        check("a verdict recorded by another role is said at once and counted by status",
+              any("closer" in x and "not judged" in x for x in notes) and s9["others"] == {"closer": 1}, (notes, s9["others"]))
+        for key in ("knowledge_bases", "entries"):
+            e = os.path.join(tmp, "joined_" + key)
+            os.makedirs(os.path.join(e, "working_claude"))
+            io.open(os.path.join(e, "working_claude", "kb_sources.json"), "w", encoding="utf-8").write(json.dumps(
+                {"knowledge_base": kb, key: [{"knowledge_base": kb}, {"knowledge_base": kb2}]}))
+            check("a joined kb_sources.json (%s) is read whole" % key, fc.course_kbs(e) == [kb, kb2], fc.course_kbs(e))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
