@@ -114,8 +114,6 @@ with tempfile.TemporaryDirectory() as tmp:
     check("the module next to it may not show the same", code == 1 and "next to it" in lines[0], lines)
     code, lines = choose(c, "M01 s02#1", a, "somewhere else")
     check("nor the same module twice, the same bytes under another name", code == 1 and "of the same module" in lines[0], lines)
-    code, lines = choose(c, "M01 q01", pale, "https://example.org/pale.jpg", reads="none")
-    check("a pale picture under white card text is refused", code == 1 and "too pale" in lines[0], lines)
     check("... and stands well on a slide", choose(c, "M06 s01", pale, "https://example.org/pale.jpg", "two people and a paper")[0] == 0)
     check("under 800 px is refused", "800 is the least" in choose(c, "M01 s02#1", small, "https://example.org/small.jpg")[1][0])
     check("a question's picture says what one can read in it", choose(c, "M01 q02", d, "https://example.org/d.jpg")[0] == 2)
@@ -132,6 +130,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check("one sheet for the whole course, each picture once", len(sheets) == 1 and os.path.isfile(sheets[0])
           and sum(x[:1].isdigit() for x in lines) == 5, lines)
     check("the picker is not the checker", pp.verdict(c, "p001", "picker", dict(YES))[0] == 2)
+    page = dict(YES, subject_kind="document", ship_context="")
+    check("a page of a document is asked its own two questions", pp.verdict(c, "p001", "looker", page)[0] == 2)
+    check("... and passes with them, without a ship", pp.verdict(c, "p001", "looker", dict(page, readable="yes", personal="no"))[1].endswith("passes"))
     pp.verdict(c, "p001", "looker", dict(YES))
     check("nothing goes into a module before its look", not any("M04" in x for x in pp.status(c, 4)["place"]) and pp.status(c, 4)["look"] == ["M04 s01"])
     code, line = pp.verdict(c, "p003", "looker", dict(YES, people="unprotected"))
@@ -161,6 +162,10 @@ with tempfile.TemporaryDirectory() as tmp:
     import picture_check
     st = picture_check.state(c, "M01", rel, os.path.join(c, "modules", "module01", rel), ("s01",), "picker")[0]
     check("the look counts as the module's own subject check: no second one", st == "pass", st)
+    plan = pp.load(c)
+    place = next(p for p in plan["places"] if p["id"] == "M01 q01")
+    light = {"keys": ["u:light"], "w": 1600, "h": 1000, "dark": False, "reads": "none"}
+    check("a pale picture may stand under a sort's cards: their words have a plate", pp.blocks(plan, place, "p99", light) == [], pp.blocks(plan, place, "p99", light))
     check("the module has nothing left but its figures", pp.status(c, 1)["figures"] == ["M01 s02#1", "M01 s02#2", "M01 q01"]
           and not any(pp.status(c, 1)[k] for k in ("open", "look", "place")), pp.status(c, 1))
 

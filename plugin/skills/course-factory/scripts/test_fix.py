@@ -491,6 +491,8 @@ def main():
             del os.environ["NOVIKONTAS_AUTO_BUILD"]
         check("a course in the training app: course_portal.py upload runs and its answer is shown",
               "The training app's editor:" in buf.getvalue() and "the watch uploads it" in buf.getvalue(), buf.getvalue())
+        check("a rebuild's audits read the build's list of clean slides: only what changed is measured",
+              '"--cache", clean]' in io.open(os.path.join(HERE, "fix.py"), encoding="utf-8").read())
         check("... and cmd_rebuild ends with it", "    upload(course)\n" in io.open(os.path.join(HERE, "fix.py"), encoding="utf-8").read())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

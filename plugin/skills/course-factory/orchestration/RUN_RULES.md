@@ -20,7 +20,7 @@ Copy this page into every run sheet. It holds for the coordinator and each modul
 - **Faults that many modules share are looked for before the first build**, in every module at once. The photographs of all
   written modules are chosen in one go and looked at once (`scripts/photo_plan.py`, the jobs `photos` and `photo-check`), and in
   a rework the pictures and shared 3D parts the course already has, each once: a source in two modules at most and never in
-  neighbours, card text on a dark, calm picture. Nobody picks a photograph for a single module past the plan. One wrong
+  neighbours. Nobody picks a photograph for a single module past the plan. One wrong
   part drawn once stood in 12 modules and cost a whole extra round of builds.
 - **The quick checks come before the queue**: `precheck.py`, and `build_module.py --slides` for the slides that changed. A
   build that stops on what they would have said holds a slot for nothing.

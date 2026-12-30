@@ -25,7 +25,7 @@ and holds the rules a script can hold, before anything is built:
   * a source is shown in two modules at most, never in two that follow each other, and once in a module; crops of one
     source, copies of it and the same picture at another size are one source
   * the words one can read in a question's photograph do not say its answer
-  * where a sort's white card text stands on the photograph, it is dark and calm
+  * under a sort's cards a dark, calm picture is offered first; a pale one may stand there, the words have their own plate
   * at least 800 px on the long side (a note under 1600)
   * people only with the protection the course teaches - the checker says so, and a "no" fails the picture
 The order for a place: the course's own files and the libraries, the web (any licence, the credit kept), then a figure.
@@ -256,8 +256,6 @@ def blocks(plan, place, pid, ph, had=False):
         why.append("it failed the look: " + verdict_fails(ph))
     if max(ph["w"], ph["h"]) < SMALL and not had:
         why.append("%d px on the long side, %d is the least" % (max(ph["w"], ph["h"]), SMALL))
-    if place["dark"] and not ph["dark"]:
-        why.append("white card text stands on it, and it is too pale or too busy")
     said = says_answer(place, ph.get("reads"))
     if said:
         why.append("one can read the answer in it: " + said)
@@ -630,13 +628,16 @@ def sheet(course):
 
 def verdict(course, photo, checker, rec):
     """-> (exit code, line). A picture that does not pass leaves its places open again"""
+    import picture_check
     plan = load(course) or {}
     ph = (plan.get("photos") or {}).get(photo)
     if ph is None:
         return 2, "Not done - there is no photograph %s in the plan" % photo
     if not checker.strip() or checker.strip().lower() == str(ph.get("picked_by") or "").strip().lower():
         return 2, "Not done - the checker is somebody else than the picker (%s)" % (ph.get("picked_by") or "-")
-    if rec["subject_kind"] not in ("drawing", "screen") and not rec["ship_context"]:
+    if rec["subject_kind"] == "document" and not (rec.get("readable") and rec.get("personal")):
+        return 2, "Not done - a page of a document needs --readable (can its words be read on a tablet) and --personal yes|no"
+    if rec["subject_kind"] not in picture_check.NO_SHIP and not rec["ship_context"]:
         return 2, "Not done - --context: is it aboard, ashore, neutral, or no_ship when its place is not about a ship"
     at = used_photos(plan).get(photo) or []
     ph["verdict"] = dict(rec, checked_by=checker.strip(), places=[p["id"] for p in at])
@@ -892,6 +893,8 @@ def main(argv=None):
     v.add_argument("--match", required=True, choices=picture_check.MATCH)
     v.add_argument("--kind", default="component", choices=picture_check.KIND)
     v.add_argument("--context", default="", choices=picture_check.CONTEXT + ("",))
+    v.add_argument("--readable", default="", choices=picture_check.READABLE + ("",), help="a page of a document: can its words be read on a tablet")
+    v.add_argument("--personal", default="", choices=("yes", "no", ""), help="a page of a document: a real person's name, signature or number on it")
     v.add_argument("--wrong", default="")
     v.add_argument("--people", default="none", choices=("none", "protected", "unprotected"))
     p["show"].add_argument("--module")
@@ -937,7 +940,7 @@ def main(argv=None):
             return 2
         code, line = part_verdict(course, o.part, o.checker, o.match == "yes" and not wrong, o.sees) if o.part else verdict(
             course, o.photo, o.checker, {"sees": o.sees.strip(), "subject_match": o.match, "subject_kind": o.kind, "ship_context": o.context,
-                                         "wrong_subject": wrong, "people": o.people})
+                                         "wrong_subject": wrong, "people": o.people, "readable": o.readable, "personal": o.personal})
         print(line)
         return code
     if o.cmd == "place":

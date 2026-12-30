@@ -155,8 +155,9 @@ def module_info(course, arch, mod, probs):
     n = int(mod[-2:])
     planned = {int(x.get("module")): x for x in arch.get("modules") or [] if str(x.get("module", "")).isdigit()}
     sp = cs.paths(course, n)["script"]
-    if not os.path.isfile(sp) and n == len(planned) + 1:
-        sp = cs.paths(course, "final")["script"]                       # the final assessment is the last module (L34)
+    # the final assessment is the last module: beside the programme's modules, or a row of its own among them
+    if not os.path.isfile(sp) and (n == len(planned) + 1 or n == max(planned, default=0) and planned[n].get("assessment")):
+        sp = cs.paths(course, "final")["script"]
     script = load_or(sp, {})
     if script:
         script["title"] = cs.english_title(course, n, script.get("title"))

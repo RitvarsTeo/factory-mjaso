@@ -322,6 +322,13 @@ def main():
         info = cc.module_info(cv, arch_lv, "module01", [])
         check("an English course whose script kept the Latvian topic title: module_info shows the English one",
               info["title"] == en_t and info["script"]["title"] == en_t, info["title"])
+        last = 1 + max(int(x["module"]) for x in arch_lv["modules"])
+        own_row = dict(arch_lv, modules=arch_lv["modules"] + [{"module": str(last), "title": "Final assessment", "assessment": True}])
+        fin = os.path.join(wv, "script", "FINAL.json")
+        cs.save(fin, {"module": "final", "title": "Final assessment", "minutes_allocated": 80})
+        check("a final that is a row of its own in the architecture still finds its script",
+              cc.module_info(cv, own_row, "module%02d" % last, [])["script"].get("minutes_allocated") == 80)
+        os.remove(fin)
         code, out = run(COURSE, cv, "--no-pdf")
         shown = "".join(read(mdv, f) for f in ("START_HERE.html", "START_HERE_EXTENDED.html")) + read(os.path.dirname(mdv), "COURSE.html")
         check("... COURSE.html and the start pages carry no Latvian letter and say the English title",

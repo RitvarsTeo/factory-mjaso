@@ -30,6 +30,7 @@ SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [HERE, os.path.join(SKILLS, "course-visuals", "scripts"), os.path.join(SKILLS, "course-module-ux", "measure", "scripts")]
 
 import browser_slots  # noqa: E402
+import photo_plan  # noqa: E402
 import photo_search as ps  # noqa: E402
 import workspace  # noqa: E402
 
@@ -61,7 +62,7 @@ def instruments():
 
 
 def pictures(top, mods):
-    """[(module, file name, bytes hash, web address or "", difference hash or None)] of the photographs the modules ship
+    """[(module, file name, bytes hash, what names its source (the photo plan's own rule), difference hash or None)] of the photographs the modules ship
     (assets\\img; _unused\\ and drawn stills are not photographs shown)"""
     out, own = [], instruments()
     for mod in mods:
@@ -78,12 +79,11 @@ def pictures(top, mods):
             if h in own:
                 continue
             rec = meta.get(name) if isinstance(meta, dict) and isinstance(meta.get(name), dict) else {}
-            u = str(rec.get("url_or_origin") or "").strip()
             dh = ps.dhash_of(path)
             # a flat drawing or a plain ground hashes to almost nothing and would be "like" every other one
             if dh and not 8 <= bin(int(dh, 16)).count("1") <= 56:
                 dh = None
-            out.append((mod, name, h, ps.url_key(u) if re.match(r"https?://", u, re.I) else "", dh))
+            out.append((mod, name, h, set(photo_plan.source_keys(rec)), dh))
     return out
 
 
@@ -91,8 +91,8 @@ def same(a, b):
     """why two photographs are one, or \"\""""
     if a[2] == b[2]:
         return "the same file"
-    if a[3] and a[3] == b[3]:
-        return "the same web address"
+    if a[3] & b[3]:
+        return "the same source"
     if a[4] and b[4] and bin(int(a[4], 16) ^ int(b[4], 16)).count("1") <= NEAR:
         return "nearly the same picture"
     return ""

@@ -464,7 +464,7 @@ def sheet_photos(build):
         if not isinstance(b, dict):
             continue
         ins = b.get("inset") if isinstance(b.get("inset"), dict) else {}
-        rels = [b.get(k) for k in ("figure", "figure_b", "aside", "photo")] + [ins.get("photo")]
+        rels = [b.get(k) for k in ("figure", "figure_b", "aside", "photo", "bench_photo")] + [ins.get("photo")]
         own = b.get("step_photos") or []
         rels += list(own.values()) if isinstance(own, dict) else own if isinstance(own, list) else [own]
         rels += [(t.get("photo") or t.get("figure")) if isinstance(t, dict) else t for t in b.get("tiles") or b.get("items") or []]

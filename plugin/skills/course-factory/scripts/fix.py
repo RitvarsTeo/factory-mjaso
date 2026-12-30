@@ -750,7 +750,9 @@ def cmd_rebuild(course, modules, force=False):
     rc_layout = 0
 
     def audit(m):
-        return run([audits, deck_file(mods[m]), "--viewport", "1024x768", "--viewport", "1280x720"])
+        # the build's own list of slides measured clean: only what changed since is measured again
+        clean = os.path.join(workspace.claude_path(course, "_build"), "%s_audits_clean.json" % cs.mid(script_of(m)))
+        return run([audits, deck_file(mods[m]), "--viewport", "1024x768", "--viewport", "1280x720", "--cache", clean])
     with cf.ThreadPoolExecutor(max_workers=max(1, min(4, len(built)))) as pool:       # side by side too (the browser pool)
         checked = list(pool.map(audit, built))
     for m, (rc, out) in zip(built, checked):

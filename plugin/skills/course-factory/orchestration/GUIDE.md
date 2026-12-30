@@ -47,7 +47,7 @@ module's stage, `stalled` what stopped writing.
 - **Photographs before the words (stage 2b).** The skeleton plans a photo slide where the shelf holds a kept photograph,
   a figure where it does not; the writer writes on what the photo shows. Stage 3c looks only for what is still missing.
 - **Pictures before the build (stage 3c).** `photo_plan.py` groups every place by subject, searches once a subject (the
-  course's own files and libraries, then the web) and refuses a source shown too often, too small, too pale under card text,
+  course's own files and libraries, then the web) and refuses a source shown too often, too small,
   or saying a question's answer. Later modules join; earlier choices stand. Nothing found: a figure. A single
   picture outside the plan: `photo_search.py` library, search, take. A finished course adds its photos with `harvest`.
 - **A second agent checks the subject**, never the picker: one verdict a picture for the whole course, one a shared 3D
