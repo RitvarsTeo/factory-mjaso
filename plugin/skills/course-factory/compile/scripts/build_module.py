@@ -1667,8 +1667,9 @@ def state_key(course, module, args):
     course = workspace.work_folder(course, create=False)
     mdir, _ = cm.module_folder(course, module)
     p = cs.paths(course, module)
-    files = [p["script"], cm.build_path(course, module), fact_store(course, module)] + [os.path.join(course, x) for x in sorted(os.listdir(course))
-                                                              if os.path.isfile(os.path.join(course, x))]
+    import picture_check
+    files = [p["script"], cm.build_path(course, module), fact_store(course, module), picture_check.store_path(course, cs.mid(module))] + [
+        os.path.join(course, x) for x in sorted(os.listdir(course)) if os.path.isfile(os.path.join(course, x))]
     trees = [workspace_figdir(course, module), mdir or "", os.path.dirname(SKILLS)]
     try:                                                 # the answer says where the walk review stands: a review signed,
         files.append(walk_review_py().review_file(course, module))      # accepted or reopened since is a change

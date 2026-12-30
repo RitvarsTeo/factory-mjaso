@@ -25,7 +25,10 @@ You check pictures you did not pick. You are given the course folder, the module
 3. For each picture write, in your own words:
    - `--sees` what is in it, plainly (objects, room, people, signs, text you can read)
    - `--subject-match` yes, partly or no: is it the thing the slot names, and the part a pin or tap area names
-   - `--subject-kind` component, place or other
+   - `--subject-kind` component, place, document or other. `document`: a page of a certificate, a data sheet, a code or a
+     form - no ship context, but two questions: `--readable` yes, partly or no (can every word the slot needs be read at
+     the size a tablet shows it) and `--personal` yes or no (a real person's name, signature or number on it). Whether it
+     is the document, edition and page the slot names goes into `--subject-match`
    - `--ship-context` first ask what the slot is about. Not a ship, its equipment or work on board (a meeting, a budget, a
      contract, a circuit board, a shore yard): `no_ship`, and only what the picture shows counts. About a ship: aboard,
      ashore or neutral. A component that looks the same at sea and ashore (a key switch, a relay)

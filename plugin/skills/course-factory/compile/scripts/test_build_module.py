@@ -470,6 +470,12 @@ def blanks_part():
         check("... and so does a walk review signed since the answer (the answer says where the review stands)",
               time.time() - t >= 6 and "nothing changed" not in p5.stdout, (p5.returncode, p5.stdout))
         os.remove(rv)
+        was = b.state_key(c, 1, [])
+        import picture_check
+        picture_check.save(c, "M01", {"assets/img/x.jpg": {"subject_match": "yes"}})
+        check("... and so does a new verdict on a picture: the failure it mends is not repeated without --full",
+              b.state_key(c, 1, []) != was)
+        os.remove(picture_check.store_path(c, "M01"))
         tcm.build_of(c, lambda s: s["screens"]["s04"].update(declined_3d="the operator keeps the flat drawing"))
         check("a 3D scene declined with the operator's reason is no blank", [x[0] for x in b.starter_blanks(c, 1)] == [["s01"], ["q02"]],
               b.starter_blanks(c, 1))
