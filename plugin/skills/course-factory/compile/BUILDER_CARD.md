@@ -66,7 +66,7 @@ python compile/scripts/build_module.py <course> --module N --slides s05,s10     
   you; in a one-shot shell call, in the foreground with the longest timeout (600000 ms). `STILL BUILDING` (exit 3): run the
   same command with `--wait` the same way until it answers. Never a second build meanwhile, never an edit while it runs.
   Never end your turn "waiting" on a job nothing tracks (a command you started with `&`, a console left running).
-- Builds only through the course's gate (`build_gate.py`, one at a time), and never while factory tests run in the same
+- Builds only through the gate (`compile/scripts/build_gate.py <course> --module N`: quick checks, then the queue), and never while factory tests run in the same
   factory tree: a scratch file there makes the tree dirty and stops every build.
 - After the pin moves ("Stopped - the factory ... pinned"): read `working_claude/FACTORY_PIN.json`, then run the same command
   again; do not stop, and do not use `--factory-change`.
