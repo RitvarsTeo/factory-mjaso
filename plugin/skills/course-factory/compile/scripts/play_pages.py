@@ -92,10 +92,11 @@ class Ctx:
         return k
 
     def say(self, words):
-        """what the script says happens at, or is true of, a step, a part or an item: its "says", else its wrong feedback"""
-        for k, v in (self.q.get("says") or {}).items():
-            if cs.same_words(k, words):
-                return str(v)
+        """what the script says happens at, or is true of, a step, a part or an item: its "says" """
+        return next((str(v) for k, v in (self.q.get("says") or {}).items() if cs.same_words(k, words)), "")
+
+    def look(self, words):
+        """the hint for whoever got this item wrong (the script's wrong feedback) - never shown beside a right answer"""
         return cs.wrong_part(cs.wrong_entry(self.q, None, words), "feedback")
 
     def picture(self, rel=None, tap=False):
@@ -236,7 +237,7 @@ def _incident(c):
             w, _, then = act.partition("->")
             ok = cs.starred(act.strip()) or cs.starred(w.strip())
             w = cs.unstar(w)
-            x = {"w": w, "then": cs.unstar(then) or c.say(w) or ("That was the right thing to do." if ok else "That made it worse."), "d": {"c": 14 if ok else -26}}
+            x = {"w": w, "then": cs.unstar(then) or c.say(w) or (not ok and c.look(w)) or ("That was the right thing to do." if ok else "That made it worse."), "d": {"c": 14 if ok else -26}}
             x["k"] = c.key(w, ok)
             if ok:
                 x["best"] = 1
@@ -259,7 +260,7 @@ def _nextstep(c):
     plan = c.m == "build_the_plan"
     steps = [cs.unstar(x) for x in ls if not plan or cs.starred(x)]
     traps = [x for x in ls if plan and not cs.starred(x)]
-    return "nextstep", {"photo": c.ground(), "steps": [{"w": s, "then": c.say(s)} for s in steps], "traps": [{"w": t, "bad": c.say(t)} for t in traps],
+    return "nextstep", {"photo": c.ground(), "steps": [{"w": s, "then": c.say(s), "bad": c.look(s)} for s in steps], "traps": [{"w": t, "bad": c.say(t) or c.look(t)} for t in traps],
                         "ask": ["What do you do first?", "What do you do next?"] if plan else ["What comes first?", "What comes next?"],
                         "start": "Every step has to be right the first time."}, []
 
@@ -290,11 +291,11 @@ def _stream(c):
         for ln in cs.lines_of(c.q.get("answer")):
             g, _, rest = ln.partition(":")
             into.append(g.strip())
-            items += [{"w": x.strip(), "a": len(into) - 1, "why": c.say(x.strip())} for x in rest.split(";") if x.strip()]
+            items += [{"w": x.strip(), "a": len(into) - 1, "why": c.say(x.strip()), "look": c.look(x.strip())} for x in rest.split(";") if x.strip()]
     else:
         pairs = [[p.strip() for p in x.split("=", 1)] for x in cs.lines_of(c.q.get("answer"))]
         into = list(dict.fromkeys(p[1] for p in pairs))
-        items = [{"w": p[0], "a": into.index(p[1]), "why": c.say(p[0])} for p in pairs]
+        items = [{"w": p[0], "a": into.index(p[1]), "why": c.say(p[0]), "look": c.look(p[0])} for p in pairs]
     d = {"into": [{"w": x} for x in into], "items": items, "photo": c.ground(), "need": "Tap your answer", "hint": "Decide here, one at a time",
          "steps": ["Read it", "Decide where it belongs", "See if you were right"]}
     if (c.b.get("scene") or "") == "leak" and len(into) == 2:
@@ -308,7 +309,7 @@ def _showme(c):
     pic, box = c.boxes(names)
     hot = c.m == "hotspot"
     right = [cs.unstar(x) for x in ls if cs.starred(x)]
-    parts = [{"name": n, "ask": n, "at": box[n], "why": c.say(n), "decoy": hot and n not in right} for n in names if n in box]
+    parts = [{"name": n, "ask": n, "at": box[n], "why": c.say(n) or (c.look(n) if hot and n not in right else ""), "decoy": hot and n not in right} for n in names if n in box]
     for x in parts if hot else []:                      # which place was tapped reaches the class debrief
         x["k"] = c.key(x["name"], not x["decoy"])
     d = {"photo": pic, "parts": parts, "one": hot and len(right) == 1, "any": hot and len(right) > 1}
@@ -416,21 +417,21 @@ def _table(c):
 
 
 def _number(c):
+    import task_pages as tp
     if c.m == "set_value":
-        import task_pages as tp
         m = cs.SET_VALUE.match(c.q.get("answer") or "")
         if not m:
             c.bad("'set the value' is not written as: value unit ± tolerance, range low to high")
             return "number", {}, []
         f = pf.num
-        dec = max(tp.decimals(f(m.group(1))), tp.decimals(f(m.group(3))))
-        return "number", {"ans": f(m.group(1)), "unit": m.group(2), "tol": f(m.group(3)), "dec": dec, "neg": f(m.group(4)) < 0, "reads": [], "rows": [],
+        dec = len(re.split(r"[.,]", m.group(1))[1]) if re.search(r"[.,]", m.group(1)) else 0      # as the value is written; a tolerance is no rounding
+        return "number", {"ans": f(m.group(1)), "unit": m.group(2), "tol": f(m.group(3)), "dec": dec, "round": tp.rounding_words(c.q, dec, tp.WORDS["en"]), "neg": f(m.group(4)) < 0, "reads": [], "rows": [],
                           "scale": f(m.group(5)) if f(m.group(4)) == 0 else 0, "fig": c.picture()[0]}, ["%s %s" % (m.group(1), m.group(2))]
     import interact_formats as fm
     d = fm.parse(c.m, c.q)[1]
     if not d:
         return "number", {}, []
-    return "number", {"ans": d["value"], "unit": d["unit"], "tol": d["tol"], "dec": d["dec"], "neg": d["value"] < 0, "reads": d["reads"], "rows": d["rows"],
+    return "number", {"ans": d["value"], "unit": d["unit"], "tol": d["tol"], "dec": d["dec"], "round": tp.rounding_words(c.q, d["dec"], tp.WORDS["en"]), "neg": d["value"] < 0, "reads": d["reads"], "rows": d["rows"],
                       "fig": c.picture()[0]}, ["%g %s" % (d["value"], d["unit"])]
 
 
@@ -533,7 +534,7 @@ def cm_meta(folder, photo):
 
 def _instrument(c):
     d, dev = c.data, device(c)
-    rounds = [{"place": p["place"], "ask": "", "gen": p["gen"], "bands": p["bands"]} for p in d["places"]]
+    rounds = [{"place": p["place"], "ask": "The display reads in %s." % d["unit"] if d["unit"] else "", "gen": p["gen"], "bands": p["bands"]} for p in d["places"]]
     out = {"unit": d["unit"], "dec": d["dec"], "tol": 0 if not d["dec"] else 10 ** -d["dec"] / 2, "settle": 1.1, "askDo": "What does it tell you?", "rounds": rounds,
            "steps": ["Wait until the number stands still", "Decide what the reading means", "Go on to the next place"]}
     if dev:

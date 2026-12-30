@@ -52,6 +52,31 @@ for (const k of '4.6') { [...r.querySelectorAll('.keys button')].find((b) => b.t
 await nap(100); r.querySelector('.go').click(); await nap(900); return {says: r.querySelector('.tk').textContent.replace(/\\s+/g, ' ')};"""
 
 
+# words over a photograph as white as paper: the ground behind each line, and the line's own contrast with it
+PLATE_JS = NAP + """
+const lum = (c) => { const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+const num = (s) => s.match(/[\\d.]+/g).map(Number);
+const open = async () => { $('go').click(); await nap(900); return [...document.querySelectorAll('.gbp')].find((x) => !x.hidden).shadowRoot; };
+const r = await open(), o = {};
+for (const [name, sel, plate] of LINES) {
+  const n = r.querySelector(sel); if (!n) { o[name] = 'none'; continue; }
+  if (name === 'card') { n.textContent = 'The atmosphere passed through the flammable range while the tank was being warmed up and nobody had measured the gas at the three levels of the tank that the permit names before the first person went in'; }
+  const p = n.closest(plate), a = p ? num(getComputedStyle(p).backgroundColor) : [0, 0, 0, 0], k = a[3] === undefined ? 1 : a[3], bg = a.slice(0, 3).map((v) => v * k + 255 * (1 - k));
+  const x = lum(num(getComputedStyle(n).color)), y = lum(bg), q = n.getBoundingClientRect(), b = p ? p.getBoundingClientRect() : q;
+  o[name] = {c: (Math.max(x, y) + .05) / (Math.min(x, y) + .05), whole: q.top >= b.top - 1 && q.bottom <= b.bottom + 1 && b.top >= 0};
+}
+return o;"""
+# a reading of five digits on the photograph of an instrument, and on the drawn one with its unit
+METER_JS = NAP + """
+$('go').click(); await nap(1500);
+const r = [...document.querySelectorAll('.gbp')].find((x) => !x.hidden).shadowRoot, l = r.querySelector('.lcd'), u = r.querySelector('.lcdu');
+return {over: l.scrollWidth - l.clientWidth, digits: l.textContent.length, unit: u ? u.textContent : ''};"""
+# a control keeps showing its position after the answer is checked
+PANEL_JS = NAP + """
+$('go').click(); await nap(900); await GBPlay.now.engine.play(false); await nap(300);
+const r = [...document.querySelectorAll('.gbp')].find((x) => !x.hidden).shadowRoot;
+return {marked: r.querySelectorAll('.ctl.n, .ctl.y').length, filter: [...r.querySelectorAll('.ctl svg')].map((s) => getComputedStyle(s).filter)};"""
+
 PLAN_JS = NAP + """
 $('go').click(); await nap(900);
 const r = [...document.querySelectorAll('.gbp')].find((x) => !x.hidden).shadowRoot;
@@ -87,6 +112,19 @@ check("... yes and no stand together, last", v[-2:] == ["yes", "no"] and v[:3] !
 v, r, _ = table("touch, breath, cold, no air, poison", "Harm | By | From\nBurn | touch | cold\nFaint | breath | no air\nIll | breath | poison")
 check("... read across or down the table, the words give nothing away",
       v not in (["touch", "breath", "cold", "no air", "poison"], ["touch", "cold", "breath", "no air", "poison"]), v)
+
+# the hint for a wrong answer is never the word beside a right one
+ctx = lambda **q: type("C", (pp.Ctx,), {"__init__": lambda self: None, "q": dict({"id": "x", "mechanic": "categorise"}, **q), "m": q.get("mechanic", "categorise"), "b": {}, "picks": [],  # noqa: E731
+                                        "ground": lambda self: None, "picture": lambda self, *a, **k: (None, None)})()
+sort = pp._stream(ctx(answer="Cold: LNG\nWarm: Steam", wrong={"LNG": {"feedback": "Ask at which temperature it is a liquid."}}))[1]["items"]
+check("a sort's hint is kept apart from its reason", [(x["why"], x["look"]) for x in sort] == [("", "Ask at which temperature it is a liquid."), ("", "")], sort)
+chain = pp._nextstep(ctx(mechanic="order", answer="Purge\nCool", wrong={"Purge": "Ask what is in the pipe."}))[1]["steps"]
+check("... and a step done right is not answered with its hint", [(x["then"], x["bad"]) for x in chain] == [("", "Ask what is in the pipe."), ("", "")], chain)
+told = lambda ans, **q: pp._number(ctx(mechanic="set_value", answer=ans, **q))[1]  # noqa: E731
+check("a value is asked for as its question rounds it, else as it is written - a tolerance is no rounding",
+      [told("1200 ppm ± 50, range 0 to 6000", rounding="to the nearest 100 ppm")["round"], told("6 bar ± 0.2, range 0 to 12")["round"], told("7.5 bar(a) ± 0, range 0 to 12", rounding="one decimal")["round"],
+       told("87 h ± 0, range 40 to 120", rounding="nearest hour")["round"], told("2.5 kg ± 0.2, range 0 to 5")["round"]]
+      == ["to the nearest 100 ppm", "as a whole number", "to one decimal", "to the nearest hour", "to 1 decimal place"], told("6 bar ± 0.2, range 0 to 12"))
 
 FX = os.path.join(UX, "templates", "every_play.json")
 JS = io.open(os.path.join(UX, "assets", "gb_play.js"), encoding="utf-8").read()
@@ -180,6 +218,34 @@ try:
                     bad, n = play_check.check(out)
                     check("a panel of four controls shows every position whole (%d plays)" % n, not bad and n == 6, bad[:4])
                 got[name] = in_page(path, js, os.path.join(tmp, "prof_" + name))
+            only = lambda *ids: [s for s in json.loads(json.dumps(fx["script"]["screens"])) if s["kind"] not in cs.TASKS or s["id"] in ids]  # noqa: E731
+            of = lambda m: next(s["id"] for s in fx["script"]["screens"] if s.get("mechanic") == m)  # noqa: E731
+            for name, m, js in (("card", "categorise", PLATE_JS.replace("LINES", "[['card', '.one h3', '.plate']]")),
+                                ("told", "scenario", PLATE_JS.replace("LINES", "[['bar', '.gauges div', '.gauges'], ['time', '.tell time', '.tell'], ['said', '.tell p', '.tell']]")),
+                                ("meter", "read_meter", METER_JS), ("drawn", "read_meter", METER_JS), ("panel", "panel_operate", PANEL_JS)):
+                f = json.loads(json.dumps(fx))
+                i = of(m)
+                f["script"]["screens"] = only(i)
+                b = f["build"].setdefault("screens", {}).setdefault(i, {})
+                if name in ("card", "told"):
+                    b["photo"] = "assets/img/play_quay.jpg"
+                if name in ("meter", "drawn"):
+                    b.pop("instrument", None)
+                    b.update({"instrument": "draeger_xam5600"} if name == "meter" else {})
+                    next(s for s in f["script"]["screens"] if s["id"] == i)["answer"] = "unit: ppm\nAt the hatch: 12000-13000\nAt the bottom: 14000-15000\nto 13500: Go on => It is low.\nabove: Stop => It is high."
+                out, src = os.path.join(tmp, "x" + name), os.path.join(os.path.dirname(FX), "_x%s_test.json" % name)
+                try:
+                    io.open(src, "w", encoding="utf-8").write(json.dumps(f, ensure_ascii=False))
+                    built, p3, _ = rt.build(out, src)
+                finally:
+                    os.remove(src)
+                got[name] = in_page(next(p for p, h in built.items() if "data-play=" in h), js, os.path.join(tmp, "prof_" + name))
+            lines = dict(got["card"], **got["told"])
+            check("words over a photograph are read on the whitest picture, the longest card too (4.5:1)",
+                  set(lines) == {"card", "bar", "time", "said"} and all(isinstance(x, dict) and x["c"] >= 4.5 and x["whole"] for x in lines.values()), lines)
+            check("a reading of five digits stays inside the instrument's display", got["meter"].get("over") == 0 and got["meter"].get("digits") == 5, got["meter"])
+            check("... and a drawn instrument says its unit", got["drawn"].get("unit") == "ppm" and got["drawn"].get("over") == 0, got["drawn"])
+            check("a panel's controls still show their positions after the check", got["panel"].get("marked", 0) > 1 and set(got["panel"]["filter"]) == {"none"}, got["panel"])
             g = got["team"]
             check("a team's bar stays in sight above the frame", g.get("bar", 0) > 30 and abs(g["bar"] - g["frame"]) < 2 and g["foot"] <= g["win"] + 1, g)
             check("the class timer ends a played set: the frame goes, the result shows", g.get("left") == 0 and g.get("on") == "resScr", g)

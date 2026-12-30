@@ -1,7 +1,7 @@
 /* gb_play.css - the played tasks: the frame and the engines' stages (gb_play.js). Flat: hairlines, no shadows; right and
    wrong are shown by the whole element. Every size is of the 1280-wide frame, which is fitted to the tablet. */
 /* the things' own colours - a paper form and its pen, an instrument's display; the brand's are in tokens.css */
-:host{--doc:#FFFDF4;--doc-head:#F3EED8;--doc-line:#C9C2A6;--doc-dim:#5C573F;--doc-mark:#FBE7B8;--pen:#1D3FA8;--screen-lit:#7BE0A0;--screen-ink:#16220F;--warn-deep:#9A3329;--track:rgba(255,255,255,.25);}
+:host{--doc:#FFFDF4;--doc-head:#F3EED8;--doc-line:#C9C2A6;--doc-dim:#5C573F;--doc-mark:#FBE7B8;--pen:#1D3FA8;--screen-lit:#7BE0A0;--screen-ink:#16220F;--warn-deep:#9A3329;--track:rgba(255,255,255,.25);--plate:rgba(1,17,17,.86);}
 /* ---------- the frame ---------- */
 .gbroot{position:absolute;inset:0}
 *{box-sizing:border-box}
@@ -81,6 +81,7 @@ table{border-collapse:collapse}
 
 /* instrument */
 .lcd{position:absolute;font-family:var(--mono);font-weight:700;color:var(--screen-ink);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1}
+.lcdu{position:absolute;text-align:center;font:700 26px/1.2 var(--mono);color:var(--screen-ink)}
 .side{position:absolute;right:0;top:0;bottom:0;background:var(--white);padding:26px 26px;display:flex;flex-direction:column;gap:12px}
 .side h3{margin:0;font-size:24px;line-height:1.2;letter-spacing:-.015em;color:var(--navy)}
 .side p{margin:0;font-size:17px;line-height:1.42;color:var(--dim-l)}
@@ -89,12 +90,12 @@ table{border-collapse:collapse}
 /* incident, tape */
 .scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(1,17,17,.62),rgba(1,17,17,0) 26%,rgba(1,17,17,0) 38%,rgba(1,17,17,.86) 78%)}
 .fx{position:absolute;inset:0;pointer-events:none}
-.gauges{position:absolute;left:24px;right:24px;top:20px;display:flex;gap:26px;color:var(--white)}
+.gauges{position:absolute;left:0;right:0;top:0;padding:16px 24px 18px;background:var(--plate);display:flex;gap:26px;color:var(--white)}
 .gauges div{flex:1;font-size:16px;font-weight:650}
 .gauges i{display:block;height:10px;background:var(--track);margin-top:7px;position:relative}
 .gauges i b{position:absolute;left:0;top:0;bottom:0;background:var(--white);transition:width .7s,background .4s}
 .gauges i b.bad{background:var(--warn-d)}
-.tell{position:absolute;left:24px;right:24px;bottom:20px;color:var(--white)}
+.tell{position:absolute;left:0;right:0;bottom:0;padding:16px 24px 20px;background:var(--plate);color:var(--white)}
 .tell time{font-size:17px;font-weight:700;color:var(--blue)}
 .tell p{margin:3px 0 15px;font-size:24px;line-height:1.28;font-weight:650;letter-spacing:-.01em;max-width:32em}
 .tell .row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:14px}
@@ -152,7 +153,7 @@ table{border-collapse:collapse}
 
 /* radio */
 .air{position:absolute;left:0;right:0;top:0;height:284px;color:var(--white)}
-.talk{position:absolute;left:28px;right:28px;bottom:18px}
+.talk{position:absolute;left:0;right:0;bottom:0;padding:12px 28px 16px;background:var(--plate)}
 .talk b{font-size:17px;color:var(--blue)}
 .talk p{margin:4px 0 0;font-size:25px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
 .wave{position:absolute;right:28px;top:22px}
@@ -168,7 +169,10 @@ table{border-collapse:collapse}
 .one h3{position:absolute;left:36px;top:28px;margin:0;font-size:46px;letter-spacing:-.03em;line-height:1.05;color:var(--navy);max-width:19em}
 .one p{position:absolute;left:36px;top:92px;margin:0;font-size:20px;color:var(--dim-l);max-width:34em;line-height:1.4}
 .one.words h3{position:static;font-size:38px;line-height:1.2;max-width:none}
-.one.over{justify-content:flex-end;padding:0 40px 34px}.one.over h3,.one.over p{color:var(--white)}.one.words p{position:static;margin-top:16px}
+.one.words p{position:static;margin-top:16px}.one p:empty{display:none}
+/* words over a photograph stand on a plate of their own: read on any picture, however long they are */
+.one.words.over{justify-content:flex-end;padding:0}.plate{padding:24px 40px 28px;background:var(--plate)}.one.over h3,.one.over p{color:var(--white)}
+.one.words.long h3{font-size:28px}
 .one.words{padding:56px 60px;display:flex;flex-direction:column;justify-content:center}
 .pickrow{position:absolute;left:28px;right:28px;bottom:24px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:14px}
 .pickrow .tap{height:118px;font-size:22px;text-align:center}
@@ -281,5 +285,5 @@ div.col{padding:0;font-size:19px;font-weight:650;color:var(--navy);border:2px so
 .ctl svg{width:100%;flex:0 1 230px;min-height:0}.ctl b{font-size:21px;line-height:1.2}
 .ctl .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;width:100%}.ctl .tap{text-align:center;min-height:64px;padding:10px 8px;background:transparent;border-color:var(--dim-d);color:var(--txt-d)}.ctl .tap.on{background:var(--white);border-color:var(--white);color:var(--navy)}
 .ctl.y{background:var(--good)}.ctl.n{background:var(--warn)}
-.ctl.n svg,.ctl.y svg{filter:brightness(0) invert(1)}
+.ctl.n svg,.ctl.y svg{background:var(--deep-2);border-radius:var(--r-s)}      /* right or wrong is the ground's colour; the control keeps showing its position */
 .mails button{height:auto;min-height:104px}
