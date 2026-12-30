@@ -724,6 +724,7 @@ def cmd_rebuild(course, modules, force=False):
         print("Stopped - no built module matches %s" % (modules or "(all)"))
         return 2
     if not force:                                    # single screens changed in a module that passed: the quick fix, unasked
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
         import build_module
         logs = workspace.claude_path(course, "_build")
         few = [m for m in chosen if takes_quick(course, m, mods) and build_module.changed_since_pass(
