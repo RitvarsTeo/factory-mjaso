@@ -30,6 +30,10 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = re.compile(r"/\*\s*@@CATALOG@@\s*\*/\s*(\{.*?\})\s*/\*\s*@@END@@\s*\*/", re.S)
 DEFINE = re.compile(r"KIT3D\.define\(\s*['\"](\w+)['\"]")
+LISTED = {"states": re.compile(r"\bstates\s*:\s*\[([^\]]*)\]"), "subs": re.compile(r"\bsubs\s*:\s*\[([^\]]*)\]"),
+          "family": re.compile(r"\bfamily\s*:\s*['\"](\w+)")}
+QUOTED = re.compile(r"['\"](\w+)['\"]")
+STATE = re.compile(r"\.state\(\s*[\w.]*\bid\s*\+\s*['\"]\.(\w+)['\"]")
 # a label's "when": "pipe.cut > 0.5", "!tcs.open", "tcs.open"
 WHEN = re.compile(r"^(!?)\s*([\w.]+)(?:\s*(?:>=|<=|==|>|<)\s*-?\d+(?:\.\d+)?)?$")
 # these tank types draw their liquid (and so its sub-part) only when the part says how full it is
@@ -67,10 +71,22 @@ def read_catalog(kit=KIT):
 
 
 def local_types(parts_js):
-    """a module's kit3d_parts.js adds types; all we can know of them is the name (no states, no sub-parts)"""
-    if parts_js and os.path.isfile(parts_js):
-        return {n: {} for n in DEFINE.findall(read(parts_js))}
-    return {}
+    """a module's kit3d_parts.js adds types: each one's name, and the states and sub-parts it says it has - in its
+    define's {states: [...], subs: [...]}, or by a k.state(<part id> + '.name', ...) in its code"""
+    if not (parts_js and os.path.isfile(parts_js)):
+        return {}
+    text, out = read(parts_js), {}
+    found = list(DEFINE.finditer(text))
+    for i, m in enumerate(found):
+        code = text[m.end():found[i + 1].start() if i + 1 < len(found) else len(text)]
+        entry = {}
+        for key in ("states", "subs", "family"):
+            got = LISTED[key].findall(code)
+            if got:
+                entry[key] = got[-1] if key == "family" else QUOTED.findall(got[-1])
+        entry["states"] = sorted(set(entry.get("states", []) + STATE.findall(code)))
+        out[m.group(1)] = entry
+    return out
 
 
 def load_spec(path):

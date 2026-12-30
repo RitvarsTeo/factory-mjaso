@@ -82,6 +82,12 @@ def test_parse():
 
 def test_helpers():
     check("strip_html", P.strip_html('<a href="x">Tambo</a> &amp; <b>co</b>') == "Tambo & co")
+    check("strip_html leaves a page's scripts and styles out", P.strip_html('<style>.a{x:1}</style>Navy<script>var a = 1;</script> photo') == "Navy photo")
+    dirty = ("Petty Officer Williams, U.S. Coast Guard, via DVIDS (https://www.dvidshub.net/image/1).';\r\n   "
+             "navigator.clipboard.writeText(`${attribution}`);\r\n return false;\r\n }; via DVIDS")
+    check("a credit taken from a page's copy button is cut before the script",
+          P.clean_credit(dirty) == "Petty Officer Williams, U.S. Coast Guard, via DVIDS (https://www.dvidshub.net/image/1)", P.clean_credit(dirty))
+    check("... an ordinary credit is left whole", P.clean_credit("Joe Perez (U.S. Coast Guard); Ship's crew") == "Joe Perez (U.S. Coast Guard); Ship's crew")
     check("shape_of", (P.shape_of(4000, 3000), P.shape_of(3000, 4000), P.shape_of(1000, 1050)) ==
           ("landscape", "portrait", "square"))
     keys = {P.url_key("https://commons.wikimedia.org/wiki/File:DIP_current_transformer.jpg"),

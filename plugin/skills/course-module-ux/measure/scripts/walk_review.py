@@ -1446,6 +1446,8 @@ def sign_visual(course, module, review_path, built_by=None):
               {"reviewed_by": rv["reviewed_by"], "date": date.today().isoformat(), "notes": rv.get("notes") or {},
                "fails": rv.get("fails") or [], "fixed_by_reviewer": mine})
     rc, lines = sign(course, d.module, tmp, built_by)
+    if rc != 2:                  # signed: the review file holds the verdicts - this input would go stale with the next round
+        os.remove(tmp)
     if mine and rc != 2:
         lines = lines + ["walk_review: fixed by the reviewer itself, not sent to the builder: %s" % "; ".join(
             "%s (%s) %s" % (m["unit"], m["kind"], m["what"]) for m in mine)]

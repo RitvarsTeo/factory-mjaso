@@ -37,7 +37,10 @@ Copy this page into every run sheet. It holds for the coordinator and each modul
 - **The stall watcher is `run_status.py stalled <course>`** (exit 1 names what stopped). It counts every file a module's
   job writes, `working_claude/_build`, `working_claude/figures` and `working_claude/COURSE_STATE.md` among them. A loop
   that calls it ends itself before its own timeout.
-- **Builds start only through the gate** (`build_gate.py`, the course's slot), and never alongside factory tests in the
-  shared factory tree: run the tests in a worktree. A scratch file in the factory tree makes it dirty and stops every build.
+- **Builds start only through the gate** (`compile/scripts/build_gate.py <course> --module N`): its quick checks first
+  (pre-check, photograph records, the script's checks, the slides' fit - all faults at once), then the computer's queue,
+  two builds at once, first come first served - and never alongside factory tests in the shared factory tree: run
+  the tests in a worktree (a scratch file in the factory tree makes it dirty and stops every build). In a run a module's package check judges its own files; after assembly
+  `check_course_package.py <course>` checks the whole once, with the looks over the course.
 - **Web photos go through `photo_search.py` only** (one shared pace for every process; a web fetch or curl to Commons
   gets them all throttled). `COMMONS BUSY` means ask again at the end of the pass, not "no photo".

@@ -133,6 +133,10 @@ def _calculate(sid, ls, q, probs):
     v, unit, tol = num(m.group(1)), m.group(2).strip(), num(m.group(3))
     reads = [x.lstrip("!").strip() for x in ls[1:] if x.startswith("!")]
     rows = [[c.strip() for c in x.lstrip("#").split("|")] for x in ls[1:] if x.startswith("#")]
+    lost = [x for x in ls[1:] if not x.startswith(("!", "#"))]
+    if lost:
+        probs.append("%s: 'work it out' shows only lines starting ! (what a device shows) or # (the data sheet) - never shown: %s"
+                     % (sid, "; ".join('"%s"' % x for x in lost)))
     if not reads and not rows:
         probs.append("%s: 'work it out' needs what the trainee works from - lines starting ! (what a device shows) or # (the data sheet)" % sid)
     if rows and len({len(r) for r in rows}) > 1:

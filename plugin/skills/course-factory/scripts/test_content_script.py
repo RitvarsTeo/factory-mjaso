@@ -1410,6 +1410,18 @@ def main():
         check("... their number comes from theory-rules.json \"points\"",
               any("\"points\" are %d-%d" % (cs.RULES["points"]["min"], cs.RULES["points"]["max"]) in p for p in cs.shape_problems(many)),
               cs.shape_problems(many))
+        twice = copy.deepcopy(good)
+        screen(twice, "s03")["points"] = screen(twice, "s04")["points"] = "First short point\nSecond short point"
+        screen(twice, "s04").pop("asks", None)
+        near = {"screens": [dict(screen(twice, "s03"), id="s03"), dict(screen(twice, "s04"), id="s04", recap=False)]}
+        same = lambda: any("(L62)" in x for x in cs.shape_problems(near))
+        alike = same()
+        near["screens"][0]["layout"], near["screens"][1]["layout"] = list(cs.LAYOUTS)[:2]
+        check("two neighbours with short points are one look only without two different layouts of their own", alike and not same(),
+              cs.shape_problems(near))
+        near["screens"][0].update(choices="Go in\nStop", why="No\nYes", right=2, active="scenario", ask="Which?")
+        check("a number for \"right\" is a must-fix in words, never a crash",
+              any("\"right\" is the letter" in x for x in cs.shape_problems(near)), cs.shape_problems(near))
         check("... and only the fields a slide has are its boxes", ("asks", screen(good, "s04")["asks"]) in cs.fields_of(screen(good, "s04"))
               and not [f for f, _ in cs.fields_of(screen(good, "s01")) if f in cs.SLIDE_EXTRA])
         cb5 = new_course(tmp, "shapes", good)
@@ -1547,7 +1559,7 @@ def main():
         code, out = cs_run("propose", ca, "--module", "1", "--changes", cha)
         ids0 = [x["id"] for x in cs.load(pa["script"])["screens"]]
         check("an added and a removed screen are proposed - listed in words, nothing changed yet, the pending list written",
-              code == 0 and "nothing has been changed yet" in out and 'a new screen q04 (self-check question, "%s")' % q_new in out
+              code == 1 and "nothing has been changed yet" in out and 'a new screen q04 (self-check question, "%s")' % q_new in out
               and "is added after" in out and "(q03)" in out and "is removed" in out and "(m05)" in out and "A closer look at Moss tanks" in out
               and os.path.isfile(pa["pending"]) and "q04" not in ids0 and "m05" in ids0, out)
         check("... the edit of the screen added in the same list reads its old value from the working copy",
@@ -1555,13 +1567,17 @@ def main():
         check("... and the problems the result would have are listed as notes (the minutes no longer add up)",
               "after these changes the script would have: " in out and "minutes add up" in out, out)
         code, out = cs_run("apply", ca, "--module", "1", "--confirmed")
+        check("apply refuses a list that would leave new problems: exit 1, the script and the list as they were",
+              code == 1 and "nothing is applied" in out and "--despite" in out and os.path.isfile(pa["pending"])
+              and [x["id"] for x in cs.load(pa["script"])["screens"]] == ids0, out)
+        code, out = cs_run("apply", ca, "--module", "1", "--confirmed", "--despite", "the minutes are set next")
         sa = cs.load(pa["script"])
         ids1 = [x["id"] for x in sa["screens"]]
         fb = io.open(os.path.join(ca, "working_claude", "FEEDBACK_LOG.md"), encoding="utf-8").read()
         check("applied after the yes: the new screen sits after q03, the other before s04, m05 is gone, the later edit landed, the script is a draft",
               code == 0 and ids1.index("q04") == ids1.index("q03") + 1 and ids1.index("s05") == ids1.index("s04") - 1 and "m05" not in ids1
               and screen(sa, "q04")["feedback"].startswith("Type C tanks are pressure vessels") and sa["status"] == "draft"
-              and not os.path.isfile(pa["pending"]), out)
+              and not os.path.isfile(pa["pending"]) and "despite new problems: the minutes are set next" in fb, out)
         check("... and each is logged with its question or title in words - never a raw screen",
               fb.count("| 3 · M01 · q04 |") == 2 and fb.count("| 3 · M01 · s05 |") == 1 and fb.count("| 3 · M01 · m05 |") == 1
               and q_new in fb and "A closer look at Moss tanks" in fb and "Put these cargoes in order" in fb and "'id'" not in fb and "{" not in fb, fb[-900:])

@@ -278,6 +278,18 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
+own = os.path.join(tempfile.mkdtemp(), "kit3d_parts.js")
+write(own, """KIT3D.define('tank_inside', function (k, p) { k.state(self.id + '.warm', 0, f); },
+  { family: 'tanks', subs: ['gas'], states: ['old', 'n2'] });
+KIT3D.define('lamp', function (k, p) { k.state(k.cur.id + '.lit', 0, f); });""")
+mine = ck.local_types(own)
+check("a module's own part offers the states and sub-parts it declares", mine["tank_inside"]["states"] == ["n2", "old", "warm"]
+      and mine["tank_inside"]["subs"] == ["gas"] and mine["lamp"]["states"] == ["lit"], mine)
+spec = {"label": "t", "units": "m", "parts": [{"id": "lg", "type": "tank_inside", "at": [0, 0, 0]}], "states": {"lg.old": 1},
+        "labels": [{"part": "lg_gas", "text": "gas"}]}
+got = ck.check_spec(spec, dict(ck.read_catalog()[0], **mine))[0]
+check("... so a spec that sets one is no problem", not [x for x in got if "does not exist" in x or "neither a part" in x], got)
+
 # 2.72.0 - a part that stands on the open deck is never below it; "on": "<hull>.deck" places it there
 print("\n-- 2.72.0: deck parts on the deck")
 HULL = {"id": "H", "type": "hull", "at": [0, 0, 0], "x": [-10, 10], "half": 6, "top": 9}

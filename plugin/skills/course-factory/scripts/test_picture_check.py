@@ -53,10 +53,15 @@ def main():
     check("a component may be neutral", pc.failing(dict(GOOD, ship_context="neutral", subject_kind="component")) == "")
     check("no ship context fails", "no ship context" in pc.failing(dict(GOOD, ship_context="")))
     check("a drawing or a screenshot needs no ship context and passes without one",
-          all(pc.failing(dict(GOOD, subject_kind=k, ship_context="")) == "" for k in pc.NO_SHIP))
+          all(pc.failing(dict(GOOD, subject_kind=k, ship_context="")) == "" for k in ("drawing", "screen")))
     check("... but a drawing flagged wrong, or not the subject, still fails",
           "wrong-subject" in pc.failing(dict(GOOD, subject_kind="drawing", ship_context="", wrong_subject=["other"]))
           and "not the thing" in pc.failing(dict(GOOD, subject_kind="screen", ship_context="", subject_match="no")))
+    doc = dict(GOOD, subject_kind="document", ship_context="", readable="yes", personal="no")
+    check("a page of a document needs no ship context: readable and without a real person it passes",
+          pc.failing(doc) == "", pc.failing(doc))
+    check("... unreadable, or with a real person's name, it does not",
+          "cannot all be read" in pc.failing(dict(doc, readable="partly")) and "real person" in pc.failing(dict(doc, personal="yes")))
     check("the checker is never the picker", "is the picker" in pc.failing(dict(GOOD, checked_by="AGENT a")))
     check("a verdict with no checker named fails", "no checker" in pc.failing(dict(GOOD, checked_by="")))
 
@@ -114,6 +119,12 @@ def main():
                         "--subject-match", "yes", "--subject-kind", "drawing")
         check("a drawing is recorded with no ship context and passes", code == 0 and "passes" in out
               and pc.load(c, "M01")[rel]["ship_context"] == "", out)
+        page = ["record", c, "--module", "1", "--file", rel, "--checker", "checker B", "--sees", "a fitness certificate",
+                "--subject-match", "yes", "--subject-kind", "document"]
+        code, out = run(*page)
+        check("a document is not recorded without its two questions", code == 2 and "--readable" in out, out)
+        code, out = run(*page, "--readable", "yes", "--personal", "no")
+        check("... and passes with them, with no ship context", code == 0 and "passes" in out, out)
         code, out = run(*base[:-2], "--checker", "checker B")
         check("a photograph still needs its ship context", code == 2 and "--ship-context" in out, out)
         meta["ship.jpg"]["picked_by"] = "picker A"

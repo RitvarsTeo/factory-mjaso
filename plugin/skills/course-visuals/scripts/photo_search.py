@@ -240,8 +240,20 @@ def api_url(words: str, limit: int, thumb_w: int = THUMB_W) -> str:
 
 # ---------------------------------------------------------------- reading the answer
 
+# a page's own script taken along with a name: a "copy this credit" button writes the credit inside its code (DVIDS)
+SCRIPT_TEXT = re.compile(r"""\.?['"`]\s*;|\bnavigator\.|\bfunction\s*\(|\breturn (?:false|true)\b|\bwindow\.|\bdocument\.|\$\{|\{[^{}]*:[^{}]*[;}]""")
+
+
+def clean_credit(s):
+    """a name or a credit line without the page's script behind it"""
+    s = str(s or "")
+    m = SCRIPT_TEXT.search(s)
+    return re.sub(r"\s+", " ", s[:m.start()] if m else s).strip()
+
+
 def strip_html(s) -> str:
-    s = re.sub(r"<[^>]+>", " ", str(s or ""))
+    s = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", str(s or ""))
+    s = re.sub(r"<[^>]+>", " ", s)
     return re.sub(r"\s+", " ", html.unescape(s)).strip()
 
 
@@ -437,7 +449,7 @@ def used_elsewhere(course: str, module: int, cand: dict) -> list[str]:
 
 
 def meta_record(cand: dict, shows: str, stored: tuple[int, int], module: int, slide: str) -> dict:
-    owner = cand.get("artist") or "not stated on Commons"
+    owner = clean_credit(cand.get("artist")) or "not stated on Commons"
     w, h = stored
     return {"title": cand["title"], "description": cand.get("description") or shows, "shows": shows,
             "source": cand["page_url"], "author": owner, "owner": owner,
@@ -746,11 +758,11 @@ def harvest(course: str, subject: str | None = None, library: str | None = None,
                 continue
             out["seen"] += 1
             shows = rec.get("shows") or cr.get("shows") or rec.get("description") or rec.get("title") or fname
-            owner = rec.get("owner") or rec.get("author") or cr.get("owner") or "not stated"
+            owner = clean_credit(rec.get("owner") or rec.get("author") or cr.get("owner")) or "not stated"
             licence = rec.get("licence") or (cr.get("licence") if cr.get("licence") != "not stated" else "")
             w, h = rec.get("width"), rec.get("height")
             meta = {"title": rec.get("title") or os.path.splitext(fname)[0], "description": rec.get("description") or shows,
-                    "shows": shows, "source": page, "author": rec.get("author") or owner, "owner": owner,
+                    "shows": shows, "source": page, "author": clean_credit(rec.get("author")) or owner, "owner": owner,
                     "licence": licence, "licence_url": rec.get("licence_url") or "",
                     "attribution_required": bool(rec.get("attribution_required", not _free_of_credit(licence))),
                     "rights_state": rec.get("rights_state") or "WEB_CREDITED", "real_photo": True,

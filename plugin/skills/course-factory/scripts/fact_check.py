@@ -21,7 +21,8 @@ claims, searching, proving what a passage says word for word, refusing a quote n
 rules stay short: it reads a claim and its passages and says found, partly or not found.
 
 WHAT A CLAIM IS
-A line a slide shows (its text or its points, the answer it reveals), a line of the instructor's notes that holds a
+A line a slide shows (its text or its points, the answer it reveals), a sentence of what the instructor says
+aloud ("Say: ..."), any other line of the notes that holds a
 number, and the right answer and feedback of a question. Lines of fewer than four words with no number, and questions,
 are not claims. A claim is known by its words: an unchanged line keeps its verdict, a changed one is judged again.
 A slide's figure (the build sheet's n2d or 2D kit spec) is held to the same: what it says, an action with its reading,
@@ -140,7 +141,7 @@ def course_kbs(course):
         src = json.load(io.open(workspace.claude_path(course, "kb_sources.json"), encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return []
-    rows = src if isinstance(src, list) else src.get("entries") or [src]
+    rows = src if isinstance(src, list) else src.get("entries") or src.get("knowledge_bases") or [src]
     return [x["knowledge_base"] for x in rows if isinstance(x, dict) and x.get("knowledge_base")
             and os.path.isfile(os.path.join(x["knowledge_base"], "search_index", "index.json"))]
 
@@ -185,6 +186,15 @@ def is_claim(line):
     """a line that states something: four words or a number - not a question, not an instruction to the room"""
     t = line.strip()
     return bool(t) and not t.endswith("?") and not INSTRUCTION.search(t) and (len(t.split()) >= 4 or bool(NUM.search(t)))
+
+
+SAY = re.compile(r"^say\s*:\s*", re.I)
+
+
+def said_sentences(line):
+    """the sentences of the words the instructor says aloud ("Say: ...") - each one is checked by itself"""
+    t = unbullet(line)
+    return [x.strip() for x in re.split(r"(?<=[.!?])\s+(?=[\"'(]?[A-Z0-9])", SAY.sub("", t)) if x.strip()] if SAY.match(t) else []
 
 
 def field_lines(s, field):
@@ -237,7 +247,10 @@ def claims_of(script):
             for n, x in enumerate(cs.lines_of(cs.as_text(s.get("reveal"))), 1):
                 add(sid, "reveal", n, x)
             for n, x in enumerate(cs.lines_of(s.get("notes")), 1):
-                if NUM.search(x):
+                said = said_sentences(x)
+                for y in said:
+                    add(sid, "notes", n, y)
+                if not said and NUM.search(x):
                     add(sid, "notes", n, x)
         elif k == "activity":
             for n, x in enumerate(record_claims(s), 1):
@@ -645,6 +658,9 @@ def judge(course, module, verdicts, index=None, notes=None, by=None):
     by = (by or os.environ.get(ROLE_ENV) or "unstated").strip()
     st = load_store(course, module)
     probs, done = [], 0
+    if by not in CARRIED_BY and notes is not None:
+        notes.append("recorded by \"%s\", not by the %s: these verdicts count as not judged and prepare asks for them again "
+                     "- run judge with --by %s as the fact-checker agent" % (by, CHECKER, CHECKER))
     for v in verdicts if isinstance(verdicts, list) else []:
         cid = str((v or {}).get("id") or "")
         row = st["claims"].get(cid)
@@ -717,9 +733,17 @@ def fixes(course, module):
             i = r["line"] - 1
             if same_words(r["fix"], r["text"]):
                 continue               # not a correction: the row keeps the agent's verdict, never "corrected from the source"
-            if 0 <= i < len(lines) and norm(re.sub(r"^\s*[-*•]\s*", "", lines[i])) == norm(r["text"]):
-                lines[i] = None if r["fix"].lower() == "cut" else (("- " if lines[i].lstrip().startswith("-") else "") + r["fix"])
-                if lines[i] is not None:          # the corrected words come from the source's quote: proved with it
+            if not 0 <= i < len(lines) or lines[i] is None:
+                continue
+            cut = r["fix"].lower() == "cut"
+            whole = norm(unbullet(lines[i])) == norm(r["text"])
+            if whole or (field == "notes" and r["text"] in said_sentences(lines[i])):
+                if whole:
+                    lines[i] = None if cut else (("- " if lines[i].lstrip().startswith("-") else "") + r["fix"])
+                else:                             # one sentence of what is said: the rest of the line stays
+                    left = re.sub(r"  +", " ", lines[i].replace(r["text"], "" if cut else r["fix"], 1)).strip()
+                    lines[i] = None if SAY.sub("", unbullet(left)) == "" else left
+                if not cut:                       # the corrected words come from the source's quote: proved with it
                     st["claims"][claim_id(sid, field, r["fix"])] = {"screen": sid, "field": field, "line": r["line"], "text": r["fix"],
                                                                    "verdict": "found", "quote": r.get("quote", ""),
                                                                    "source": r.get("source", ""), "by": "corrected from the source"}
@@ -738,13 +762,16 @@ def status(course, module, script=None, which="all"):
     script = script or cs.load(cs.paths(course, module)["script"])
     st = load_store(course, module)
     have = st.get("claims") or {}
-    out = {"claims": 0, "judged": 0, "unchecked": [], "unproven": [], "set_aside": []}
+    out = {"claims": 0, "judged": 0, "unchecked": [], "unproven": [], "set_aside": [], "others": {}}
     rows = (claims_of(script) if which != "figures" else []) + (figure_claims(course, module) if which != "script" else [])
     for cid, sid, field, n, text in rows:
         out["claims"] += 1
         row = have.get(cid)
         if not row or not row.get("verdict") or row.get("by") not in CARRIED_BY:   # a writer judging its own line is no check
             out["unchecked"].append(text)
+            if row and row.get("verdict"):
+                who = str(row.get("by") or "unstated")
+                out["others"][who] = out["others"].get(who, 0) + 1
             continue
         out["judged"] += 1
         if row["verdict"] == "not_a_claim":
@@ -788,6 +815,8 @@ def main(argv=None):
                  "\n    %d writer's quote(s) refused - not in the sources word for word, or not the line's words and numbers"
                  % n["writer_refused"] if n["writer_refused"] else "",
                  "dry run - nothing written" if a.dry else store_path(course, a.module)))
+        if n.get("not_independent"):
+            print("    %d verdict(s) by anyone but the %s are dropped: judged again" % (n["not_independent"], CHECKER))
         return 1 if left else 0
     if a.cmd == "next":
         st, _, _ = prepare(course, a.module)            # a line changed since: judged again
@@ -828,7 +857,9 @@ def main(argv=None):
                 print("Stopped - other changes wait to be applied or discarded first")
                 return 1
             code = cs.cmd_propose(course, a.module, p, "fact-checker")
-            code = code or cs.cmd_apply(course, a.module, True, "fact-checker - from the course's sources")
+            if code in (0, 1):     # 1: a cut leaves a new problem - the unproven words still go, the build's checks hold the problem
+                code = cs.cmd_apply(course, a.module, True, "fact-checker - from the course's sources",
+                                    "an unattended build takes unproven words out; the problem is mended before the approval")
             return code
         print("%d slide field(s) to correct - shown to the operator first:\n    python %s propose %s --module %s --changes \"%s\" "
               "--proposed-by \"fact-checker\"" % (len(changes), os.path.join(HERE, "content_script.py"), a.course, a.module, p))
@@ -841,6 +872,8 @@ def main(argv=None):
     s = status(course, a.module)
     print("Module %s: %d claim(s), %d judged, %d not judged yet, %d not proved (found in no source, or only partly)."
           % (a.module, s["claims"], s["judged"], len(s["unchecked"]), len(s["unproven"])))
+    for who, n in sorted(s["others"].items()):
+        print("  %d of the not judged carry a verdict recorded by \"%s\": only the %s's verdicts count" % (n, who, CHECKER))
     for sid, text, v in s["unproven"][:20]:
         print("  %s  %-9s %s" % (sid, v, text[:110]))
     if s["set_aside"]:

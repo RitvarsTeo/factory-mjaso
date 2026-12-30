@@ -5,7 +5,7 @@
     picture_check.py queue  <course> --module 1                     the pictures that need a look, with what each slot names
     picture_check.py record <course> --module 1 --file assets/img/x.jpg --checker "<name>" --sees "<what it shows>"
                             --subject-match yes|partly|no --subject-kind component|place|drawing|screen|other
-                            [--ship-context aboard|ashore|neutral|no_ship: not for a drawing or a screen] [--wrong classroom,studio,...] [--part "<pin or tap area>"]
+                            [--ship-context aboard|ashore|neutral|no_ship: not for a drawing, a screen or a document] [--wrong classroom,studio,...] [--part "<pin or tap area>"]
                             [--picker "<name>"] [--note "<words>"]
     picture_check.py accept <course> --module 1 --file assets/img/x.jpg --by "<a named person>" --reason "<why it stays>"
     picture_check.py status <course> --module 1                     one line a picture: pass, accepted, stand-in, or what is missing
@@ -24,6 +24,9 @@ THE VERDICT passes when
     relay) - a room, a panel or a place must be aboard. "no_ship" when the slide is not about a ship at all (a meeting, a
     contract, a circuit board, a shipyard hall): where the picture was taken is then no fault, only what it shows
   * the checker is not the picker
+  * a page of a document (a certificate, a data sheet, a page of a code) is no place, and answers two questions of its
+    own instead: its words can be read on a tablet ("--readable yes"), and no real person's name, signature or number is
+    on it ("--personal no")
 A verdict is current while the file's hash (or that of the original kept when the build enlarged it) is the one it was made for and every slot the picture is on was judged. A
 named person may `accept` a picture with a reason; that is the only escape. Phase A placeholders and "photo_to_take"
 stand-ins are not looked at - the pre-check flags them.
@@ -48,8 +51,9 @@ WRONG = ("classroom", "studio", "trade_fair", "warehouse", "hobby_kit", "shore_p
 MATCH = ("yes", "partly", "no")
 CONTEXT = ("aboard", "ashore", "neutral", "no_ship")
 PLACES = "aboard|ashore|neutral, or no_ship when the slide is not about a ship"
-KIND = ("component", "place", "drawing", "screen", "other")
-NO_SHIP = ("drawing", "screen")        # kinds that need no ship-context call
+KIND = ("component", "place", "drawing", "screen", "document", "other")
+NO_SHIP = ("drawing", "screen", "document")        # kinds that need no ship-context call
+READABLE = ("yes", "partly", "no")
 UNRECORDED = "unrecorded"              # the picker of a picture from a course built before the check existed
 FOLDER = "picture_checks"
 UNKNOWN = "unknown"
@@ -117,9 +121,14 @@ def failing(rec):
     flags = [f for f in rec.get("wrong_subject") or [] if f]
     if flags:
         why.append("wrong-subject flag: " + ", ".join(flags))
+    if rec.get("subject_kind") == "document":
+        if rec.get("readable") != "yes":
+            why.append("the words of the document cannot all be read on a tablet")
+        if rec.get("personal") != "no":
+            why.append("it shows a real person's name, signature or number - or nobody said that it does not")
     ctx = rec.get("ship_context")
     if rec.get("subject_kind") in NO_SHIP:
-        pass                                    # a drawing or a screenshot is no place: aboard or ashore does not apply
+        pass                                    # a drawing, a screenshot or a document is no place: aboard or ashore does not apply
     elif ctx == "no_ship":
         pass                                    # the slide names nothing aboard: only the subject match counts
     elif ctx == "ashore":
@@ -283,6 +292,10 @@ def cmd_record(a):
     if a.subject_kind not in NO_SHIP and not a.ship_context:
         print("Stopped - give --ship-context %s (a drawing or a screen needs none: --subject-kind drawing|screen)" % PLACES)
         return 2
+    if a.subject_kind == "document" and not (a.readable and a.personal):
+        print("Stopped - a page of a document needs --readable %s (can its words be read on a tablet?) and --personal yes|no "
+              "(a real person's name, signature or number on it?)" % "|".join(READABLE))
+        return 2
     if picker.strip().lower() == a.checker.strip().lower():
         print("Stopped - the checker %s is the picker: another agent looks" % a.checker)
         return 2
@@ -291,6 +304,8 @@ def cmd_record(a):
     data[rel] = {"sha256": sha(path), "slots": slots, "sees": a.sees.strip(), "part": (a.part or "").strip(),
                  "subject_match": a.subject_match, "subject_kind": a.subject_kind, "ship_context": a.ship_context or "",
                  "wrong_subject": wrong, "picked_by": picker, "checked_by": a.checker.strip(), "note": note}
+    if a.subject_kind == "document":
+        data[rel].update(readable=a.readable, personal=a.personal)
     save(course, mid, data)
     why = failing(data[rel])
     print("%s: %s" % (rel, ("does not pass - " + why) if why else "passes"))
@@ -351,6 +366,8 @@ def main(argv=None):
     r.add_argument("--ship-context", default="", choices=CONTEXT + ("",))
     r.add_argument("--wrong", default="")
     r.add_argument("--part", default="")
+    r.add_argument("--readable", default="", choices=READABLE + ("",))
+    r.add_argument("--personal", default="", choices=("yes", "no", ""))
     r.add_argument("--picker", default="")
     r.add_argument("--note", default="")
     c = sub.choices["accept"]

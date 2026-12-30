@@ -301,6 +301,7 @@ def check(course, module, rebuild=False):
     twin_must, twin_notes = course_twins(course, module)
     kit_must, kit_notes = old_kit(script, build, figdir)
     refused = compile_rules(course, module, script, build, mdir, figdir)
+    refused = script_credits(mdir, build) + refused
     import deck_render
     long = long_safety(script)
     if long:
@@ -491,6 +492,20 @@ def photo_keys(mdir, rel):
     except OSError:
         pass
     return keys
+
+
+def script_credits(mdir, build):
+    """[must] - a placed photograph whose record holds a page's script where its author or credit should be"""
+    import compile_module as cm
+    from photo_search import clean_credit
+    out = []
+    for sid, rel, _ in sheet_photos(build):
+        meta = cm.photo_meta(mdir, rel)
+        bad = [k for k in ("author", "owner", "credit") if meta.get(k) and clean_credit(meta[k]) != " ".join(str(meta[k]).split())]
+        if bad:
+            out.append("%s: the record of %s has a page's script in its %s (_photo_meta.json) - write the name only, e.g. \"%s\""
+                       % (sid, rel, ", ".join(bad), clean_credit(meta[bad[0]])[:120]))
+    return list(dict.fromkeys(out))
 
 
 def course_twins(course, module):

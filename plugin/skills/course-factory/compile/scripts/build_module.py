@@ -639,6 +639,9 @@ def drawing_findings(deck_html, mdir, only):
     return probs
 
 
+EMPTY = re.compile(r"(?:^|\s)empty - ")            # drawing_check.py: a picture with a blank piece
+
+
 def sizes_for_slides(sizes, sections):
     """a 3D scene is framed to its panel and the panel changes with the size: when any of these slides holds one, the quick
     check judges every size of the build (the framing probe's four), not only the first two"""
@@ -684,7 +687,7 @@ def check_slides(course, module, sids, sizes, audit=None):
             found.setdefault(f.group(1), {"fit": [], "other": []})["fit" if FIT_WORDS.search(f.group(2)) else "other"].append(
                 "1280x800 " + f.group(2)[:240])
     secs = {sid: x for _, sid, x in order}
-    bad = False
+    wide, other, empty = [], [], []
     for sid in want:
         f = found.get(sid) or {}
         mine = [x for x in probs if "(%s)" % sid in x]
@@ -694,9 +697,19 @@ def check_slides(course, module, sids, sizes, audit=None):
                                         "fits at %s" % " and ".join("%dx%d" % s for s in sizes)
                                         if not f.get("fit") else "DOES NOT FIT - " + "; ".join(f["fit"][:3])))
         lines += ["    " + x for x in alike + (f.get("other") or [])[:6] + ["compile: " + x[:200] for x in mine[:4]]]
-        bad = bad or bool(f.get("fit") or mine or f.get("other"))
-    lines.append("  (%.0f s; nothing built)" % (time.time() - t0))
-    return (1 if bad else 0), lines
+        if f.get("fit"):
+            wide.append(sid)
+        elif mine or f.get("other"):
+            other.append(sid)
+        if any(EMPTY.search(x) for x in (f.get("fit") or []) + (f.get("other") or [])):
+            empty.append(sid)
+    if wide or other:
+        said = "; ".join("%s: %s" % (k, ", ".join(v)) for k, v in (("do not fit", wide), ("other findings", other), ("EMPTY", empty)) if v)
+        said = "%d of %d slide(s) to mend - %s" % (len(wide) + len(other), len(want), said)
+    else:
+        said = "all fit: %d slide(s), nothing to mend" % len(want)
+    lines.append("  %s (%.0f s; a check only, no build)" % (said, time.time() - t0))
+    return (2 if empty else 1 if wide or other or len(want) != len(sids) else 0), lines
 
 
 # ------------------------------------------------------------------ 2.71.0: the short answer
@@ -961,18 +974,21 @@ def pull_first(course):
     return 0
 
 
-TEMP_PAGES = re.compile(r"^(?:_audit_\d+(?:_\d+x\d+)?|_layout_precheck_\d+|_slides_drawing_\d+)\.html?$", re.I)
+TEMP_PAGES = re.compile(r"^(?:_audit|_layout_precheck|_slides_drawing)_(\d+)(?:_\d+x\d+)?\.html?$", re.I)
 
 
 def sweep_temp_pages(course, module):
     """the working pages the checks write beside the deck (_audit_<pid>_WxH.html, _layout_precheck_<pid>.html) and a stopped
-    build left behind: removed, so they are never in the package. -> how many were removed"""
+    build left behind: removed, so they are never in the package. A page of another process that still runs (a slide check
+    beside a build) is its own to remove. -> how many were removed"""
     try:
         import compile_module as cm
         import workspace
         mdir, _ = cm.module_folder(workspace.work_folder(course, create=False), module)   # the master folder's course\
         pres = os.path.join(mdir, "presentation")
-        names = [n for n in os.listdir(pres) if TEMP_PAGES.match(n)]
+        import browser_slots
+        names = [n for n, pid in ((n, int(x.group(1))) for n, x in ((n, TEMP_PAGES.match(n)) for n in os.listdir(pres)) if x)
+                 if pid == os.getpid() or not browser_slots.alive(pid)]
     except Exception:                                    # noqa: BLE001 - no folder, nothing to sweep
         return 0
     gone = 0
@@ -1086,7 +1102,9 @@ def build(argv=None):
                                               if v not in ("1280x800", "1024x768")]
         code, lines = check_slides(course, o.module, [x.strip() for x in o.slides.split(",") if x.strip()], sizes)
         print("SLIDES %s - %s (laid out in memory as the next build lays it out):" % (m, "clean" if code == 0 else "NOT CLEAN"
-                                                                                       if code == 1 else "not measured"))
+                                                                                       if code == 1 else "NOT CLEAN - stop"
+                                                                                       if any(EMPTY.search(x) for x in lines) else
+                                                                                       "not measured"))
         print("\n".join(lines))
         return code
     if not o.draft and os.path.isfile(cs.paths(course, o.module)["script"]):
@@ -1328,7 +1346,10 @@ def build(argv=None):
     if want_review:
         walking = not (slots_left or o.no_walk)
         jobs["task pages"] = task_job(mdir, walk_review_py().stamp_tasks(course, o.module) if walking else "", logdir)
-    pkg_cmd = None if fast else [PY, os.path.join(FACTORY, "check_course_package.py"), os.path.join(course, workspace.MODULES)]
+    # in a run a module's build judges that module's own files; the whole package, and the looks over the course, once after
+    # assembly
+    pkg_cmd = None if fast else [PY, os.path.join(FACTORY, "check_course_package.py"), os.path.join(course, workspace.MODULES),
+                                 "--no-looks"] + (["--module", os.path.basename(mdir)] if o.no_course_pages else [])
     if fast:
         notes.append("NOT RUN: the audits, the fit walk, the task pages, the course pages and the package - the %s failed; fix "
                      "that first (--slides s05,s08 checks single slides in seconds; --full runs every stage regardless)"
@@ -1667,8 +1688,9 @@ def state_key(course, module, args):
     course = workspace.work_folder(course, create=False)
     mdir, _ = cm.module_folder(course, module)
     p = cs.paths(course, module)
-    files = [p["script"], cm.build_path(course, module), fact_store(course, module)] + [os.path.join(course, x) for x in sorted(os.listdir(course))
-                                                              if os.path.isfile(os.path.join(course, x))]
+    import picture_check
+    files = [p["script"], cm.build_path(course, module), fact_store(course, module), picture_check.store_path(course, cs.mid(module))] + [
+        os.path.join(course, x) for x in sorted(os.listdir(course)) if os.path.isfile(os.path.join(course, x))]
     trees = [workspace_figdir(course, module), mdir or "", os.path.dirname(SKILLS)]
     try:                                                 # the answer says where the walk review stands: a review signed,
         files.append(walk_review_py().review_file(course, module))      # accepted or reopened since is a change
