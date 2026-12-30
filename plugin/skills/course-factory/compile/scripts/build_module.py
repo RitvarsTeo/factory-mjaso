@@ -1346,7 +1346,10 @@ def build(argv=None):
     if want_review:
         walking = not (slots_left or o.no_walk)
         jobs["task pages"] = task_job(mdir, walk_review_py().stamp_tasks(course, o.module) if walking else "", logdir)
-    pkg_cmd = None if fast else [PY, os.path.join(FACTORY, "check_course_package.py"), os.path.join(course, workspace.MODULES)]
+    # in a run a module's build judges that module's own files; the whole package, and the looks over the course, once after
+    # assembly
+    pkg_cmd = None if fast else [PY, os.path.join(FACTORY, "check_course_package.py"), os.path.join(course, workspace.MODULES),
+                                 "--no-looks"] + (["--module", os.path.basename(mdir)] if o.no_course_pages else [])
     if fast:
         notes.append("NOT RUN: the audits, the fit walk, the task pages, the course pages and the package - the %s failed; fix "
                      "that first (--slides s05,s08 checks single slides in seconds; --full runs every stage regardless)"

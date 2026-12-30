@@ -728,25 +728,65 @@ def card_problems(given):
     return [], ["%d activities hand out printed cards nobody has written (activity_cards.py check)" % len(found)] if found else []
 
 
+def one_module(folder, module, tmp):
+    """-> a copy of the course's modules folder under tmp that holds this module only, beside the course's own files
+    (hard links where the disk allows): what a module's build in a run is judged on - no other module is read"""
+    def link(src, dst):
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+    dst = os.path.join(tmp, os.path.basename(os.path.abspath(folder)))
+    shutil.copytree(folder, dst, ignore=lambda d, names: [n for n in names if SYNC.match(n) or TRANSIENT.match(n)
+                                                          or (d == folder and ((MODULE.match(n) and n != module) or n == "classroom"))],
+                    copy_function=link)
+    return dst
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("folder")
     ap.add_argument("--no-importer", action="store_true", help="only the factory's own checks")
+    ap.add_argument("--module", help="module05: this module's own files only (a module's build in a run); the whole package "
+                                     "is checked once, after assembly")
+    ap.add_argument("--no-looks", action="store_true", help="without the looks over the whole course (course_looks.py)")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.folder):
         print("Stopped - that folder is not there:\n    %s" % a.folder)
         return 2
     folder = course_folder(a.folder)
+    if a.module:
+        if not os.path.isdir(os.path.join(folder, a.module)):
+            print("Stopped - there is no module folder %s in:\n    %s" % (a.module, folder))
+            return 2
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="package_") as tmp:
+            return judge(one_module(folder, a.module, tmp), a, only=a.module)
+    return judge(folder, a)
+
+
+def judge(folder, a, only=None):
+    """only: the one module judged - the findings about the course's own files are the whole check's"""
     probs, notes, mods = check(folder)
-    probs += framework_problems(a.folder)
-    must, said = card_problems(a.folder)
-    probs += must
-    notes += said
+    if not only:
+        probs += framework_problems(a.folder)
+        must, said = card_problems(a.folder)
+        probs += must
+        notes += said
+        if not a.no_looks and len(mods) > 1:
+            try:
+                import course_looks
+                notes += course_looks.notes(folder)
+            except Exception as err:                     # noqa: BLE001 - a look never stops a package
+                notes.append("the looks over the whole course could not run (%s) - course_looks.py <course>" % err)
     imp, why = (None, None) if a.no_importer else run_importer_without_drafts(folder)
     if imp:
         probs += ["the classroom's importer: " + e for e in imp.get("errors", [])]
         notes += ["the classroom's importer: " + w for w in imp.get("warnings", [])
                   if not w.startswith("Module checks, marking sheets and Word documents are instructor-only for now")]
+    if only:
+        probs = [x for x in probs if only in x and not x.startswith(("_course_shell", "COURSE.html"))]
+        notes = [x for x in notes if only in x]
     print("Course folder: %s\n  %d module(s)%s" % (folder, len(mods), (" - the classroom would add it as \"%s\" (id %s, version %s), %d file(s) for the trainee tablets"
           % (imp["manifest"].get("title"), imp["manifest"].get("id"), imp["manifest"].get("version"), len(imp.get("trainee", []))) if imp and imp.get("manifest") else "")))
     if why:

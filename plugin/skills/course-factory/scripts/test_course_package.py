@@ -140,6 +140,18 @@ def main():
             check("without Node the factory says plainly that the importer did not run", "Node is not installed" in out, out)
         check("... from the course folder and the modules folder too", run(os.path.join(master, "course"))[0] == 0 and run(c)[0] == 0)
 
+        print("\n-- a module's build in a run: that module's own files only")
+        om = os.path.join(tmp, "one", "modules")
+        shutil.copytree(c, om)
+        os.remove(os.path.join(om, "module02", "START_HERE.html"))
+        io.open(os.path.join(om, "module02", "a name with spaces.txt"), "w", encoding="utf-8").write("x")
+        whole, one = run(om, "--no-importer"), run(om, "--module", "module01")
+        check("another module's fault fails the whole check and not the module-only one",
+              whole[0] == 1 and "module02" in whole[1] and one[0] == 0 and "module02" not in one[1], one[1][-900:])
+        os.remove(os.path.join(om, "module01", "START_HERE.html"))
+        one = run(om, "--module", "module01", "--no-importer")
+        check("... and the module's own fault still fails it", one[0] == 1 and "module01/START_HERE.html" in one[1], one[1][-900:])
+
         print("\n-- another module's build working beside this check (run_audits.py's page beside a deck)")
         tr = os.path.join(tmp, "transient", "modules")
         shutil.copytree(c, tr)
