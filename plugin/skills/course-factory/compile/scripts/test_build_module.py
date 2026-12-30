@@ -97,6 +97,7 @@ def main():
     blanks_part()
     stages_part()
     quick_part()
+    slides_part()
     retry_part()
     review_part()
     long_part()
@@ -163,6 +164,17 @@ def loop_part():
         b.main(["c", "--module", "1"])
         b.build = real_build
         check("main removes them again whatever the build did", os.listdir(pres) == ["index.html"], os.listdir(pres))
+        import subprocess
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            held = "_slides_drawing_%d.html" % other.pid
+            io.open(os.path.join(pres, held), "w", encoding="utf-8").write("<p>x</p>")
+            gone = b.sweep_temp_pages("c", 1)
+            check("... a working page of another process that still runs is left to it (a slide check beside a build)",
+                  gone == 0 and held in os.listdir(pres), os.listdir(pres))
+            os.remove(os.path.join(pres, held))
+        finally:
+            other.kill()
         cm_.module_folder = orig
         master = os.path.join(tmp_c, "master")      # a master folder (its knowledge base beside course\), as an operator passes it
         os.makedirs(os.path.join(master, "KNOWLEDGE_BASE"))
@@ -713,6 +725,28 @@ def shared_clean_part():
         run()
         check("... a slide that failed is measured again every time, never noted as clean",
               sorted(asked) == [((1024, 768), [1]), ((1280, 800), [1])], asked)
+
+
+def slides_part():
+    """--slides says what it found: all fit, or which slides do not; an empty picture stops it (exit 2)"""
+    import build_module as b
+    import test_compile_module as tcm
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="bm_slides_")
+    real = b.drawing_findings
+    try:
+        c, _ = tcm.new_course(tmp, tcm.script())
+        said = lambda found: (setattr(b, "drawing_findings", lambda *a: found), b.check_slides(
+            c, 1, ["s01"], [(1280, 800)], audit=lambda page, size, only: ({}, "")))[1]
+        code, lines = said([])
+        check("--slides: a clean slide ends \"all fit\", never \"nothing built\"",
+              code == 0 and "all fit: 1 slide(s)" in lines[-1] and "nothing built" not in lines[-1], (code, lines))
+        code, lines = said(["M01 1280x800, slide 1 (s01): empty - the right half: nothing drawn"])
+        check("... an empty picture stops it: exit 2 and the slide named", code == 2 and "EMPTY: s01" in lines[-1], (code, lines))
+    finally:
+        b.drawing_findings = real
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def quick_part():

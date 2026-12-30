@@ -254,6 +254,13 @@ def transient_items(folder):
     return out
 
 
+def walk_shipped(folder):
+    """os.walk without the build's working files (TRANSIENT): another build may write and remove them meanwhile"""
+    for dp, dn, fn in os.walk(folder):
+        dn[:] = [x for x in dn if not TRANSIENT.match(x)]
+        yield dp, dn, [f for f in fn if not TRANSIENT.match(f)]
+
+
 def sync_items(folder):
     """[relative path] of every sync-tool / system item in the folder"""
     out = []
@@ -514,12 +521,12 @@ def check(folder):
                         recap_probs.append("%s: the recap slide has %d point(s) - it needs 3 to 6 (L51)" % (mod, n))
                     if prev.get("data-kind", "") != "Summary":
                         notes.append("%s: the recap slide says data-kind=\"%s\" - it is \"Summary\"" % (mod, prev.get("data-kind", "")))
-            uses3d = any(THREE_LIB.match(f) for _, _, fn in os.walk(md) for f in fn)
+            uses3d = any(THREE_LIB.match(f) for _, _, fn in walk_shipped(md) for f in fn)
             if uses3d and not vis:
                 notes.append("%s uses 3D, but its slides do not say their kind of picture (data-visual) - the 3D share cannot be counted" % mod)
         # L46 - would a 3D scene lag on the tablet? read from the module's own scripts
         slow, renderers, pages = {}, {}, []
-        for dp, _, fn in os.walk(md):
+        for dp, _, fn in walk_shipped(md):
             for f in fn:
                 p = os.path.join(dp, f)
                 if f.lower().endswith((".glb", ".gltf")) and os.path.getsize(p) > 5 * 1048576:
@@ -623,7 +630,7 @@ def check(folder):
                     if sa.get("data-roles") and tp.metas.get("task-roles") and sa["data-roles"] != tp.metas["task-roles"]:
                         notes.append("%s: the roles on the slide (%s) and on the page (%s) differ" % (rel(p), sa["data-roles"], tp.metas["task-roles"]))
         # ---- every page and style of the module: inside the module, present, offline, no trainee link to instructor files
-        for dp, _, fn in os.walk(md):
+        for dp, _, fn in walk_shipped(md):
             for f in fn:
                 if not f.lower().endswith((".html", ".htm", ".css", ".svg")):
                     continue
