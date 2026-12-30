@@ -496,7 +496,8 @@ def main():
           '<p class="big" data-script-field="text" data-i="1">1<small> MΩ</small></p>' in w and w.count("MΩ") == 1
           and w.count('class="lead"') == 1, w)
     # SCMA M05 s05 / s28: "20-80 %" and "18/16/13" showed only the first number big, the rest on a small line under it
-    for first, val, unit in (("20-80 %", "20-80", "<small> %</small>"), ("18/16/13", "18/16/13", ""), ("4–20 mA", "4–20", "<small> mA</small>")):
+    check("number: the value and its unit never part at a line's end", re.search(r"\.big\{[^}]*white-space:nowrap", css))
+    for first, val, unit in (("6 bar(g)", "6", "<small> bar(g)</small>"), ("20-80 %", "20-80", "<small> %</small>"), ("18/16/13", "18/16/13", ""), ("4–20 mA", "4–20", "<small> mA</small>")):
         out, lay, _ = dr.render(slide(layout="number", fig=IMG, is_photo=True, aspect=1.33, lines=lines(first, "what it means")))
         w = out[out.index('<div class="words">'):]
         nc = ' style="--nc:%d"' % len(val) if len(val) > 4 else ""

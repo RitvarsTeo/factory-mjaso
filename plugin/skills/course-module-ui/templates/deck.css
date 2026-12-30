@@ -335,7 +335,7 @@ body.dark-active #counter b{color:var(--navy)}
    data-share as every side layout) */
 .L-number .words{gap:.4em}              /* the value and its lines stack from the top, right under the title, one small gap apart */
 .L-number .words>*{margin-top:0}
-.big{margin:0;font-size:clamp(96px,16vmin,210px);line-height:1.2;font-weight:800;letter-spacing:-.045em;color:var(--navy)}
+.big{margin:0;white-space:nowrap;font-size:clamp(96px,16vmin,210px);line-height:1.2;font-weight:800;letter-spacing:-.045em;color:var(--navy)}
 .big small{font-size:.34em;letter-spacing:0;margin-left:.12em}
 .big[data-script-field] small{margin-left:0}     /* the value's own words: the space before the unit is in them */
 .dark .big{color:var(--white)}

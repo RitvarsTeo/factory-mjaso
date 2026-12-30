@@ -54,7 +54,7 @@ STAGE_AR = 1.6      # a drawing this wide goes across the slide
 
 STEP_NUM = re.compile(r"^(\d{1,2})[.)]?\s+(?=\S)")
 TERM = re.compile(r"^([^:]{2,60}?)(\s-\s|:\s)(?=\S)")
-UNITS = (r"°\s?C|°\s?F|°|%|MΩ|kΩ|Ω|kV|mV|V|kA|mA|A|kHz|Hz|kVA|VA|kW|MW|W|MPa|kPa|Pa|mbar|bar|mm²|mm2|cm²|cm2|m²|m2|m³|m3|"
+UNITS = (r"°\s?C|°\s?F|°|%|MΩ|kΩ|Ω|kV|mV|V|kA|mA|A|kHz|Hz|kVA|VA|kW|MW|W|(?:MPa|kPa|mbar|bar)\([ag]\)|MPa|kPa|Pa|mbar|bar|mm²|mm2|cm²|cm2|m²|m2|m³|m3|"
          r"mm|cm|km|ms|min|m|kg|kN|Nm|N|t|rpm|h|s|ppm|LEL|dB|lx")
 # a range or a set of numbers is one value: "20-80 %", "4–20 mA", "18/16/13"
 NUMBER = re.compile(r"(?<![\w.,])([-−]?\d+(?:[.,]\d+)?(?:°?[-–/]\d+(?:[.,]\d+)?)*)\s?(" + UNITS + r")?(?![\w²³/–])")
@@ -832,7 +832,7 @@ def task_body(c, t, lines, field, cls):
     if t.get("pic"):
         kind = "tablet" if t.get("tablet") else t.get("pic_kind") or "photo"
         body.append('<div class="pic %s%s" data-script-ignore>%s%s</div>' % (
-            kind, " keep" if kind == "photo" else "", t["pic"], standin(t.get("standin")) if kind == "photo" else ""))
+            kind, "" if kind != "photo" else " contain" if c.get("fit") == "contain" else " keep", t["pic"], standin(t.get("standin")) if kind == "photo" else ""))
     else:
         cls.append("solo")
     body.append('<div class="words">')

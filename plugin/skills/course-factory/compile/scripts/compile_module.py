@@ -2521,6 +2521,15 @@ def layer_label(label, s):
     return "%s · %s" % (label, word) if word else label
 
 
+def sitting_minutes(script, s):
+    """the minutes a task slide gives its trainees: its own - or, for another variant of the final (a retake, a second group),
+    those of the variant whose slide counts them, so the time is said and set on both and counted in the hours once"""
+    if cs.minutes(s) or not FINAL_SET.match((s.get("opens") or "").strip()):
+        return cs.minutes(s)
+    return max([cs.minutes(x) for x in (script or {}).get("screens", [])
+                if x.get("kind") == "task-slide" and FINAL_SET.match((x.get("opens") or "").strip())] or [0])
+
+
 def is_hands_on(s):
     """a practical done at real equipment: the trainee's tablet gets a bench sheet for it (bench_sheets.py)"""
     import bench_sheets
@@ -2535,7 +2544,10 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
     code = (s.get("opens") or "").strip() or s["id"].upper()
     title = s.get("title") or ""
     short = title.split(" - ", 1)[1] if " - " in title else title
-    graded = is_check(code)
+    graded, final = is_check(code), bool(FINAL_SET.match(code))
+    if final:
+        import task_pages as tp
+        short = tp.final_title(title, tp.WORDS["en"])
     opens = kind == "task-slide" or bool((s.get("opens") or "").strip())
     d = {"data-title": ("%s — %s" % (code, short[:1].upper() + short[1:])) if opens else (title[:1].upper() + title[1:]),
          "data-kind": "Check" if graded else "Task",
@@ -2565,10 +2577,12 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
                   "only - change the words with content_script.py propose" % where)
     w = words_of(script)
     meta, roles = [], cs.as_text(s.get("roles")).strip() if s.get("roles") else ""
-    mins = s.get("practice_minutes") if kind == "activity" and s.get("practice_minutes") else cs.minutes(s)
+    mins = s.get("practice_minutes") if kind == "activity" and s.get("practice_minutes") else sitting_minutes(script, s)
+    if final and mins and not cs.minutes(s):
+        d["data-minutes"] = "%g" % mins                  # what the classroom's clock starts at; data-mins is what the hours count
     if kind == "task-slide":
         team = (s.get("team") or {}).get("size")
-        meta = ([("time", w["minutes"].format(n="%g" % cs.minutes(s)))] if cs.minutes(s) else []) + \
+        meta = ([("time", w["minutes"].format(n="%g" % mins))] if mins else []) + \
                ([("", w["questions"].format(n=set_questions(script, code)))] if set_questions(script, code) else []) + \
                [("group", w["team"].format(n=team) if team else w["alone"])]
     else:
@@ -2596,7 +2610,8 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
     # each critical item by its "short" name on the slide (the writer's, else its first words - deck_render.short_item)
     crit = [(j, x["item"], cs.as_text(x.get("short")).strip() if x.get("short") else "")
             for j, x in enumerate(s.get("criteria") or []) if isinstance(x, dict) and x.get("critical") and x.get("item")]
-    c = {"attrs": d, "title": title, "label": layer_label(d["data-kind"], s), "place": "%s · %s" % (programme_code(script, m), code) if opens else programme_code(script, m),
+    c = {"attrs": d, "title": title, "label": layer_label("Final assessment" if final else d["data-kind"], s),
+         "place": code if final else "%s · %s" % (programme_code(script, m), code) if opens else programme_code(script, m),
          "lines": list(enumerate(lines, 1)), "field": "text", "kind": kind, "n": 1,
          "task": {"code": code, "code_shown": opens, "meta": meta, "before": cs.lines_of(s.get("before")), "pic": pic,
                   "tablet": tablet, "pic_kind": pic_kind, "aspect": aspect, "roles": roles,
@@ -2605,6 +2620,10 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
                   "done": cs.as_text(s.get("observe")).strip() if s.get("observe") else "",
                   "safety": cs.as_text(s.get("safety")).strip() if s.get("safety") else "",
                   "standin": first_sentence(s.get("visual")) or s.get("visual") if take and pic and not tablet else ""}}
+    if b.get("fit") not in (None, "", "contain", "cover"):
+        probs.append("%s: \"fit\" is \"contain\" (the picture shown whole, centred, never cropped) or \"cover\" - not \"%s\"" % (where, b.get("fit")))
+    if b.get("fit") == "contain" and pic and not tablet:
+        c["fit"] = "contain"
     c.update({k: v for k, v in writer_layout(s, b).items() if k != "layout"})
     return deck_render.render(dict(c, layout="task"))
 
@@ -3994,6 +4013,8 @@ def compile_deck(script, build, mdir, figdir, version, approved):
     screens = practical_before_recap([s for s in script["screens"] if s["kind"] in cs.INSTRUCTOR])
     short = short_title(title)                           # whole words only - never "CHARACTE"
     foot = "%s · %s · NOVIKONTAS" % (m, build.get("foot") or short)
+    if m == "FINAL" and (build.get("foot") or short).upper().startswith("FINAL"):
+        foot = "%s · NOVIKONTAS" % (build.get("foot") or short)
     if lang_code(script.get("course_language") or "English") != "lv":      # only a Latvian course shows the programme's wording
         for what, text, fix in (("title", title, "the script's \"title\" (english_titles.py <course> --apply)"),
                                 ("footer", build.get("foot"), "the build sheet's \"foot\" (english_titles.py <course> --apply drops it)")):
@@ -4148,7 +4169,8 @@ def compile_deck(script, build, mdir, figdir, version, approved):
     if rule:
         landing.append('    <div class="landing-rule">%s</div>' % e(rule))
     shown = programme_code(script, m)
-    landing += ['    <div class="landing-mod">%s · %s</div>' % (shown, e(w["module"].format(n=int(shown[1:]) if shown[1:].isdigit() else script.get("module")))),
+    landing += ['    <div class="landing-mod">%s</div>' % (shown if m == "FINAL" else "%s · %s" % (
+                    shown, e(w["module"].format(n=int(shown[1:]) if shown[1:].isdigit() else script.get("module"))))),
                 '    <h1 class="landing-title">%s</h1>' % e(title),
                 '    <button id="startBtn" type="button">%s<span class="btn-label">Start</span></button>' % start_icon(),
                 "  </div>"]
