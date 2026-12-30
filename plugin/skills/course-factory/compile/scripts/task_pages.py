@@ -173,7 +173,9 @@ WORDS = {"en": {
     "round_0": "as a whole number", "round_1": "to 1 decimal place", "round_n": "to {n} decimal places",
     "sure_ask": "How sure are you?", "sure0": "Guessing", "sure1": "Fairly sure", "sure2": "Certain",
     "grp_ask": "Which group are you in?", "grp_note": "Tap your group. You get the questions for your group.",
-    "grp_change": "Change"},
+    "grp_change": "Change",
+    "final": "Final assessment", "start_final": "Start the final assessment", "final_time": "Time: {n} minutes.",
+    "final_counts": "This is the final assessment. Your result counts."},
     # PROVISIONAL (2.40.0) - written by Claude, to be checked by a native speaker: compile/TRANSLATIONS_REVIEW.md
     "lv": {
     "back": "Atpakaļ", "try_title": "Vispirms izmēģini planšeti", "try_tap": "Pieskaries šeit",
@@ -220,6 +222,18 @@ WORDS = {"en": {
 # new words are written in English only: a language without one shows the English word
 assert all(set(WORDS[k]) <= set(WORDS["en"]) for k in WORDS), "a language has only words English has"
 WORDS = {k: dict(WORDS["en"], **v) for k, v in WORDS.items()}
+# a final assessment is graded, and every question of it is answered by tapping: its own words over the set's
+FINAL_WORDS = {
+    "score": "Your result", "score_note": "This is your result in the final assessment. It counts.",
+    "order_n_say": "Put the {n} cards in order: tap a card, then tap its number.",
+    "order_say": "Tap a card, then tap its number.",
+    "sort_say": "Tap a card, then tap the box it belongs to.",
+    "match_say": "Tap a card, then tap its match.",
+    "label_say": "Tap a label, then tap its place on the drawing.",
+    "dial_say": "Tap the scale, or tap − and +, until it shows the value.",
+    "tf_say": "Is each card true or false? Tap a side."}
+PASS_SAID = re.compile(r"\d\s*%")
+PASS_WORD = re.compile(r"\bpass|ieskait|nokārt|проход|зач[её]т", re.I)
 e, a = cm.e, cm.a
 
 
@@ -243,6 +257,14 @@ def short_title(t):
     t = t or ""
     s = t.split(" - ", 1)[1] if " - " in t else t
     return s[:1].upper() + s[1:]
+
+
+def final_title(title, w):
+    """the final's name on its page and in the classroom's list: "Final assessment – variant B", never "Variant B" alone"""
+    t = re.sub(r"\s+-\s+", " – ", (title or "").strip())
+    if re.search(r"\bfinal|noslēgum|итогов", t, re.I):
+        return t
+    return "%s – %s" % (w["final"], short_title(title)) if t else w["final"]
 
 
 def shuffle(sid, items, key=lambda x: x):
@@ -891,6 +913,18 @@ SAYS_ITSELF = {"order", "match", "categorise", "cloze", "find_the_fault", "spot_
                "panel_operate", "timeline"}
 
 
+def rounding_words(q, dec, w):
+    """how the answer is rounded, as the trainee reads it after "Give your answer in kg, ...": the question's own "rounding",
+    else what the answer's decimals say"""
+    r = re.sub(r"[\s.]+$", "", str(q.get("rounding") or "")).strip()
+    if not r:
+        return w["round_%d" % dec] if dec < 2 else w["round_n"].format(n=dec)
+    r = r[:1].lower() + r[1:]
+    lead = "" if re.match(r"(to|as|in|rounded|give)\b", r) else "as a " if re.match(r"whole number\b", r) else "in " if r.startswith("whole ") else \
+        "to the " if r.startswith("nearest") else "to "
+    return lead + r
+
+
 def what_to_do(q, w):
     """the line under the question that says what the trainee does, for a way of answering whose controls do not say it
     themselves - '' for those that have their own (order, sort, match, cloze, fault, errors, plan, matrix, panel,
@@ -905,8 +939,7 @@ def what_to_do(q, w):
         return w["hot_n_say" if n > 1 else "hot_say"].format(n=n)
     if m == "calculate":
         d = ip.fm.parse(m, q)[1] or {}
-        dec = int(d.get("dec") or 0)
-        rnd = w["round_%d" % dec] if dec < 2 else w["round_n"].format(n=dec)
+        rnd = rounding_words(q, int(d.get("dec") or 0), w)
         unit = str(d.get("unit") or "").strip()
         return w["calc_say"].format(unit=unit, round=rnd) if unit else w["calc_say_plain"].format(round=rnd)
     return w[SAY[m]] if m in SAY else ""
@@ -1662,8 +1695,16 @@ def counts_by_group(qs, groups):
     return {g: sum(1 for q in qs if cs.group_of(q) in ("", g)) for g in groups}
 
 
-def intro_screen(slide, title, n, pass_mark, w, per_group=None):
+def intro_screen(slide, title, n, pass_mark, w, per_group=None, minutes=0):
+    """what the trainee reads before the first question; minutes: a final's time, said when the slide's words do not"""
     lines = cs.lines_of(slide.get("text"))[1:] or [""]
+    part = ""
+    if pass_mark:                                       # a final: that it counts, its time, and its pass mark once
+        said = [" ".join(x for x in re.split(r"(?<=[.!?])\s+", ln) if not (PASS_SAID.search(x) and PASS_WORD.search(x))) for ln in lines]
+        lines = [w["final_counts"]] + [x for x in said if x]
+        if minutes and not re.search(r"\b%g\s*min" % minutes, " ".join(lines), re.I):
+            lines.append(w["final_time"].format(n="%g" % minutes))
+        part = ' data-part="%s" data-go="%s"' % (a(w["final"]), a(w["start_final"]))
     body = ['    <p>%s</p>' % e(lines[0])]
     if pass_mark:                                       # the final assessment's only (2.63.0)
         for g, k in (per_group or {"": n}).items():     # each group's own count: the line of the chosen group is shown
@@ -1671,7 +1712,7 @@ def intro_screen(slide, title, n, pass_mark, w, per_group=None):
                 **{"pass": pass_mark, "need": -(-k * pass_mark // 100), "total": k}))))
     body += ['    <p>%s</p>' % e(x) for x in lines[1:]]
     return "\n".join(['  <!-- before the first question: what this is%s -->' % (" and the pass mark" if pass_mark else ""),
-                      '  <section class="scr th-w" id="introScr">',
+                      '  <section class="scr th-w" id="introScr"%s>' % part,
                       '    <h1 class="q"><span class="stem">%s</span></h1>' % e(title),
                       '    <div class="intro">'] + ["  " + x for x in body] + ["    </div>", "  </section>"])
 
@@ -1795,6 +1836,10 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     short = short_title(slide.get("title"))
     if code == "MC":                                    # "Module check - Module 1" -> "Module 1 check"
         short = w["module_n_check"].format(n=script.get("module"))
+    final = bool(cm.FINAL_SET.match(code or ""))
+    if final:
+        w = dict(w, **FINAL_WORDS)
+        short = final_title(slide.get("title"), w)
     is_check = cm.is_check(code)                        # the module check, a final assessment variant (FA, FB): graded
     pass_mark = pass_mark_for(script, build, code, probs)
     sheet = build.get("screens") or {}
@@ -1806,7 +1851,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
                                  if cs.mech(q) == "label_diagram" and (sheet.get(q["id"]) or {}).get("label_bands") is not False}}, []
     last = "th-w"                                       # the opening screen is white
     # a final assessment variant records and never shows, so it keeps the quiet page; every other set is played
-    play = pp.on(build) and not cm.FINAL_SET.match(code or "")
+    play = pp.on(build) and not final
     if not play and any(cs.mech(q) in pp.pf.TYPES for q in qs):
         probs.append("%s: %s - these are played: put \"task_frame\": \"play\" at the top of the build sheet (never in a final assessment)"
                      % (code, ", ".join(sorted({cs.mech(q) for q in qs} & set(pp.pf.TYPES)))))
@@ -1860,7 +1905,8 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     head.append("</head>")
     groups = cs.groups_of(script) if any(cs.group_of(q) for q in qs) else {}
     first = try_screen(w, play) if try_tablet else intro_screen(slide, short, len(qs), pass_mark, w,
-                                                          counts_by_group(qs, groups) if groups else None) if is_check else ""
+                                                          counts_by_group(qs, groups) if groups else None,
+                                                          cm.sitting_minutes(script, slide)) if is_check else ""
     if team and cs.team_roles(team):                    # a team task opens on its roles (in place of trying the tablet)
         first = team_screen(slide, short, team, w)
     if team and not 2 <= len(team_questions(team)) <= 4:      # notes: a team task still builds
@@ -1871,7 +1917,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
         first = group_screen(groups, w) + ("\n\n" + first if first else "")
     # 2.60.0 - a final assessment variant (FA, FB) is blind: the engine records each answer and moves on, and shows only
     # the score at the end - no right answer, no why, no verdict between questions (L27/L45; the module check is unchanged)
-    blind = ' data-blind="1"' if cm.FINAL_SET.match(code or "") else ""
+    blind = ' data-blind="1"' if final else ""
     # 2.74.0 (owner, 2026-10-28) - a wrong answer is told "not right" and its brief reason; the right answer is shown in the
     # debrief, where the class checks it together. "feedback": "now" at the top of the build sheet keeps the old reveal.
     reveal = "" if blind or (build.get("feedback") or "").lower() == "now" else ' data-reveal="debrief"'
@@ -1889,7 +1935,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     body += ["\n\n".join(sections), "", result_screen(w, again=not (blind or reveal), debrief=team_debrief(team, w) if team else ""),
              "", "</main>", "",
              '<div class="dock" id="dock"><button type="button" class="sub" id="go" disabled>%s</button></div>'
-             % e(w["start_check"] if is_check else w["start_self"]), ""]
+             % e(w["start_final"] if final else w["start_check"] if is_check else w["start_self"]), ""]
     if kit:
         body.append('<script src="../assets/kit.js"></script>')
         if os.path.isfile(os.path.join(mdir, cm.KIT_PARTS)):   # the course's own parts, as the deck loads them

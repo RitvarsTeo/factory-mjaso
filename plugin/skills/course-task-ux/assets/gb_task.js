@@ -62,7 +62,7 @@
   'use strict';
   var D = document, W = window;
   var T = {
-    t: 'True', f: 'False', flick: 'Flick the card, or tap a side', cardOf: 'Card {n} of {of}', nextCard: 'Next card',
+    t: 'True', f: 'False', flick: 'Flick the card, or tap a side', tapSide: 'Tap a side', cardOf: 'Card {n} of {of}', nextCard: 'Next card',
     right: 'Right.', notRight: 'Not right.', later: 'We will check this one together in the debrief.',
     keep: 'It is right as written – keep it', review: 'Review this sentence', reviewed: '{n} of {of} reviewed',
     sheet: 'Data sheet', sheetClose: 'Close the data sheet', handIn: 'Hand in {v}', handInEmpty: 'Hand in my answer', decimal: '.',
@@ -203,7 +203,7 @@
     function show() {
       each(cards, function (c, k) { cls(c, 'on', k === i); cls(c, 'back', k === i + 1); c.style.transform = ''; });
       count.textContent = say('cardOf', { n: Math.min(i + 1, n), of: n });
-      fb.className = 'gi-fb'; fb.innerHTML = '<span class="gi-hint">' + esc(say('flick')) + '</span>';
+      fb.className = 'gi-fb'; fb.innerHTML = '<span class="gi-hint">' + esc(say(api.blind ? 'tapSide' : 'flick')) + '</span>';
       nx.style.visibility = 'hidden';
       cls(bF, 'off', false); cls(bT, 'off', false);
     }
@@ -411,7 +411,7 @@
   var D = document;
   var FIELD = 'input[type=text],input[type=number],input[type=search],input:not([type]),textarea';
   function isField(el) {
-    if (!el || !el.tagName) { return false; }
+    if (!el || !el.tagName || el.readOnly) { return false; }      /* a number typed on the page's own keys opens no keyboard */
     if (el.tagName === 'TEXTAREA') { return true; }
     if (el.tagName !== 'INPUT') { return false; }
     var ty = (el.getAttribute('type') || 'text').toLowerCase();
@@ -434,7 +434,12 @@
     if (hideTimer) { clearTimeout(hideTimer); }
     hideTimer = setTimeout(function () { hideTimer = null; if (!isField(D.activeElement)) { pill.classList.remove('on'); } }, 120);
   }
-  D.addEventListener('focusin', function (e) { if (isField(e.target)) { show(); } });
+  D.addEventListener('focusin', function (e) {
+    if (!isField(e.target)) { return; }
+    var f = D.body.getAttribute('data-frame') === 'job' && e.target.closest('.sim-f');
+    if (f) { f.appendChild(pill); pill.style.top = e.target.offsetTop - 56 + 'px'; }
+    show();
+  });
   D.addEventListener('focusout', function (e) { if (isField(e.target)) { hideSoon(); } });
   pill.addEventListener('click', function (e) {
     e.preventDefault();
@@ -519,8 +524,8 @@
   var body = D.body, CODE = body.getAttribute('data-code') || '', TITLE = body.getAttribute('data-title') || '';
   var RUN = parseInt(body.getAttribute('data-run') || '0', 10);
   var ORDER = ['simBrief', 'simRun', 'simRep', 'simSign', 'simDone'].filter(function (id) { return D.getElementById(id); });
-  var at = 0, sent = false;
-  var go = $('#simGo'), back = $('#simBack');
+  var at = 0, sent = false, judging = false;           /* judging: the instructor has opened the marking */
+  var go = $('#simGo'), back = $('#simBack'), gate = $('#signGate');
 
   /* the clock */
   var C = { t: 0, since: null, tick: null };
@@ -781,7 +786,7 @@
           go.disabled = !full(groups[cur.rep]);
           go.textContent = groups.every(full) ? (ORDER[at + 1] === 'simDone' ? say('hand_in') : say('go_sign')) : say('next');
         }
-        wait.textContent = !go.disabled ? '' : open('simSign') ? say('wait_sign') : say($('.sim-f.now.is-flag', rep) ? 'wait_flag' : 'wait_one');
+        wait.textContent = !go.disabled ? '' : open('simSign') ? say(gate && !judging ? 'wait_open' : 'wait_sign') : say($('.sim-f.now.is-flag', rep) ? 'wait_flag' : 'wait_one');
       },
       marked: function (li) {                          /* on to the next step not yet marked */
         var i, n = steps.length, k = steps.indexOf(li);
@@ -829,7 +834,7 @@
       ORDER[i + 1] === 'simDone' ? say('hand_in') : say('go_sign');
     go.disabled = false;
     if (id === 'simDone') { go.parentNode.setAttribute('hidden', ''); }
-    if (i > 0 && id !== 'simDone') { back.removeAttribute('hidden'); } else { back.setAttribute('hidden', ''); }
+    if (i > 0 && id !== 'simDone' && !judging) { back.removeAttribute('hidden'); } else { back.setAttribute('hidden', ''); }
     counts();
     try { W.scrollTo(0, 0); } catch (e) { /* no window to scroll */ }
   }
@@ -839,17 +844,33 @@
     show(at + 1);
     if (JOB) { JOB.began(ORDER[at]); }
   }, false);
-  back.addEventListener('click', function () { if (at > 0 && !sent && !(JOB && JOB.back())) { show(at - 1); } }, false);
+  back.addEventListener('click', function () { if (at > 0 && !sent && !judging && !(JOB && JOB.back())) { show(at - 1); } }, false);
   (function () {                                       /* the Android Back button clicks the hidden link: one screen back */
     var b = $('.gbt-topback');
     if (b) {
       b.addEventListener('click', function (e) {
         e.preventDefault();
+        if (judging) { return; }
         if (at > 0 && !sent) { show(at - 1); return; }
         try { if (W.history.length > 1) { W.history.back(); } } catch (x) { /* nothing to go back to */ }
       }, false);
     }
   }());
+
+  /* the instructor opens the marking: only now are its lines on the screen, and what the trainee did and wrote is closed -
+     there is no way back to it and its buttons and fields no longer answer */
+  if (gate) {
+    $('#signOpen').addEventListener('click', function () {
+      if (judging || sent) { return; }
+      judging = true;
+      pauseClock();
+      $$('#simStart, #simRun button, #simRun input, #simRep button, #simRep input, #simRep textarea').forEach(function (x) { x.disabled = true; });
+      gate.setAttribute('hidden', '');
+      $('#signMarks').removeAttribute('hidden');
+      back.setAttribute('hidden', '');
+      counts();
+    }, false);
+  }
 
   /* handing in */
   function handIn(timeout) {
@@ -914,6 +935,7 @@
     teamRole: 'You are the {role}', teamOne: 'One answer for the whole team', handedIn: 'Handed in by {by} for {team}',
     got: 'You got {ok} of {total} right.', timeUp: ' The time was up.',
     passNote: 'Pass mark {pass} % – {need} of {total} right. This shows what to review. It is not a grade.',
+    finalNote: 'Pass mark {pass} % – {need} of {total} right. This is your result in the final assessment: it counts.',
     passed: 'PASSED', notPassed: 'NOT PASSED',
     yourAns: 'Your answer', rightAns: 'Right answer', yourOrder: 'Your order', rightOrder: 'Right order',
     notPlaced: 'not placed', leftOut: 'does not belong here', onPic: 'its place is marked on the picture',
@@ -1351,7 +1373,14 @@
   function mkPlace(q, part) {
     var g = { type: 'place', q: q, id: q.id, sec: part, chips: $$('.chip', part), zones: $$('.zone', part),
       tray: $('.tray', part), need: part.getAttribute('data-need') || 'all', locked: false, sel: null };
-    g.onchange = function () { q.touched = true; refresh(); };
+    g.onchange = function () {
+      q.touched = true;
+      refresh();
+      if (g.tray && g.need === 'all' && !$('.lbox', part)) {     /* every card is placed: the empty bank gives them its room */
+        if ($('.chip', g.tray)) { del(g.tray, 'spent'); } else { add(g.tray, 'spent'); }
+      }
+      fitCards(q.sec);
+    };
     if (g.tray) { g.tray.setAttribute('data-empty', say('trayEmpty')); }       /* 2.63.2: the empty bank says what it is (CSS) */
     bindPlacement(g);
     return g;
@@ -2016,7 +2045,18 @@
       ga.style.setProperty('--gaw', Math.round(w) + 'px');
     }
   }
-  W.addEventListener('resize', function () { if (cur >= 0 && qs[cur]) { placeParts(qs[cur].sec); fitTaps(qs[cur].sec); fitPic(qs[cur].sec); } });
+  /* cards to place, and the cards placed, stay above the Check bar: while one of them or its place is under it they are
+     drawn a step smaller (data-snug 1, then 2 - gb_task.css) */
+  function fitCards(sec) {
+    if (!dock || has(dock, 'off') || !$('.chip', sec) || $('.lbox', sec) || has(sec, 'locked')) { return; }
+    function under() {
+      var lim = W.innerHeight - dock.offsetHeight, y = W.pageYOffset || 0;
+      return $$('.chip, .zone, .row', sec).some(function (e) { return e.getClientRects().length && e.getBoundingClientRect().bottom + y > lim; });
+    }
+    sec.removeAttribute('data-snug');
+    for (var k = 1; k < 3 && under(); k++) { sec.setAttribute('data-snug', k); }
+  }
+  W.addEventListener('resize', function () { if (cur >= 0 && qs[cur]) { placeParts(qs[cur].sec); fitTaps(qs[cur].sec); fitPic(qs[cur].sec); fitCards(qs[cur].sec); } });
   /* 2.63.3 - placed again once the course font is in and kit.js has laid its words out with it (two frames later): under
      load the font came after the first placing, and the leaders were placed and judged on the fallback font's words (IGF
      M02 check m01 / m06 passed in the busy 2.63.2 build and failed on a quiet PC - the tablet is the quiet one) */
@@ -2024,7 +2064,7 @@
     var raf = W.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
     (D.fonts && D.fonts.ready ? D.fonts.ready : { then: function (f) { f(); } }).then(function () { raf(function () { raf(fn); }); });
   }
-  function replace() { if (cur >= 0 && qs[cur]) { fitPic(qs[cur].sec); placeParts(qs[cur].sec); fitTaps(qs[cur].sec); } }
+  function replace() { if (cur >= 0 && qs[cur]) { fitPic(qs[cur].sec); fitCards(qs[cur].sec); placeParts(qs[cur].sec); fitTaps(qs[cur].sec); } }
   if (D.fonts && D.fonts.addEventListener) { D.fonts.addEventListener('loadingdone', function () { settled(replace); }); }
   function neutralSpot(sec) {
     var ga = $('.ga', sec), r = ga.getBoundingClientRect();
@@ -2072,7 +2112,7 @@
         return;
       }
       var a = g.chips[0], b = g.zones[0];
-      if (a && b) { demoDrag(centre(a), centre(b)); }
+      if (a && b) { if (BLIND) { demoTap(centre(a)); } else { demoDrag(centre(a), centre(b)); } }     /* a final's words say tap */
     });
   }
   function showQ(i) {
@@ -2224,7 +2264,7 @@
     if (h === 'PASSED') { add(ring, 'pass'); }
     line.textContent = say('got', { ok: t.ok, total: t.total }) + (timeout ? say('timeUp') : '');
     if (note && PASS) {
-      note.textContent = say('passNote', { pass: PASS, need: Math.ceil(t.total * PASS / 100 - 0.000001), total: t.total });
+      note.textContent = say(BLIND ? 'finalNote' : 'passNote', { pass: PASS, need: Math.ceil(t.total * PASS / 100 - 0.000001), total: t.total });
     }
     each(qs, function (q, i) {
       var cls = q.done ? (q.ok ? 'yes' : 'no') : 'skip';

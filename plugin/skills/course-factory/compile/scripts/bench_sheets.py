@@ -71,7 +71,7 @@ e, a = st.e, st.a
 
 WORDS = {"en": {
     "kicker": "Hands-on practical", "brief": "Briefing", "run": "At the equipment", "report": "Record", "sign": "Instructor sign-off",
-    "done_h": "Handed in", "instrument": "Instrument", "equipment": "Rig and equipment", "task": "What you do", "time": "Time",
+    "done_h": "Handed in", "instrument": "Instrument", "equipment": "Rig and equipment", "task": "What you do", "time": "Time", "place": "Where",
     "time_v": "{m} min at the equipment", "safety": "Safety - read it before you touch anything", "roles": "Roles",
     "nothing": "Nothing to write yet. Read it, then go to the equipment and work with the real instrument.",
     "prev": "Previous", "go_run": "Start the practical", "go_report": "Record the readings", "go_sign": "Hand to the instructor",
@@ -83,7 +83,9 @@ WORDS = {"en": {
     "limit": "Limit", "flagged": "outside the limit", "flag_msg": "Outside the limit ({l}). Check the reading, then say what you decide.",
     "verdict": "Your verdict on this reading", "accept": "Accept it", "reject": "Reject it - repeat or report",
     "why": "Why - the reason for your verdict", "own": "These are your own readings from the real equipment. Nobody marks them against a key.",
-    "sign_note": "Hand the tablet to your instructor. The instructor marks what was observed at the equipment.",
+    "sign_note": "The instructor marks what was observed at the equipment. Your record is locked.",
+    "sign_wait": "Hand the tablet to your instructor. The marking is the instructor's: opening it locks your steps and your record.",
+    "sign_open": "Instructor: open the marking",
     "observed": "Observed", "not_observed": "Not observed", "critical": "critical - fails the practical if missed",
     "done_line": "Steps done: {d} of {of} · time on the clock {t}", "done_next": "Your instructor debriefs the practical with you.",
     "who": "Who", "photo_to_take": "The photograph of this equipment is still to be taken.",
@@ -93,7 +95,13 @@ WORDS = {"en": {
 ROOM_WORDS = {"kicker": "Practical", "run": "Do the work", "equipment": "You need", "time_v": "{m} minutes", "safety": "Safety",
               "nothing": "Read it, then start together.", "go_report": "Write the record", "type_num": "Type the number you found",
               "own": "This is your own record. Nobody marks it against a key.",
-              "sign_note": "Hand the tablet to your instructor. The instructor marks what was observed."}
+              "sign_note": "The instructor marks what was observed. Your record is locked."}
+# what an exercise on paper is done with: an exercise with nothing else is done at a table, not at equipment
+PAPER = re.compile(r"\b(print\w*|paper|sheets?|cards?|tables?|forms?|checklists?|calculators?|drawings?|diagrams?|charts?|curves?|graphs?|extracts?|"
+                   r"pens?|pencils?|maps?|plans?|lists?|codes?|circulars?|circ|pdf|logs?|permits?|matrix|posters?|sds|manuals?|instructions?|"
+                   r"documents?|excerpts?|tablets?|screen|notes?)\b", re.I)
+# "(CRITICAL)" the script's own words already carry
+SAID_CRITICAL = re.compile(r"[(\[]\s*critical\b[^)\]]*[)\]]|^\s*critical\s*[:\u2013-]", re.I)
 
 
 # ------------------------------------------------------------------ which activities
@@ -145,6 +153,21 @@ def _num(x):
         return float(x)
     except (TypeError, ValueError):
         return None
+
+
+def on_paper(sp):
+    """an exercise done with papers, a calculator, the tablet - no equipment is spoken of"""
+    things = ([sp["instrument"]] if sp["instrument"] else []) + sp["equipment"]
+    return bool(things) and all(PAPER.search(re.split(r"\s+with\s+|\(", x)[0]) for x in things)
+
+
+def place_of(sp):
+    """where the exercise is done: the script's "where", else what it is done with says it"""
+    if sp["where"]:
+        return sp["where"]
+    if on_paper(sp):
+        return "In the classroom"
+    return "At the real equipment" if (sp["instrument"] or sp["equipment"]) else "Workshop / rig"
 
 
 def limit_text(f):
@@ -287,7 +310,7 @@ def spec(s, sub_texts=None, levels=None, build=None):
         outcomes.append({"id": sid, "text": txt, "level": lv})
     b = ((build or {}).get("screens") or build or {}).get(s.get("id")) or {}
     notes_text = str(s.get("notes") or "")
-    sp = {"id": where, "title": str(s.get("title") or "").strip(), "instrument": inst, "equipment": rig, "photo": str(b.get("photo") or ""),
+    sp = {"id": where, "title": str(s.get("title") or "").strip(), "where": s["where"].strip() if isinstance(s.get("where"), str) else "", "instrument": inst, "equipment": rig, "photo": st.page_photo(b)[0], "photo_whole": st.page_photo(b)[1],
           "step_photos": {str(k): str(v) for k, v in (b.get("step_photos") or {}).items()},
           "photo_wanted": s.get("visual_kind") == "photo_to_take" or b.get("visual_kind") == "photo_to_take",
           "lead": leads[0] if leads else "", "safety": st.lines(s.get("safety")), "roles": roles, "group": group, "steps": steps,
@@ -345,7 +368,7 @@ def _field(o, n, f, w, follow=False):
 
 def trainee_page(script, sp, code, version, approved, mdir=None, probs=None, w=None, job=False):
     w = w or WORDS["en"]
-    if job and not sp["instrument"]:                    # sheets, cards or a wall map: no equipment is spoken of
+    if on_paper(sp) or (job and not sp["instrument"]):  # sheets, cards or a wall map: no equipment is spoken of
         w = dict(w, **ROOM_WORDS)
     m = cs.mid(script.get("module"))
     stamp = ("GENERATED by course-factory %s bench_sheets.py from working_claude/script/%s.json (%s), screen %s. Do not edit: "
@@ -367,14 +390,14 @@ def trainee_page(script, sp, code, version, approved, mdir=None, probs=None, w=N
     # 1 - the briefing: the instrument, the rig, its photograph, the safety line
     o += ['<section class="sim-scr on" id="simBrief">', '  <p class="sim-kick">%s · %s</p>' % (e(w["kicker"]), e(w["brief"])),
           '  <h1>%s</h1>' % e(sp["title"])]
-    photo = st.job_photo(mdir, sp["photo"], sp["instrument"] or sp["title"], sp["id"], probs)
+    photo = st.job_photo(mdir, sp["photo"], sp["instrument"] or sp["title"], sp["id"], probs, sp["photo_whole"])
     if not sp["photo"] and sp["photo_wanted"]:
         photo = '<p class="sim-note">%s</p>' % e(w["photo_to_take"])
     if photo:
         o.append("  " + photo)
     o.append('  <dl class="sim-facts">')
     for k, v in (("instrument", sp["instrument"]), ("equipment", "; ".join(sp["equipment"])), ("task", sp["lead"] or sp["goal"]),
-                 ("time", w["time_v"].format(m="%g" % run_min) if run_min else "")):
+                 ("place", sp["where"]), ("time", w["time_v"].format(m="%g" % run_min) if run_min else "")):
         if v:
             dd = "<ul>%s</ul>" % "".join("<li>%s</li>" % e(x) for x in sp["equipment"]) if job and k == "equipment" else e(v)
             o.append('    <div data-k="%s"><dt>%s</dt><dd>%s</dd></div>' % (k, e(w[k]), dd) if job else '    <div><dt>%s</dt><dd>%s</dd></div>' % (e(w[k]), dd))
@@ -417,12 +440,16 @@ def trainee_page(script, sp, code, version, approved, mdir=None, probs=None, w=N
     o += ['  <p class="sim-count" id="simFields"></p>', "</section>", ""]
     # 4 - the instructor's observation of the criteria
     o += ['<section class="sim-scr" id="simSign">', '  <p class="sim-kick">%s · %s</p>' % (e(w["kicker"]), e(w["sign"])),
-          '  <h1>%s</h1>' % e(w["sign"]), '  <p class="sim-note">%s</p>' % e(w["sign_note"])]
+          '  <h1>%s</h1>' % e(w["sign"])]
+    if sp["criteria"]:                                  # the marking is out of sight until the instructor opens it, and then the record is closed
+        o += ['  <div class="sign-gate" id="signGate"><p>%s</p><button type="button" class="sim-btn" id="signOpen">%s</button></div>'
+              % (e(w["sign_wait"]), e(w["sign_open"])), '  <div id="signMarks" hidden>']
+    o.append('  <p class="sim-note">%s</p>' % e(w["sign_note"]))
     for i, c in enumerate(sp["criteria"], 1):
-        t = c["text"] + (" (%s)" % w["critical"] if c["critical"] else "")
+        t = c["text"] + (" (%s)" % w["critical"] if c["critical"] and not SAID_CRITICAL.search(c["text"]) else "")
         _field(o, i, {"id": "crit%d" % i, "ask": t, "kind": "choice", "options": [w["observed"], w["not_observed"]],
                       "answer_right": [w["observed"]], "criterion": True, "critical": c["critical"]}, w)
-    o += ['  <p class="sim-count" id="simSignCount"></p>', "</section>", ""]
+    o += ['  <p class="sim-count" id="simSignCount"></p>'] + (["  </div>"] if sp["criteria"] else []) + ["</section>", ""]
     o += ['<section class="sim-scr" id="simDone">', '  <p class="sim-kick">%s · %s</p>' % (e(w["kicker"]), e(w["done_h"])),
           '  <h1><span aria-hidden="true">&#10003;</span> %s</h1>' % e(w["done_h"]), '  <p class="sim-line" id="simDoneLine"></p>',
           '  <p>%s</p>' % e(w["done_next"]), "</section>", "", "</main>",
@@ -431,7 +458,7 @@ def trainee_page(script, sp, code, version, approved, mdir=None, probs=None, w=N
     import json
     words = {k: w[k] for k in ("go_run", "go_report", "go_sign", "hand_in", "clock_start", "clock_pause", "clock_go_on", "state_open",
                                "state_done", "state_not", "steps_left", "fields_left", "done_line", "no_time", "flagged")}
-    words.update(st.JOB_WORDS if job else {})
+    words.update(dict(st.JOB_WORDS, wait_open="The instructor opens the marking") if job else {})
     o += ["<script>window.GB_SIM_TEXT=%s;</script>" % json.dumps(words, ensure_ascii=False).replace("</", "<\\/"),
           '<script src="../assets/gb_task.js"></script>'] + \
         (['<script src="../assets/gb_deck.js"></script>'] if any("<img" in x for x in o) else []) + ["</body>", "</html>", ""]

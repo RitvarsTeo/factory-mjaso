@@ -202,7 +202,7 @@ built in the one its fields, words and picture make it. `tokens.css` holds every
 layouts. Words past a layout's budget get `.dense` and a compile note; the engine steps the type down to 22 px at most.
 Approved words are never cut or paged: the writer shortens them or puts the screen words in `"points"`. A scanned
 drawing or photograph that must show whole (locked words, nothing to crop) takes the build sheet's `"fit": "contain"`: drawn
-whole and centred on the ground by photo-full, figure-stage and steps (photo-full's words stand in a strip under it); the
+whole and centred on the ground by photo-full, figure-stage, steps and task (photo-full's words stand in a strip under it); the
 fit and compose checks accept it.
 
 **A drawing that says every line is shown alone.** A figure-stage or steps slide whose 2D figure (`.n2d.json`) already

@@ -113,7 +113,7 @@ def _head(sp, module_label, code, who, where):
 
 
 def _where(sp):
-    return "At the real equipment" if (sp["instrument"] or sp["equipment"]) else "Workshop / rig"
+    return bs.place_of(sp)
 
 
 def _situation(sp):
@@ -121,20 +121,21 @@ def _situation(sp):
 
 
 def trainee_section(sp, module_label, code):
-    """one A4 page for the trainee: what to do at the real equipment and the blanks to write the real readings in"""
+    """one A4 page for the trainee: what to do and the blanks to write the readings in"""
+    paper = bs.on_paper(sp)
     o = [_head(sp, module_label, code, "Trainee", _where(sp))]
     if _situation(sp):
         o.append("<h3>The situation</h3><p>%s</p>" % e(_situation(sp)))
     rig = ([sp["instrument"]] if sp["instrument"] else []) + sp["equipment"]
     if rig:
-        o.append("<h3>The instrument and the rig</h3>" + _ul(rig))
+        o.append("<h3>%s</h3>" % ("You need" if paper else "The instrument and the rig") + _ul(rig))
     if sp["roles"]:
         o.append("<h3>Who does what</h3><p>%s</p>" % e("; ".join(("%s: %s" % (x, y)) if x else y for x, y in sp["roles"])))
     if sp["safety"]:
         o.append('<div class="safe"><b>Safety.</b> %s</div>' % e(" ".join(sp["safety"])))
     if sp["steps"]:
-        o.append('<h3>Steps at the equipment</h3><ol class="steps">%s</ol>' % "".join("<li>%s</li>" % e(x["do"]) for x in sp["steps"]))
-    o.append("<h3>Record what the instrument shows</h3>")
+        o.append('<h3>%s</h3><ol class="steps">%s</ol>' % ("Steps" if paper else "Steps at the equipment", "".join("<li>%s</li>" % e(x["do"]) for x in sp["steps"])))
+    o.append("<h3>%s</h3>" % ("Write your record" if paper else "Record what the instrument shows"))
     rows = []
     for f in sp["record"]:
         lim = bs.limit_text(f) if f["kind"] == "number" else ("  /  ".join(f["options"]) if f["options"] else "")
@@ -146,7 +147,7 @@ def trainee_section(sp, module_label, code):
                  "<div class='lines'></div><div class='lines'></div>")
     elif not sp["record"] or sp["how"] == "plain":
         o.append("<div class='lines'></div><div class='lines'></div><div class='lines'></div>")
-    fails = [c["text"] for c in sp["criteria"] if c["critical"]]
+    fails = [c["short"] or c["text"] for c in sp["criteria"] if c["critical"]]      # the short name says what is judged, not the answer
     if fails:
         o.append('<div class="fail"><h3>You fail the task if you miss</h3>%s</div>' % _ul(fails))
     o.append('<div class="sign"><div>Trainee</div><div>Date</div><div>Instructor</div></div>')
@@ -318,7 +319,7 @@ def build_books(course, outdir, pdf=False):
         "<tr><td class='c'>%s %s</td><td>%s</td><td class='m'>%s</td></tr>" % (e(sh), e(c), e(sp["title"]), ("%g min" % float(sp["minutes"])) if sp["minutes"] else "")
         for _, sh, c, sp in items)
     paths, missing = [], []
-    for who, blurb in (("Trainee", "What you do at the real equipment, what you record and what fails the task."),
+    for who, blurb in (("Trainee", "What you do, what you record and what fails the task."),
                        ("Instructor", "How to set up and run each task, what to watch, the criteria to sign and the debrief.")):
         pages = []
         for label, short, c, sp in items:

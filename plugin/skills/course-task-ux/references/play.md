@@ -163,6 +163,6 @@ page keeps its parts, its record and what it hands in; only one thing at a time 
 - **Do the work**: every step in sight, the one to do now open and large, with its own photograph where it has one.
 - **Record**: one reading or answer to a screen, numbers on the page's own keypad; a reading outside its limit opens its verdict
   and reason beside it.
-- **Sign-off**: the instructor's criteria, a row each.
+- **Sign-off**: the instructor opens the marking; only then the criteria show, a row each, and the trainee's record is closed.
 
-`"photo"` and `"step_photos"` in the build sheet give the pictures. `play_check.py` walks these pages too, done well and badly.
+`"photo"`, `"bench_photo"` (the page's own, where the slide's does not suit it) and `"step_photos"` in the build sheet give the pictures. `play_check.py` walks these pages too, done well and badly.

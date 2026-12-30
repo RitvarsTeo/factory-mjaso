@@ -312,7 +312,14 @@ JOB_WORDS = {"next": "Next", "safe": "Safety", "gave": "What you handed in", "al
              "wait_one": "Answer this to go on", "wait_flag": "Choose a verdict and write why", "wait_sign": "Mark every line to hand in"}
 
 
-def job_photo(mdir, rel, alt, where, probs):
+def page_photo(b):
+    """(the photograph on a practical's page, shown whole) from its build sheet entry: "bench_photo" where the page needs
+    another than the slide's (the slide is tall, the page wide), else the slide's "photo"; whole: the slide's "fit": "contain" """
+    own = str(b.get("bench_photo") or "").strip()
+    return own or str(b.get("photo") or ""), not own and b.get("fit") == "contain"
+
+
+def job_photo(mdir, rel, alt, where, probs, whole=False):
     """the real photograph of the equipment, with its record; '' and a problem when it is not in the module"""
     import compile_module as cm
     if not rel or not mdir:
@@ -323,8 +330,8 @@ def job_photo(mdir, rel, alt, where, probs):
         return ""
     meta = cm.photo_meta(mdir, rel)
     credit = cm.credit_line(meta)
-    return '<figure class="bench-photo"><img src="../%s" alt="%s"%s>%s</figure>' % (
-        a(rel.replace("\\", "/")), a(alt), (' data-about="%s"' % a(meta.get("description") or "")) + ((' data-credit="%s"' % a(credit)) if credit else ""),
+    return '<figure class="bench-photo%s"><img src="../%s" alt="%s"%s>%s</figure>' % (
+        " whole" if whole else "", a(rel.replace("\\", "/")), a(alt), (' data-about="%s"' % a(meta.get("description") or "")) + ((' data-credit="%s"' % a(credit)) if credit else ""),
         ('<figcaption>%s</figcaption>' % e(" · ".join(x for x in credit.split(" · ") if x != "none" and "://" not in x))) if credit else "")
 
 
@@ -358,7 +365,7 @@ def trainee_page(script, sp, code, version, approved, w=None, job=False, mdir=No
     # 1 - the briefing: read, nothing to answer
     o += ['<section class="sim-scr on" id="simBrief">', '  <p class="sim-kick">%s · %s</p>' % (e(w["kicker"]), e(w["brief"])),
           '  <h1>%s</h1>' % e(sp["title"])]
-    photo = job_photo(mdir, sp.get("photo"), sp["sim_name"], sp["id"], probs) if job else ""
+    photo = job_photo(mdir, sp.get("photo"), sp["sim_name"], sp["id"], probs, sp.get("photo_whole")) if job else ""
     o += (["  " + photo] if photo else []) + ['  <dl class="sim-facts">']
     for k, v in (("sim", sp["sim_name"]), ("scenario", sp["scenario"]), ("start", sp["start"]), ("goal", sp["goal"]),
                  ("time", w["time_v"].format(m="%g" % sp["run_minutes"]) if sp["run_minutes"] else "")):
@@ -557,7 +564,7 @@ def module_pages(script, mdir, course, version, approved, probs, build=None):
         code = code_of(script, s)
         href = cm.task_href(code, sp["title"], mdir, script)
         import play_pages
-        sp["photo"] = str((((build or {}).get("screens") or {}).get(s.get("id")) or {}).get("photo") or "")
+        sp["photo"], sp["photo_whole"] = page_photo(((build or {}).get("screens") or {}).get(s.get("id")) or {})
         out[os.path.normpath(os.path.join(mdir, "presentation", href))] = trainee_page(
             script, sp, activity_code(s), version, approved, job=play_pages.on(build), mdir=mdir, probs=probs)
         out[os.path.join(mdir, "instructor", "%s_%s_grading.html" % (m, code))] = grading_sheet(script, sp, code, version, approved)

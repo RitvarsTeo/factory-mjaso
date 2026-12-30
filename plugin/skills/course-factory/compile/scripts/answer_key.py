@@ -42,6 +42,11 @@ WORDS = {"en": {
     "timer": "When the instructor's timer ends, a page marks what was done and reports it as timed out.",
     "shown": "After each answer the page shows what was right, moves wrong cards to where they belong, and shows the "
              "feedback below.",
+    "shown_later": "After each answer the page says right or not right; a wrong answer gets its short reason. The right "
+                   "answer is not shown on the tablet: the class goes through it in the debrief.",
+    "shown_final": "The final assessment shows no answer: after each question the next one opens. The last screen shows the "
+                   "score and which questions were right, never the right answers.",
+    "why_final": "Why - for the instructor, never shown to the trainee",
     "cols": ["#", "How the trainee answers", "Question", "Right answer", "Feedback shown after the answer"],
     "sc": "Self-check {code} – {title}", "mc": "Module check", "fa": "Final assessment",
     "made": "Made from the approved content script ({m}.json, approved by {by} on {on}) by course-factory {v}. Never edit "
@@ -241,7 +246,11 @@ def key_page(script, build, mdir, version, approved, probs):
             how.append(w["grp_set"].format(name=name, counts="; ".join(
                 w["grp_pass"].format(group=groups[g], need=-(-k * pm // 100), total=k) if pm else
                 w["grp_count"].format(group=groups[g], total=k) for g, k in per.items())))
-    how += [w["timer"], w["shown"]]
+    how.append(w["timer"])
+    if any(not cm.FINAL_SET.match(c) for c in codes):
+        how.append(w["shown" if (build.get("feedback") or "").lower() == "now" else "shown_later"])
+    if any(cm.FINAL_SET.match(c) for c in codes):
+        how.append(w["shown_final"])
     m = cs.mid(script.get("module"))
     made = cs.made_from(script, approved, w, m, version)
     body = ["<!DOCTYPE html>", '<html lang="%s">' % a(code_l or "en"), "<head>",
@@ -259,7 +268,8 @@ def key_page(script, build, mdir, version, approved, probs):
             '  <div class="card key"><h3>%s</h3>' % e(w["how_h"])] + ["    <p>%s</p>" % e(x) for x in how] + ["  </div>"]
     for (slide, code, qs), name in zip(found, names):
         body += ["", "  <h2>%s</h2>" % e(name), '  <div class="scroll"><table>',
-                 "    <tr>%s</tr>" % "".join("<th>%s</th>" % e(c) for c in w["cols"])]
+                 "    <tr>%s</tr>" % "".join("<th>%s</th>" % e(c) for c in w["cols"][:-1] + [
+                     w["why_final"] if cm.FINAL_SET.match(code) else w["cols"][-1]])]
         for n, q in enumerate(qs, 1):
             b = dict(sheet.get(q["id"]) or {}, _play=pp.on(build) and not cm.FINAL_SET.match(code or ""))
             body.append('    <tr><td class="n">%d<br><small>%s</small>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (

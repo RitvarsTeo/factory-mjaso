@@ -5,7 +5,8 @@
 
 A hotspot question whose feedback lies below the screen: after Check the page scrolls the feedback into view, and the
 question's title - when title and feedback fit the screen together - stays below the sticky top bar (Gas Basic M01 m15:
-the title's top 33 px sat under the bar). Skipped (not failed) when no Chrome or Edge is found.
+the title's top 33 px sat under the bar). In a final, a sort with three boxes and a match keep every card above the Check
+bar when all are placed. Skipped (not failed) when no Chrome or Edge is found.
 """
 from __future__ import annotations
 
@@ -65,6 +66,28 @@ out.after = {hd: hd.getBoundingClientRect().top, bar: document.querySelector('.s
 """
 
 
+# a sort and a match with every card placed: no card and no place under the bar, and nothing left to scroll to
+CARDS = [tcm.FIGURE_TASKS[0],
+         {"id": "q01", "kind": "self-check", "set": "SC1", "mechanic": "categorise", "question": "Sort each finding on the simulator ship by the step of the tank preparation that was done badly, or not done.",
+          "answer": "Inerting: Methane stayed above five per cent after the last cycle; The hose was opened with gas in it\n"
+                    "Drying: Ice blocked a filter as the first LNG came in; The dew point was never written down\n"
+                    "Cool-down: A pipe flange leaked as the metal shrank; The bottom was cold and the top still warm", "feedback": "Each step has its own proof."},
+         {"id": "q02", "kind": "self-check", "set": "SC1", "mechanic": "match", "question": "Match each part of the tank connection space to what it does when the system trips.",
+          "answer": "Master gas fuel valve = Closes by itself and cuts the gas to the engine room, whatever the bridge does\n"
+                    "Bleed valve = Opens and lets the gas between the two block valves go to the vent mast\n"
+                    "Pressure build-up evaporator = Stops heating, so the pressure in the tank rises no further\n"
+                    "Bilge well sensor = Tells the control system that cold liquid lies in the well of the space", "feedback": "The trip isolates and vents."}]
+PLACED = r"""
+var c = s.querySelectorAll('.chip'), z = s.querySelectorAll('.zone'), i, r, o = {bubbles: true, button: 0};
+for (i = 0; i < c.length; i++) {
+  r = c[i].getBoundingClientRect(); o.clientX = r.left + 5; o.clientY = r.top + 5;
+  c[i].dispatchEvent(new MouseEvent('mousedown', o)); document.dispatchEvent(new MouseEvent('mouseup', o)); z[i % z.length].click();
+}
+var low = 0; [].forEach.call(s.querySelectorAll('.chip, .zone'), function (e) { low = Math.max(low, e.getBoundingClientRect().bottom + window.pageYOffset); });
+(out.cards = out.cards || []).push({placed: s.querySelectorAll('.zone .chip').length, all: c.length, low: low, dock: innerHeight - document.getElementById('dock').offsetHeight, px: parseFloat(getComputedStyle(c[0]).fontSize)});
+"""
+
+
 def check(name, ok, detail=""):
     (PASS if ok else FAIL).append(name)
     print(("  ok    " if ok else "  FAIL  ") + name + (("  -> " + str(detail)[:600]) if detail and not ok else ""))
@@ -94,6 +117,14 @@ def main():
                 p = t.get(where) or {}
                 check("%dx%d: a tall table - %s no row is under the bottom bar" % (size + ("after Check" if where == "checked" else "at the end of the page",)),
                       t.get("rows") and p.get("last", 9999) <= p.get("dock", 0) + 0.5, (t, r.get("errors")))
+        c, md = tcm.figures_course(os.path.join(tmp, "cards"), build={"module": 1, "screens": {"t01": {"try_tablet": False}}}, screens=CARDS)
+        code, out = tcm.run(tcm.COMPILE, c, "--module", "1", "--only", "tasks")
+        page = [os.path.join(md, "tasks", f) for f in os.listdir(os.path.join(md, "tasks")) if f.endswith(".html")][0]
+        for size in ((1280, 800), (1024, 768)):
+            r = tte.drive(exe, page, [[q, [["eval", PLACED]], True] for q in ("q01", "q02")], tmp, size=size, blind=True)
+            got = r.get("cards") or []
+            check("%dx%d: a final's sort and match, every card placed - none under the Check bar, none under 17 px" % size,
+                  len(got) == 2 and all(x["placed"] == x["all"] and x["low"] <= x["dock"] + 0.5 and x["px"] >= 17 for x in got), (got, r.get("errors")))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
