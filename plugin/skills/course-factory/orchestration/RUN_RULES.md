@@ -4,6 +4,17 @@ Copy this page into every run sheet. It holds for the coordinator and each modul
 
 - **The coordinator runs `scripts/run_status.py next <course>`, starts the agents it lists, and ends its turn.** A fresh
   coordinator session for each wave; it reads `working_claude/RUN_STATUS.md` and goes on from it.
+- **Only as many helpers as the computer and the allowance carry.** `hooks/limit_helpers.py` refuses the start of one too
+  many: half the processor's cores, 4 to 8, helpers of helpers counted; half of that from 60 % of the five-hour allowance,
+  2 from 85 %. The coordinator looks at the usage before each wave and at every hourly check and tells it:
+  `python hooks/limit_helpers.py usage 71 --resets 04:10`. A refused start waits or is done by the session itself; the limit
+  is raised only on the owner's word. No more modules at once than `run_status.py next` lists. A script of your own that
+  opens a hidden browser takes a slot (`browser_slots.slot()`).
+- **Faults that many modules share are looked for before the first build**, in every module at once: every old picture and
+  3D part by a picture checker, photographs shown in more than two modules, card text over a pale picture. One wrong part
+  drawn once stood in 12 modules and cost a whole extra round of builds.
+- **The quick checks come before the queue**: `precheck.py`, and `build_module.py --slides` for the slides that changed. A
+  build that stops on what they would have said holds a slot for nothing.
 - **Agents report through `run_status.py claim / done / blocked`**, never by messages between sessions. There are no
   queue sessions.
 
