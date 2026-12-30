@@ -857,7 +857,9 @@ def main(argv=None):
                 print("Stopped - other changes wait to be applied or discarded first")
                 return 1
             code = cs.cmd_propose(course, a.module, p, "fact-checker")
-            code = code or cs.cmd_apply(course, a.module, True, "fact-checker - from the course's sources")
+            if code in (0, 1):     # 1: a cut leaves a new problem - the unproven words still go, the build's checks hold the problem
+                code = cs.cmd_apply(course, a.module, True, "fact-checker - from the course's sources",
+                                    "an unattended build takes unproven words out; the problem is mended before the approval")
             return code
         print("%d slide field(s) to correct - shown to the operator first:\n    python %s propose %s --module %s --changes \"%s\" "
               "--proposed-by \"fact-checker\"" % (len(changes), os.path.join(HERE, "content_script.py"), a.course, a.module, p))

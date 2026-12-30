@@ -85,7 +85,8 @@ target a screen an earlier one added:
                                                              pass_mark (whole number 1-100), operator_facts. Anything
                                                              else (status, approved_*, module, docx_hash, screens)
                                                              is refused, exit 2. Nothing is written when an entry is refused.
-Problems the result would have that the script does not have now (validate) are listed as notes, not blocking. apply replays every change
+Problems the result would have that the script does not have now (validate) are listed as notes: propose then exits 1, and apply
+refuses (exit 1) without --despite "<reason>". apply replays every change
 the same way, refuses (exit 1) when the screens or a script field changed since the list was made, and logs one
 FEEDBACK_LOG.md row per change ("3 · M01 · q05", or "3 · M01 · script" for a script field).
 
@@ -1036,7 +1037,7 @@ def shape_problems(script):
                     probs.append("%s: a scenario has 2-4 choices, one a line - it has %d" % (sid, len(ch)))
                 if len(L("why")) != len(ch):
                     probs.append("%s: \"why\" has one line for each choice - %d choices, %d lines" % (sid, len(ch), len(L("why"))))
-                if (s.get("right") or "").strip().upper() not in letters(len(ch)):
+                if str(s.get("right") or "").strip().upper() not in letters(len(ch)):
                     probs.append("%s: \"right\" is the letter of the right choice (%s)" % (sid, ", ".join(letters(len(ch)))))
                 if not s.get("ask"):
                     probs.append("%s: a scenario asks the room something - \"ask\"" % sid)
@@ -1063,10 +1064,12 @@ def shape_problems(script):
             if not 2 <= len(L("before")) <= 4:
                 probs.append("%s: \"before\" is 2-4 short things to check, one a line" % sid)
         sh = shape_of(s)
-        if sh and sh == prev:
+        # two slides of short points in two different named layouts do not look the same
+        look = (sh, s.get("layout") if sh == "points" and s.get("layout") in LAYOUTS else None)
+        if sh and look == prev:
             probs.append("%s: the slide before it is built the same way (%s) - never the same look twice in a row (L62)" % (sid, sh))
         if k in ("slide", "task-slide", "activity"):
-            prev = sh
+            prev = look
     return probs
 
 
@@ -4416,6 +4419,9 @@ def show_pending(script, changes, notes):
         print("  - " + describe(script, ch))
     for nt in notes:
         print("  - " + nt)
+    if any(n.startswith(NEW_PROBLEMS) for n in notes):
+        print("\n  apply refuses a list with these problems: change the list and propose again, or - when the operator wants it "
+              "as it is - apply with --despite \"<their reason>\".")
     if changes and approval_note(script, changes):
         print("\n  " + approval_note(script, changes))
     print("\nShow this list to the operator. Only when they confirm:  content_script.py apply <course> --module %s --confirmed"
@@ -4628,7 +4634,9 @@ def cmd_propose(course, module, changes_file, proposed_by=None):
               "(variety is never bought by removing one). Give it another template that carries a picture; or, when the "
               "picture itself was wrong, say so with \"picture_removed_why\" on that screen's change" % ", ".join(lost))
         return 2
-    return write_pending(p, script, changes, new_problems(script, work) if changes else [], "chat", (proposed_by or "").strip() or NOT_STATED)
+    notes = new_problems(script, work) if changes else []
+    code = write_pending(p, script, changes, notes, "chat", (proposed_by or "").strip() or NOT_STATED)
+    return code or (1 if notes else 0)
 
 
 def append_feedback(course, script, changes, source, proposed_by=NOT_STATED, confirmed_by=NOT_STATED):
@@ -4662,7 +4670,7 @@ def archive_name(folder, stem, ext):
     return path
 
 
-def cmd_apply(course, module, confirmed, confirmed_by=None):
+def cmd_apply(course, module, confirmed, confirmed_by=None, despite=None):
     p = paths(course, module)
     if not confirmed:
         print("Stopped - apply needs --confirmed, and that is only given after the operator has read the list and said yes.")
@@ -4681,6 +4689,12 @@ def cmd_apply(course, module, confirmed, confirmed_by=None):
     except Stop as e:
         print("Stopped - the script changed after the list was made (%s). Read the corrections again, and show the new list." % e)
         return 1
+    broken = [n for n in pend["notes"] if n.startswith(NEW_PROBLEMS)]
+    despite = (despite or "").strip()
+    if broken and not despite:
+        print("Stopped - nothing is applied:\n  - %s\nChange the list and propose again, or - when the operator wants it as it "
+              "is - apply with --despite \"<their reason>\"." % "\n  - ".join(broken))
+        return 1
     was_approved = script.get("status") == "approved"
     for ch in pend["changes"]:                       # a picture taken away with a reason waits on the expert's sign-off
         if isinstance(ch, dict) and str(ch.get("picture_removed_why") or "").strip():
@@ -4695,7 +4709,9 @@ def cmd_apply(course, module, confirmed, confirmed_by=None):
     proposed_by = pend.get("proposed_by") or NOT_STATED
     confirmed_by = (confirmed_by or "").strip() or NOT_STATED
     append_feedback(course, script, pend["changes"], {"word": "Word file", "pdf": "PDF", "chat": "chat"}.get(pend["source"], pend["source"]),
-                    proposed_by, confirmed_by)
+                    proposed_by, confirmed_by + (", despite new problems: " + despite if broken else ""))
+    if broken:
+        pend["despite"] = despite
     os.makedirs(p["old"], exist_ok=True)
     if os.path.isfile(p["docx"]):
         shutil.move(p["docx"], archive_name(p["old"], "%s_SCRIPT" % mid(module), ".docx"))
@@ -4962,6 +4978,7 @@ def main(argv=None):
         if name == "apply":
             s.add_argument("--confirmed", action="store_true")
             s.add_argument("--confirmed-by", help="who read the list and said yes - the operator's name (default: not stated)")
+            s.add_argument("--despite", help="the reason to apply a list that would leave new problems in the script")
         if name == "approve":
             s.add_argument("--by", required=True)
             s.add_argument("--despite-findings", action="store_true",
@@ -4988,7 +5005,7 @@ def main(argv=None):
             print(BASIS_NOTE)
     return {"render": lambda: render(a.course, a.module), "check": lambda: cmd_check(a.course, a.module), "read": lambda: cmd_read(a.course, a.module, a.docx, a.pdf),
             "propose": lambda: cmd_propose(a.course, a.module, a.changes, a.proposed_by),
-            "apply": lambda: cmd_apply(a.course, a.module, a.confirmed, a.confirmed_by),
+            "apply": lambda: cmd_apply(a.course, a.module, a.confirmed, a.confirmed_by, a.despite),
             "discard": lambda: cmd_discard(a.course, a.module), "clear": lambda: cmd_clear(a.course, a.module),
             "approve": lambda: cmd_approve(a.course, a.module, a.by, a.despite_findings), "status": lambda: cmd_status(a.course, a.module),
             "readiness": lambda: cmd_readiness(a.course, a.module, a.record),

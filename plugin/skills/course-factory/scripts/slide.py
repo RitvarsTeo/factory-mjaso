@@ -192,7 +192,7 @@ def main(argv=None):
     ap.add_argument("course")
     ap.add_argument("--module", required=True, type=int)
     ap.add_argument("--slide", required=True)
-    for f in ("title", "text", "ask", "choices", "right", "reveal", "credit", "focus", "layout", "text-only-why", "by"):
+    for f in ("title", "text", "ask", "choices", "right", "reveal", "credit", "focus", "layout", "text-only-why", "by", "despite"):
         ap.add_argument("--" + f)
     ap.add_argument("--picture")
     ap.add_argument("--no-build", action="store_true")
@@ -250,13 +250,22 @@ def main(argv=None):
             os.close(fd)
             try:
                 save(chg, entries)
-                step("propose", "content_script.py", "propose", course, "--module", str(a.module), "--changes", chg,
-                     "--proposed-by", "slide.py")
+                try:
+                    step("propose", "content_script.py", "propose", course, "--module", str(a.module), "--changes", chg,
+                         "--proposed-by", "slide.py")
+                except Stop:
+                    # a list that would leave new problems goes on only with the person's reason
+                    if not (a.despite and os.path.isfile(p["pending"])):
+                        raise
+            except Stop:
+                if os.path.isfile(p["pending"]):
+                    run("content_script.py", "discard", course, "--module", str(a.module))
+                raise
             finally:
                 os.remove(chg)
             try:
                 step("apply", "content_script.py", "apply", course, "--module", str(a.module), "--confirmed",
-                     "--confirmed-by", approver or "not stated")
+                     "--confirmed-by", approver or "not stated", *(["--despite", a.despite] if a.despite else []))
             except Stop:
                 if os.path.isfile(p["pending"]):
                     run("content_script.py", "discard", course, "--module", str(a.module))
