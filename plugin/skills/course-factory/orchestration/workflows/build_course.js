@@ -8,16 +8,18 @@
  *     modules: [1, 2, 3, ...]                                   (pass 2: the module numbers to write and build)
  *     mode:    "automatic" | "manual"                           (optional: the course's own - scripts/course_mode.py)
  *     by:      "<who chose the mode>"                           (with mode)
- *     wave:    4                                                (optional: module pipelines at once)
+ *     wave:    4                                                (optional: modules finished before the next ones start)
  *     notes:   "<the operator's words for every agent>" }       (optional)
  *
  * Automatic mode: one pass from the sources to the finished course, with no stop. Manual mode: the run stops twice - with
  * the course plan, until the expert approves it, and with module 1 built, until the expert has checked it - and is run
  * again each time; it goes on where the course stands. The first module is always built alone: what its review finds
- * reaches the others through SEEN_IN_EARLIER_MODULES.md.
+ * reaches the others through SEEN_IN_EARLIER_MODULES.md and RUN_LESSONS.md. The others go in waves: no module of the next
+ * wave starts before every one of this wave is finished, and what the wave's checks found more than once is written down.
  *
- * Stage 1 (intake + KB), stage 2 (outcomes); then per module stage 2b (the photo shelf), stage 3 (script + its two
- * reviewers), stage 4 (build, which runs every check of an approval) and stage 5 (the one-sheet visual review); then stage 6
+ * Stage 1 (intake + KB), stage 2 (outcomes); then per wave: stage 2b (the photo shelf) and stage 3 (script + its two
+ * reviewers) a module, then the photographs of all of them in one go with one picture check (scripts/photo_plan.py), stage 4
+ * (build, which runs every check of an approval) and stage 5 (the one-sheet visual review) a module; then stage 6
  * for the whole course. Nothing in a run is approved in anybody's name: the finished course waits for one approval.
  */
 
@@ -40,8 +42,10 @@ const UX = A.factory ? `${A.factory}/../course-module-ux/measure/scripts` : '<th
 const AGENTS = A.factory ? `${A.factory}/../../agents` : '<the plugin folder>/agents'
 const C = `${A.master}/course`
 const NOTES = A.notes ? `\n\nTHE OPERATOR SAYS, FOR THIS RUN: ${A.notes}` : ''
-const SEEN = `\n\nSEEN IN EARLIER MODULES: if ${C}/working_claude/SEEN_IN_EARLIER_MODULES.md exists, read it first - the faults the
-visual reviewers found in the modules built before this one. This module must not have them.`
+const SEEN = `\n\nSEEN IN EARLIER MODULES: if ${C}/working_claude/RUN_LESSONS.md exists, read it first - what the finished modules' checks,
+reviews and mends found more than once, how it is avoided, and what of it stands in this module already: mend that first.
+Then ${C}/working_claude/SEEN_IN_EARLIER_MODULES.md, when it exists - the faults the visual reviewers found in the modules
+built before this one. This module must not have them.`
 const SONNET = { model: 'sonnet', effort: 'medium' }
 const two = (n) => String(n).padStart(2, '0')
 const ONE_SHELL = 'Run every command in the FOREGROUND with the longest timeout the shell allows; never end your turn while one runs.'
@@ -147,7 +151,50 @@ FACT-CHECKER:
 ${(fc && fc.said) || '(nothing returned)'}
 
 COLD TRAINEE:
-${(tr && tr.said) || '(nothing returned)'}${NOTES}`
+${(tr && tr.said) || '(nothing returned)'}${SEEN}${NOTES}`
+
+/* ---------------------------------------------------------------- 3c · the photographs of the course, once */
+const PLAN = `python "${F}/scripts/photo_plan.py"`
+const photoPlan = (failed) => `Choose the photographs of the whole course in one go, before anything is built: every slide, tile, question and
+practical that wants one, for all modules whose script is written. The script holds the rules (a source in two modules at
+most, never in neighbours; crops are one source; a question's photograph does not say its answer, and is dark and calm where
+white card text stands; its size) and refuses what breaks one: take another, never go round it. Course: ${C}
+    ${PLAN} make "${C}"                       the places by subject; what is chosen already stays, never choose it again
+    ${PLAN} offer "${C}" --library <the course's subject library id>          the course's own files and the libraries first
+    ${PLAN} offer "${C}" --library <id> --web   then the web, for the subjects with too few; again until it names none
+        (it is photo_search.py underneath: any licence, the credit kept; COMMONS BUSY means again at the end, not "none")
+    ${PLAN} offer "${C}" --subject <N> --web --words "<the thing's usual name>"     once, for a subject it found nothing for
+Open each numbered sheet ONCE. Then place by place, a slide before a question:
+    ${PLAN} pick "${C}" --photo <number> --place "M05 s07" --shows "<what is really in it>" --reads "<words and numbers one can read, or none>" --by "photos (workflow picker)"
+Each photograph goes to one place; a second place only in a module further on, when no other true one is there. People only
+with the protection the course teaches. Never one that only nearly fits. Where none is found the place gets a figure - there is no
+photograph to take:
+    ${PLAN} leave "${C}" --place "M05 s07" --why "<what was searched>"
+    ${PLAN} check "${C}"                      until it finds nothing
+${failed ? `The picture check failed these; their places are open again, and nothing else changes:\n${failed}\n` : ''}${ONE_SHELL} open = what check still names.${SEEN}${NOTES}`
+const PHOTOS = { type: 'object', required: ['open'], properties: { open: { type: 'number' }, figures: { type: 'array', items: { type: 'string' } } } }
+const photoCheck = `The one picture check of the whole course, before anything is built. You did NOT pick these. Read
+${AGENTS}/picture-checker.md for how to judge; the commands are these. Course: ${C}
+    ${PLAN} sheet "${C}"                      each picture and each shared 3D part once, with what its places name
+Look at each sheet once, and open at full size every picture you are not sure of, every question's, and every 3D part's. Then one verdict each:
+    ${PLAN} verdict "${C}" --photo <id> --checker "photo-check (workflow checker)" --sees "<..>" --match yes|partly|no --kind <..> --context <..> [--wrong gives_answer,..] --people none|protected|unprotected
+    ${PLAN} verdict "${C}" --part <3D part> --checker "photo-check (workflow checker)" --sees "<..>" --match yes|no
+A picture with several places must be right for all of them. A 3D part is right when it is built as the real thing is (a vent mast open upward, a valve on its pipe);
+a wrong one also goes to python "${F}/compile/scripts/factory_freeze.py" queue add "${C}" "<what is wrong>" --file course-visuals/kit3d. Last:
+    ${PLAN} place "${C}" --library <the course's subject library id>          the passed ones into the modules and their build sheets
+${ONE_SHELL} failed = each picture or part that does not pass, with its places and the reason.${NOTES}`
+
+/* ---------------------------------------------------------------- between two waves */
+const lessons = (mods) => `Between two waves: what the finished modules' checks, reviews and mends found more than once must not be made again.
+    python "${F}/scripts/run_status.py" found "${C}" --modules ${mods.join(',')}
+Read what it prints (and the files it names). Then add one part to ${C}/working_claude/RUN_LESSONS.md - keep the parts before it - headed exactly
+## ${mods.map((n) => `M${two(n)}`).join(', ')}
+Under it, in plain words, at most 12 lines: each fault found in two modules or more, or found once and sure to come back (a
+shared part, a template, a photograph, a wording): what it is, where, and how the next module avoids it. No fault of one module only.
+Then look through what is already made in the later modules (scripts, build sheets, figures, the photo plan) for the same
+faults, by a search and not by reading everything, and add "Already there:" with one line a module: the module, the slide or
+question, the fault. Change nothing in a module: whoever works on it next mends it first. A fault of the factory's own goes to
+python "${F}/compile/scripts/factory_freeze.py" queue add "${C}" "<finding>" --file <the factory's file>. lines = how many lessons.${NOTES}`
 
 /* ---------------------------------------------------------------- 4 · build, 5 · visual review */
 const BUILT = {
@@ -164,21 +211,23 @@ const VIS = {
   type: 'object', required: ['signed', 'fails'],
   properties: { signed: { type: 'boolean' }, fails: { type: 'array', items: { type: 'string' } }, notes: { type: 'string' } },
 }
-const pictures = (n) => `Picture pass for module ${n} of ${A.master}, before its build. Act as the visual-sourcer agent: read
-${AGENTS}/visual-sourcer.md and follow it. From the script (${C}/working_claude/script/M${two(n)}.json) list every
-slide and task that shows a thing (its "picture", "visual", a case or question about a thing, a task's rig), and find each
-picture in ONE pass: the subject libraries first - python "${F}/../course-visuals/scripts/photo_search.py" library "<words>" searches every
+const pictures = (n) => `Picture pass for module ${n} of ${A.master}, before its build. The course's photographs are chosen and in the build
+sheet: change none of them. This pass is for what the photo plan left:
+    ${PLAN} show "${C}" --module ${n}
+A place it left for "a figure" gets one: the n2d or 3D kit's own form, by ${F}/compile/BUILDER_CARD.md, named in the build sheet.
+A slide or task that shows a thing (its "picture", "visual", a case or question about a thing, a task's rig) and is in neither
+is found as the visual-sourcer agent does it (read ${AGENTS}/visual-sourcer.md), in ONE pass: the subject libraries first - python "${F}/../course-visuals/scripts/photo_search.py" library "<words>" searches every
 library on G:/My Drive/Course Libraries (aboard before ashore; add --place any for a slide that is not about a ship; one a subject check
 failed is left out) - then the course's found_sources, then the web (Wikimedia Commons, the makers' own pages) only for what the
 libraries lack, Commons only through photo_search.py search (its "COMMONS BUSY" means ask again at the end of the pass, not
 "no photo"). A web photo of any licence is used with its credit; take it with photo_search.py take ... --subject <the course's
 library id> so it joins that library (a library photo is placed with use_asset.py and its credit kept). Save each into ${C}/modules/module${two(n)}/assets/img with its credit in _photo_meta.json, and name it in the
 build sheet (${C}/working_claude/script/M${two(n)}.build.json) as the slide's "figure". Never crop by hand - the deck fits one
-image to every screen. Each photo once in the course. What is not found in about five minutes is a "photo_to_take" with the
-best stand-in. Write "picked_by": "pictures:${n} (workflow picker)" in each record. ${ONE_SHELL} found = how many placed; to_take = the slides left as photo_to_take.${SEEN}${NOTES}`
+image to every screen. A photograph for a place of the plan goes through ${PLAN} pick, so its rules hold.
+What is not found in about five minutes gets a figure: there is no photograph to take. Write "picked_by": "pictures:${n} (workflow picker)" in each record. ${ONE_SHELL} found = how many placed; figures = the slides that got a figure.${SEEN}${NOTES}`
 const PICS = {
   type: 'object', required: ['found'],
-  properties: { found: { type: 'number' }, to_take: { type: 'array', items: { type: 'string' } } },
+  properties: { found: { type: 'number' }, figures: { type: 'array', items: { type: 'string' } } },
 }
 const pictureCheck = (n) => `Subject check of the pictures of module ${n} of ${A.master}, before its build. You did NOT pick them.
 Read ${AGENTS}/picture-checker.md and follow it: ${F}/scripts/picture_check.py queue "${A.master}" --module ${n}, look at each
@@ -193,6 +242,7 @@ ${AGENTS}/scene-composer.md and follow it: it sets each scene's camera, framing 
 rendered picture of every step before it reports. If ${C}/working_claude/figures/M${two(n)} holds no .kit3d.json, change
 nothing and answer composed = 0. ${ONE_SHELL} composed = the scenes you looked at and set; problems = each part the builder
 must fix.${NOTES}`
+const LESSONS = { type: 'object', required: ['lines'], properties: { lines: { type: 'number' } } }
 const COMPOSED = {
   type: 'object', required: ['composed'],
   properties: { composed: { type: 'number' }, problems: { type: 'array', items: { type: 'string' } } },
@@ -211,7 +261,7 @@ Write your JSON exactly as the brief says to a file beside the brief (visual.jso
     python "${UX}/walk_review.py" sign-visual "${A.master}" --module ${n} --review <that file> ${builders.map((b) => `--built-by "${b}"`).join(' ')}
 signed = it exited 0 or 1. fails = each line it printed under OPEN FAILS. notes = your five notes in one line each.`
 
-async function oneModule(n) {
+async function script(n) {
   await agent(shelf(n), { label: `shelf:${n}`, phase: 'Script', schema: SHELF, ...SONNET })
   const s = await agent(write(n), { label: `script:${n}`, phase: 'Script', schema: SCRIPT })
   const [fc, tr] = await parallel([
@@ -219,7 +269,20 @@ async function oneModule(n) {
     () => agent(review(n, 'task-readiness'), { label: `cold:${n}`, phase: 'Script', model: 'sonnet' }),
   ])
   const done = await agent(carryOut(n, fc, tr), { label: `script-fix:${n}`, phase: 'Script', schema: SCRIPT })
-  if (!done || done.gates_failing) return { module: n, stage: 3, script: done || s, next: 'the script still fails its checks' }
+  return !done || done.gates_failing ? { module: n, stage: 3, script: done || s, next: 'the script still fails its checks' } : null
+}
+
+/* the photographs: chosen for all, looked at once, and once more only for what failed; what fails twice gets a figure */
+async function photographs() {
+  await agent(photoPlan(), { label: 'photos', phase: 'Script', schema: PHOTOS, ...SONNET })
+  const seen = await agent(photoCheck, { label: 'photo-check', phase: 'Script', schema: CHECKED, ...SONNET })
+  if (seen && seen.failed && seen.failed.length) {
+    await agent(photoPlan(seen.failed.join('\n')), { label: 'photos2', phase: 'Script', schema: PHOTOS, ...SONNET })
+    await agent(photoCheck, { label: 'photo-check2', phase: 'Script', schema: CHECKED, ...SONNET })
+  }
+}
+
+async function finish(n) {
   const pics = await agent(pictures(n), { label: `pictures:${n}`, phase: 'Build', schema: PICS, ...SONNET })
   const seen = await agent(pictureCheck(n), { label: `picture-check:${n}`, phase: 'Build', schema: CHECKED, ...SONNET })
   if (seen && seen.failed && seen.failed.length) {            /* one more pass of the picker for the failed ones, then a new look */
@@ -232,7 +295,7 @@ async function oneModule(n) {
   if (!b || !b.clean) return { module: n, stage: 4, build: b }
   await agent(compose3d(n), { label: `compose3d:${n}`, phase: 'Build', schema: COMPOSED, model: 'opus', effort: 'medium' })   /* the camera is an Opus job, never the builder's */
   let v = await agent(look(n, builders), { label: `visual:${n}`, phase: 'Review', schema: VIS, ...SONNET })
-  if (v && v.fails && v.fails.length) {                       /* one fix round, one more look - never a third; the slot takes the next module only after this */
+  if (v && v.fails && v.fails.length) {                       /* one fix round, one more look - never a third */
     builders.push(`fix:${n} (workflow fixer)`)
     b = await agent(build(n, v.fails.join('\n')).replace(`build:${n} (workflow builder)`, builders[1]),
       { label: `fix:${n}`, phase: 'Build', schema: BUILT, ...SONNET })
@@ -243,26 +306,29 @@ async function oneModule(n) {
   return { module: n, stage: 5, done: !!(v && v.signed && !open.length), build: b, visual: v, pictures: pics, for_operator: open }
 }
 
-let first = null
-if (A.modules.length > 1 && (gate.first_module_waits || !A.first_ok)) {      /* module 1 alone: its faults are not made again in the others */
-  first = await oneModule(A.modules[0]).catch((e) => ({ module: A.modules[0], error: String(e) }))
-  if (gate.first_module_waits) {
-    return { stopped: 'manual mode: the expert checks module 1 before any other is built', first,
-      next: `The expert opens module ${A.modules[0]}'s deck. What they change goes into the course's standards first; after their yes: course_mode.py "${C}" --first-module-ok --by "<name>", then run again with the other modules.` }
-  }
+/* one wave: its scripts, its photographs in one go, its builds and reviews - and, when another wave follows, its lessons */
+async function wave(mods, another) {
+  const failed = (n) => (e) => ({ module: n, error: String(e) })
+  const stopped = await parallel(mods.map((n) => () => script(n).catch(failed(n))))
+  const ready = mods.filter((n, i) => !stopped[i])
+  if (ready.length) await photographs()
+  const built = await parallel(ready.map((n) => () => finish(n).catch(failed(n))))
+  if (another) await agent(lessons(mods), { label: 'lessons', phase: 'Review', schema: LESSONS, ...SONNET })
+  return [...stopped.filter(Boolean), ...built]
 }
 
 const WAVE = Math.max(1, A.wave || 4)
-let free = WAVE
-const waiting = []
-async function place(work) {
-  while (free === 0) await new Promise((go) => waiting.push(go))
-  free--
-  try { return await work() } finally { free++; const next = waiting.shift(); if (next) next() }
+const results = []
+let rest = A.modules
+if (A.modules.length > 1 && (gate.first_module_waits || !A.first_ok)) {      /* module 1 alone: its faults are not made again in the others */
+  results.push(...await wave([A.modules[0]], true))
+  rest = A.modules.slice(1)
+  if (gate.first_module_waits) {
+    return { stopped: 'manual mode: the expert checks module 1 before any other is built', first: results[0],
+      next: `The expert opens module ${A.modules[0]}'s deck. What they change goes into the course's standards first; after their yes: course_mode.py "${C}" --first-module-ok --by "<name>", then run again with the other modules.` }
+  }
 }
-const results = await parallel((first ? A.modules.slice(1) : A.modules).map((n) => () => place(() => oneModule(n).catch((e) => ({ module: n, error: String(e) })))))
-
-if (first) results.unshift(first)
+for (let i = 0; i < rest.length; i += WAVE) results.push(...await wave(rest.slice(i, i + WAVE), i + WAVE < rest.length))
 
 /* ---------------------------------------------------------------- 6 · package */
 phase('Package')

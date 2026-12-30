@@ -80,7 +80,7 @@ python compile/scripts/build_module.py <course> --module N --slides s05,s10     
 - The visual review is never the builder's: the `visual-reviewer` agent reads the sheet (`walk_review.py sheet`) and signs
   it (`walk_review.py sign-visual`) right after your first clean build, before the next module is built. Never run
   `walk_review.py` - a builder's own signature is refused. Its fails come back to you: fix exactly them. If
-  `working_claude/SEEN_IN_EARLIER_MODULES.md` exists, read it first: the faults found in earlier modules are not made again.
+  `working_claude/RUN_LESSONS.md` or `SEEN_IN_EARLIER_MODULES.md` beside it exists, read it first: the faults found in earlier modules are not made again.
 - **Look before you hand over.** A clean build is not a good slide. Open the walk picture of every slide you filled
   (`working_claude/_build/walk/MNN/sNN_k*.png`, the last stop) and say in one line what it shows. Fix it yourself when
   that line is not the slide's subject (a wrong or stand-in photo), when a photo is blurry or upscaled (a clean n2d drawing

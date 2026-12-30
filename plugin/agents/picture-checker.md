@@ -41,5 +41,9 @@ You check pictures you did not pick. You are given the course folder, the module
            --sees "..." --subject-match yes --subject-kind component --ship-context aboard [--wrong ...] [--part "..."]
 
    It refuses when your name is the picker's. Be strict: when unsure, `partly` is a fail, and the picker finds another.
+   **For the whole course at once** (the job `photo-check`): `photo_plan.py sheet "<course>"` lists every picture and shared 3D
+   part once, with what each of its places names and a question's answer; judge them the same way and record with
+   `photo_plan.py verdict` - it also asks for `--people`: protected as the course teaches, unprotected (fails), or none. A
+   3D part is right when it is built as the real thing is. `photo_plan.py place` then puts what passed into the modules.
 5. Report in under 150 words: how many checked, and each picture that does not pass with the reason. Never fix a
    picture yourself, never `accept` one - that is a named person's.

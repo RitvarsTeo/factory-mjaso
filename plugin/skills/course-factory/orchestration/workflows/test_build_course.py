@@ -98,7 +98,20 @@ def main():
           'photo_search.py" library' in pics and "visual-sourcer" in pics and "Never crop by hand" in pics
           and pics.index("subject libraries first") < pics.index("then the web")
           and JS.index("agent(pictures(n)") < JS.index("agent(pictureCheck(n)") < JS.index("agent(build(n)"), pics[:200])
-    one = re.search(r"async function oneModule.*?\n\}\n", JS, re.S)
+    plan, look1, less = prompt_of("photoPlan"), prompt_of("photoCheck"), prompt_of("lessons")
+    check("the photographs are chosen in one go for the whole course: libraries, then the web, then a figure, never one to take",
+          "whole course in one go" in plan and plan.index("--library") < plan.index("--web") < plan.index("leave") and "photo_plan.py" in JS
+          and "no\nphotograph to take" in plan and "${SEEN}" in plan, plan[:300])
+    check("someone else looks at each once, 3D parts too, and only passed ones go into the modules",
+          "You did NOT pick these" in look1 and "--part" in look1 and look1.index(" verdict ") < look1.index(" place ") and "--people" in look1, look1[:300])
+    turn = re.search(r"async function wave.*?\n\}\n", JS, re.S)
+    turn = turn.group(0) if turn else ""
+    check("a wave: every script, then the photographs, then every build; its lessons before the next one starts",
+          turn and turn.index("script(n)") < turn.index("photographs()") < turn.index("finish(n)") < turn.index("agent(lessons(mods)")
+          and "i += WAVE" in JS and "await wave(rest.slice" in JS, turn)
+    check("the lessons: a part of RUN_LESSONS.md headed with the wave's modules, the later modules searched, nothing changed in them",
+          "RUN_LESSONS.md" in less and " found " in less and "Already there:" in less and "Change nothing in a module" in less, less[:300])
+    one = re.search(r"async function finish.*?\n\}\n", JS, re.S)
     one = one.group(0) if one else ""
     check("each module's own turn builds, then looks, then fixes, before it returns - the look is never left to the whole course",
           one.index("agent(build(n)") < one.index("agent(look(n") < one.index("agent(build(n, v.fails") < one.index("return { module: n, stage: 5")
@@ -106,10 +119,11 @@ def main():
     check("the look leads with gate 9 and demands the full-size check of every unit in question",
           look.index("gate 9 first") < look.index("sheet") and "for EVERY unit the sheet raises any question on" in look, look[:200])
     check("the writer, picture and builder briefs carry the list of faults seen in earlier modules",
-          all("${SEEN}" in prompt_of(k) for k in ("write", "pictures", "build")) and "SEEN_IN_EARLIER_MODULES.md" in JS)
+          all("${SEEN}" in prompt_of(k) for k in ("write", "carryOut", "pictures", "build")) and "SEEN_IN_EARLIER_MODULES.md" in JS
+          and "RUN_LESSONS.md" in JS[JS.index("const SEEN"):JS.index("const SONNET")])
     check("the package step runs the order check", 'walk_review.py" order' in JS)
     check("the first module is built alone; the run stops there for the expert in manual mode only",
-          "gate.first_module_waits" in JS and "first = await oneModule(A.modules[0])" in JS and "manual mode: the expert checks module 1" in JS)
+          "gate.first_module_waits" in JS and "await wave([A.modules[0]], true)" in JS and "manual mode: the expert checks module 1" in JS)
     check("two looks at most: one fix round, one more look", JS.count("agent(look(") == 2 and "never a third" in JS)
     check("no step approves anything in anybody's name", "A.ai" not in JS and "content_script.py\" approve" not in JS
           and "Never use --approve" in JS and "course_mode.py" in JS)
