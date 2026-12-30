@@ -507,6 +507,20 @@ def main():
         s9 = fc.status(c, 9)
         check("a verdict recorded by another role is said at once and counted by status",
               any("closer" in x and "not judged" in x for x in notes) and s9["others"] == {"closer": 1}, (notes, s9["others"]))
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
+        import build_module
+        said["module"] = 8
+        cs.save(cs.paths(c, 8)["script"], said)
+        log = os.path.join(c, "working_claude", "_build")
+        os.makedirs(log, exist_ok=True)
+        check("a module that never passed: every said sentence waits for the fact-checker", len(fc.status(c, 8)["unchecked"]) >= 2)
+        cs.save(os.path.join(log, "M08_last.json"), {"whole_inputs": "k", "slides": build_module.slide_keys(c, 8, None)})
+        s8 = fc.status(c, 8)
+        check("... on a slide unchanged since its build passed they are listed, not held",
+              len(s8["older"]) == 2 and not [x for x in s8["unchecked"] if "orange" in x], s8)
+        said["screens"][0]["title"] = "Another title"
+        cs.save(cs.paths(c, 8)["script"], said)
+        check("... and on a changed slide they are held", any("orange" in x for x in fc.status(c, 8)["unchecked"]), fc.status(c, 8))
         for key in ("knowledge_bases", "entries"):
             e = os.path.join(tmp, "joined_" + key)
             os.makedirs(os.path.join(e, "working_claude"))

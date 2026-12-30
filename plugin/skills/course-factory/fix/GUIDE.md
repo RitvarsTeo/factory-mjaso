@@ -112,6 +112,11 @@ longer fits its slide, a slide that scrolls - is named, module by module: run
 `compile/scripts/build_module.py <course> --module N` for that module alone. A module built before is not stopped there
 by the small pictures it already has: they are notes, as in the rebuild (2.65.1).
 
+**Small changes go the quick way by themselves.** For a built module that passed, `apply` + `approve` (section 2) end with its
+quick fix, and `rebuild` takes it when only single screens changed: every page that says the words is written by the ordinary
+build, and only the changed screens are measured and reviewed. Where every screen would have to be measured (below), the module
+goes the older way, and it is said. `rebuild --force` builds the whole module.
+
 **One named change in one built module** ("slide 7 says X, it should say Y", "a bigger picture on slide 4") is the
 **quick fix**, one command:
 

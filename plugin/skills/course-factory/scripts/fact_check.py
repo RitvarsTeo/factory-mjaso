@@ -755,19 +755,41 @@ def fixes(course, module):
     return changes, asks
 
 
+def built_before(course, module):
+    """{screen id} unchanged since the module's last whole build that passed - {} when there is none"""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
+    import build_module
+    was = build_module.last_full(workspace.claude_path(course, "_build"), cs.mid(module)) or {}
+    if not was.get("whole_inputs") or not was.get("slides"):
+        return set()
+    mdir = None
+    if str(module).isdigit():
+        import compile_module
+        mdir = compile_module.module_folder(course, module)[0]
+    now = build_module.slide_keys(course, module, mdir)
+    return {k for k, v in was["slides"].items() if k not in ("", "module") and now.get(k) == v}
+
+
 def status(course, module, script=None, which="all"):
     """{"claims", "judged", "unchecked": [claim texts], "unproven": [(screen, text, verdict)], "set_aside": [(screen, text,
     why)]} for the script ("script"), its figures ("figures") or both as they are now - a line set aside as no claim is
-    listed for the person, never held"""
+    listed for the person, never held. "older": what the instructor says on a screen that has not changed since the module's
+    last whole build passed, and nobody judged: that build was judged by the rule of its day, so it is listed, not held"""
     script = script or cs.load(cs.paths(course, module)["script"])
     st = load_store(course, module)
     have = st.get("claims") or {}
-    out = {"claims": 0, "judged": 0, "unchecked": [], "unproven": [], "set_aside": [], "others": {}}
+    out = {"claims": 0, "judged": 0, "unchecked": [], "unproven": [], "set_aside": [], "others": {}, "older": []}
+    same = None
     rows = (claims_of(script) if which != "figures" else []) + (figure_claims(course, module) if which != "script" else [])
     for cid, sid, field, n, text in rows:
         out["claims"] += 1
         row = have.get(cid)
         if not row or not row.get("verdict") or row.get("by") not in CARRIED_BY:   # a writer judging its own line is no check
+            if field == "notes" and not (row and row.get("verdict")):
+                same = built_before(course, module) if same is None else same
+                if sid in same:
+                    out["older"].append((sid, text))
+                    continue
             out["unchecked"].append(text)
             if row and row.get("verdict"):
                 who = str(row.get("by") or "unstated")
@@ -874,6 +896,9 @@ def main(argv=None):
           % (a.module, s["claims"], s["judged"], len(s["unchecked"]), len(s["unproven"])))
     for who, n in sorted(s["others"].items()):
         print("  %d of the not judged carry a verdict recorded by \"%s\": only the %s's verdicts count" % (n, who, CHECKER))
+    if s["older"]:
+        print("  and %d sentence(s) the instructor says on slides unchanged since the last build that passed: not judged, listed "
+              "only (next gives them to the fact-checker)" % len(s["older"]))
     for sid, text, v in s["unproven"][:20]:
         print("  %s  %-9s %s" % (sid, v, text[:110]))
     if s["set_aside"]:

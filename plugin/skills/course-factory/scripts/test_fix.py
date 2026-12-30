@@ -566,11 +566,27 @@ def quick(tmp):
               code == 0 and "(%s)" % sid in out and s["status"] == "approved" and s["approved_by"] == "Anna"
               and cs.screen_of(s, sid)["title"] == "A better title" and len(built) == 1 and built[0][1].endswith("build_module.py")
               and built[0][-3:] == ["--module", "1", "--no-course-pages"] and "written again" in out, (code, out, built))
+        # the ordinary way ends in the quick fix by itself
         passed()
+        del built[:]
+        deck = raw(fx.deck_file(mdir))
+        more = write_changes(tmp, "quick2.json", [{"module": 1, "field": sid + ".title", "new": "A third title"}])
+        quiet(fx.cmd_propose, c, more)
+        code, out = quiet(fx.cmd_apply, c, True)
+        check("apply leaves the slides of a module that passed to its quick fix, and says so",
+              code == 0 and "quick fix" in out and raw(fx.deck_file(mdir)) == deck and not built, out)
+        code, out = quiet(fx.cmd_approve, c, "Anna")
+        check("the one approval ends with the quick fix, the course's pages once", code == 0 and len(built) == 1
+              and out.count("written again") == 1 and "Now the one check" not in out, (code, out, built))
+        code, out = quiet(fx.cmd_rebuild, c, "1")
+        check("a rebuild with only single screens changed takes the quick fix", code == 0 and len(built) == 2
+              and "Quick fix of module 1" in out and "One check for the rebuilt" not in out, (code, out, built))
+        passed()
+        s = cs.load(script)
         s["screens"].append(dict(s["screens"][-1], id="s99"))
         cs.save(script, s)
         code, out = quiet(fx.cmd_quick, c, 1)
-        check("a screen added: refused, a whole build is asked for", code == 2 and "added, removed or moved" in out and len(built) == 1, out)
+        check("a screen added: refused, a whole build is asked for", code == 2 and "added, removed or moved" in out and len(built) == 2, out)
     finally:
         fx.subprocess.run, factory_freeze.factory_state = real
 

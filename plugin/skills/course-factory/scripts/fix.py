@@ -462,6 +462,7 @@ def cmd_apply(course, confirmed):
         return 2
     batch, mods = cs.load(batch_path(course)), module_dirs(course)
     hand, done, gens = [], 0, []
+    batch["quick"] = [m for m in batch["modules"] if takes_quick(course, m, mods)]
     for m in batch["modules"]:
         p = cs.paths(course, m)
         if not os.path.isfile(p["pending"]):
@@ -475,7 +476,7 @@ def cmd_apply(course, confirmed):
             continue
         script = cs.load(p["script"])
         for ch in changes:
-            if m not in mods:
+            if m not in mods or m in batch["quick"]:     # the quick fix writes every page that says the words
                 continue
             why = put_words(mods[m], ch["screen"], ch["field"], ch["new"])
             if why:
@@ -494,6 +495,9 @@ def cmd_apply(course, confirmed):
         print("  hand work: " + x)
     for x in gens:
         print("  note: " + x)
+    if batch["quick"]:
+        print("  module(s) %s: the approval below ends with their quick fix - every page that says the words, only the changed "
+              "screens measured" % ", ".join(str(m) for m in batch["quick"]))
     print("\nThe changed modules are drafts again. One approval for all of them:  fix.py approve <course> --by \"<name>\"")
     return 0
 
@@ -515,8 +519,41 @@ def cmd_approve(course, by, despite=False):
         return 1
     os.replace(batch_path(course), cs.archive_name(fix_dir(course), "batch_done", ".json"))
     print("Approved by %s: module(s) %s - one approval for the whole batch." % (by, ", ".join(str(m) for m in batch["modules"])))
-    print("Now the one check:  fix.py check <course> --kind words --modules %s" % ",".join(str(m) for m in batch["modules"]))
-    return 0
+    quick = batch.get("quick") or []
+    rest = [m for m in batch["modules"] if m not in quick]
+    if rest:
+        print("Now the one check:  fix.py check <course> --kind words --modules %s" % ",".join(str(m) for m in rest))
+    return quick_all(course, quick) if quick else 0
+
+
+def takes_quick(course, m, mods):
+    """a built module that passed, with nothing but single screens changed since: its small changes go the quick way"""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
+    import build_module
+    import factory_freeze
+    if m not in mods or has_generator(course, m):
+        return False
+    last = build_module.last_full(workspace.claude_path(course, "_build"), cs.mid(m))
+    return not why_whole(last, build_module.slide_keys(course, m, mods[m]), factory_freeze.factory_state())
+
+
+def quick_all(course, modules):
+    """the quick fix of each module, one after the other, and the course's own pages once at the end"""
+    bad = [m for m in modules if cmd_quick(course, m, pages=False)]
+    course_pages(course, modules)
+    if bad:
+        print("Not finished: module(s) %s - what stopped each is said above; then: fix.py quick <course> --module N" % ", ".join(map(str, bad)))
+    return 1 if bad else 0
+
+
+def course_pages(course, modules):
+    """the printed cards, the books and the course's pages written again, with what is open on these modules' pages"""
+    t1 = time.time()
+    code, out = run([os.path.join(os.path.dirname(HERE), "compile", "scripts", "compile_course.py"), course])
+    names = [x for m in modules for x in ("module%02d" % m, cs.mid(m))]
+    mine = [x.strip() for x in out.splitlines() if any(n in x for n in names)] if code else []
+    print("The course's pages, cards and books are written again (%.0f s).%s" % (time.time() - t1, (
+        "\n  Open on these printed pages, from before or now:" + "".join("\n  " + x for x in mine[:8])) if mine else ""))
 
 
 def cmd_sync_shared(course, confirmed, source=None):
@@ -686,6 +723,18 @@ def cmd_rebuild(course, modules, force=False):
     if not chosen:
         print("Stopped - no built module matches %s" % (modules or "(all)"))
         return 2
+    if not force:                                    # single screens changed in a module that passed: the quick fix, unasked
+        import build_module
+        logs = workspace.claude_path(course, "_build")
+        few = [m for m in chosen if takes_quick(course, m, mods) and build_module.changed_since_pass(
+            build_module.last_full(logs, cs.mid(m)), build_module.slide_keys(course, m, mods[m]))]
+        if few:
+            rc = quick_all(course, few)
+            chosen = [m for m in chosen if m not in few]
+            if not chosen:
+                upload(course)
+                return rc
+            return max(rc, cmd_rebuild(course, ",".join(str(m) for m in chosen), force))
     compile_py = os.path.join(os.path.dirname(HERE), "compile", "scripts", "compile_module.py")
     design_py = os.path.join(os.path.dirname(os.path.dirname(HERE)), "course-module-ui", "scripts", "design_system.py")
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
@@ -789,7 +838,7 @@ def why_whole(last, keys, state):
     return ""
 
 
-def cmd_quick(course, module, changes=None, confirmed=False, by=None):
+def cmd_quick(course, module, changes=None, confirmed=False, by=None, pages=True):
     """a few changed screens of a module that passed: the words (--changes, a propose list), or a picture, tap area or
     criterion already changed in the build sheet - into every page that says them, checked at every size, with only those
     screens for the reviewer. It is the ordinary build, which measures only what changed, and then the course's own pages;
@@ -845,12 +894,8 @@ def cmd_quick(course, module, changes=None, confirmed=False, by=None):
     # or an earlier verdict already prove; what is left the build's pre-check stops on, for the fact-checker
     rc = subprocess.run([sys.executable, os.path.join(compile_dir, "build_module.py"), course, "--module", str(module),
                          "--no-course-pages"]).returncode
-    if rc == 0:                                         # the same words stand in the printed cards, the books and the course's pages
-        t1 = time.time()
-        code, out = run([os.path.join(compile_dir, "compile_course.py"), course])
-        mine = [x.strip() for x in out.splitlines() if "module%02d" % module in x or cs.mid(module) in x] if code else []
-        print("The course's pages, cards and books are written again (%.0f s).%s" % (time.time() - t1, (
-            "\n  Open on this module's printed pages, from before or now:" + "".join("\n  " + x for x in mine[:8])) if mine else ""))
+    if rc == 0 and pages:                               # the same words stand in the printed cards, the books and the course's pages
+        course_pages(course, [module])
     print("(%.0f s. The reviewer looks only at what changed: walk_review.py brief above; every other signature stands.%s)" % (
         time.time() - t0, "" if cs.approved(cs.load(cs.paths(course, module)["script"])) else
         " The changed words are %s: course_mode.py <course>" % cs.course_mode.WAITING))
