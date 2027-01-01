@@ -133,6 +133,16 @@ def main():
         check("a file name with brackets in it is found, a note after it is not part of the name",
               named == ["Ship Control - Course Description (programme).docx"], named)
 
+        print("\n-- a programme file in a sub-folder of source_files")
+        c4 = course(os.path.join(tmp, "e"))
+        s4 = os.path.join(tmp, "e", "Demo", "source_files")
+        w(os.path.join(s4, "regulations", "13-51-306_Drosibas-programme.pdf"), b"reg-bytes")
+        arch4 = {"course": {"programme_file": "source_files/regulations/13-51-306_Drosibas-programme.pdf (rev 1); source_files/Old Study plan.pdf; "
+                                              "source_files/regulations/missing.pdf; source_files/../secret.pdf"}}
+        found = [os.path.relpath(p, s4).replace(os.sep, "/") for p in co.programme_documents(c4, arch4, {})]
+        check("a programme in a sub-folder is found, one directly in source_files still is, a missing one and a .. path are not",
+              found == ["regulations/13-51-306_Drosibas-programme.pdf", "Old Study plan.pdf"], found)
+
         print("\n-- a very old course: no programme.json, or no topics")
         for name, prog in (("none", None), ("empty", {"topics": {}, "main_ilos": {}})):
             c4 = course(os.path.join(tmp, "e_" + name), prog)

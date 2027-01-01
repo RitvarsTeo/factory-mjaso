@@ -28,7 +28,7 @@ import re
 BODY = {"1920x1080": (1792, 768), "1280x800": (1152, 538), "1280x720": (1165, 475), "1024x768": (901, 513)}
 TYPE_MAX = 44.0          # --lt-fs-max of a text-only template (gb_layouts.css)
 LINE = 1.32              # line height, in type sizes
-CHAR = 0.50              # mean width of a character, in type sizes (Raleway, with its space)
+CHAR = 0.50              # mean width of a character, in type sizes (Inter, with its space)
 # a row's own padding and the gap after it, in lines: a worked example's step card, a scenario's situation line, the
 # question, a choice card with its why, a part of the answer (fitted to the IT M01 measurements, within ~10 points)
 AIR = {"step": 0.9, "sit": 0.8, "ask": 0.5, "choice": 1.2, "ans": 0.1}
@@ -109,7 +109,7 @@ def estimate(screen, template="", variant="text-only"):
 COLUMN = 0.55            # under this share of the column's height, the column is mostly empty (audit_compose wordsColumn)
 COLUMN_SIZES = ("1920x1080", "1280x800")
 FIT = {"third": (0.30, 0.42), "half": (0.44, 0.56), "most": (0.56, 0.66)}   # the picture column, of the slide's width
-GROW = ((10, 1.7), (16, 1.45), (22, 1.3), (28, 1.15))       # deck_render.GROW: (words on screen at most, type grown by)
+GROW = ((16, 1.5), (22, 1.3), (28, 1.15))       # deck_render.GROW: (words on screen at most, type grown by)
 COLUMN_LAYOUTS = ("steps", "table", "case", "pins")          # deck_render.GROW_LAYOUTS less the section
 CH = 0.61                # a "ch" (deck.css max-width), in type sizes
 HEAD = 0.55              # mean width of a heading's (bolder) character, in type sizes

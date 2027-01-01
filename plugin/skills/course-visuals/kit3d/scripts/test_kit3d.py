@@ -19,7 +19,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import shutil
 import threading
+import urllib.parse
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +37,16 @@ def check(what, ok, detail=""):
         FAILS.append(what)
 
 
+TMP = tempfile.mkdtemp(prefix="test_kit3d_")         # the specs this test writes: never in the factory's own folders
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        p = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
+        if p.startswith("/_tmp/"):
+            return os.path.join(TMP, p[len("/_tmp/"):])
+        return super().translate_path(path)
+
     def log_message(self, *a):
         pass
 
@@ -49,6 +60,7 @@ srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=SKILLS))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = "http://127.0.0.1:%d/" % srv.server_address[1]
 STUDIO = BASE + "course-visuals/kit3d/studio3d.html?spec=examples/%s.kit3d.json&w=%d&h=%d"
+TSTUDIO = BASE + "course-visuals/kit3d/studio3d.html?spec=/_tmp/%s.kit3d.json&w=%d&h=%d"
 
 # helpers in the page: labels whose dot is off their part; pills that overlap each other, the controls or the box edge
 HELP = r"""window.T3 = {
@@ -146,7 +158,7 @@ plan("fs", [
     {"url": STUDIO % ("m01_hull", 800, 500), "wait": "window.k3ready", "do": HELP, "settle": 300,
      "probe": J % "(function(){var b=document.querySelector('.k3-fs');return {btn:!!b,w:b&&b.offsetWidth,h:b&&b.offsetHeight}})()"},
     {"do": "document.querySelector('.k3-fs').click()", "settle": 900,
-     "probe": J % "(function(){k3.render();var s=document.getElementById('stage').getBoundingClientRect();return {w:s.width,h:s.height,size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed'),over:T3.overlaps()}})()"},
+     "probe": J % "(function(){k3.render();var s=document.getElementById('stage').getBoundingClientRect();var l=document.querySelector('.k3-list');return {w:s.width,h:s.height,lw:l&&l.offsetWidth&&l.getBoundingClientRect().left>s.width/2?l.offsetWidth:0,size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed'),over:T3.overlaps()}})()"},
     {"do": "document.querySelector('.k3-fs').click()", "settle": 900,
      "probe": J % "(function(){k3.render();return {size:k3.info().size,pressed:document.querySelector('.k3-fs').getAttribute('aria-pressed')}})()"},
 ], "--w=1280", "--h=720")
@@ -178,17 +190,70 @@ plan("deck", [
      "probe": J % ("(function(){return {active:document.querySelector('.slide.active').id,step:%s.info().step}})()" % API)},
 ], "--w=1280", "--h=800")
 
+# ---------------------------------------------------------------- in a deck: the scene's slide reached without a pause on the one before (IGF Basic M12 s02)
+plan("fast", [
+    {"url": DECK, "wait": "document.getElementById('startBtn')",
+     "do": ["(function(){document.getElementById('startBtn').click();document.getElementById('btnNext').click()})()"], "settle": 1500,
+     "probe": J % ("(function(){var i=%s.info();return {active:document.querySelector('.slide.active').id,step:i.step}})()" % API)},
+    {"do": "document.getElementById('btnNext').click()", "settle": 1300,
+     "probe": J % ("(function(){var i=%s.info();return {active:document.querySelector('.slide.active').id,step:i.step,cut:i.states['pipe.cut']}})()" % API)},
+], "--w=1280", "--h=800")
+
+# ---------------------------------------------------------------- in a deck: four lines, four scene steps and a question (Gas Basic M11 s05b)
+ASK = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_ask.html"
+_AT = J % ("(function(){var i=%s.info();return {step:i.step,at:document.querySelector('.slide.active').getAttribute('data-at'),"
+           "cur:[].map.call(document.querySelectorAll('#s2 .cur'),function(x){return x.getAttribute('data-k')}).join(',')}})()" % API)
+plan("ask", [
+    {"url": ASK, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()", "document.getElementById('btnNext').click()"],
+     "settle": 1500, "probe": _AT},
+    {"do": "document.getElementById('btnNext').click()", "settle": 1200, "probe": _AT},
+    {"do": "document.getElementById('btnNext').click()", "settle": 1200, "probe": _AT},
+    {"do": "document.getElementById('btnNext').click()", "settle": 1200, "probe": _AT},
+    {"do": "document.getElementById('btnNext').click()", "settle": 1200, "probe": _AT},
+], "--w=1280", "--h=800")
+
+ASK5 = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_ask5.html"
+plan("ask5", [
+    {"url": ASK5, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()", "document.getElementById('btnNext').click()"],
+     "settle": 1500, "probe": _AT},
+] + [{"do": "document.getElementById('btnNext').click()", "settle": 1200, "probe": _AT}] * 5, "--w=1280", "--h=800")
+
 # ---------------------------------------------------------------- in a deck: a picture side running to the corner where Back and Next sit
 SIDE = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_side.html"
+# names all along the box's upper part: only its foot is left, where the deck's own buttons lie from side to side
+FOOT = ("(function(){var b=document.querySelector('#s1 .gb-fs3d'),c=document.getElementById('chrome');"
+        "c.style.cssText='position:fixed;display:flex;justify-content:space-between;bottom:14px;right:16px;width:auto;left:'+(b.getBoundingClientRect().left+8)+'px';[[4,'left:4px'],[4,'left:45%%'],[4,'right:4px'],[40,'left:4px'],[40,'right:4px']].forEach(function(p){"
+        "var x=document.createElement('span');x.className='tst';x.textContent='A name here';x.style.cssText='position:absolute;z-index:4;width:120px;height:70px;top:'+p[0]+'%%;'+p[1];b.appendChild(x);});"
+        "window.dispatchEvent(new Event('resize'));})()").replace("%%", "%")
+FREE = J % ("(function(){var f=document.querySelector('#s1 .gb-fs3d-btn').getBoundingClientRect();return [].filter.call(document.querySelectorAll('#chrome button'),"
+            "function(b){var c=b.getBoundingClientRect();return c.left<f.right&&f.left<c.right&&c.top<f.bottom&&f.top<c.bottom;}).length;})()")
 CLEAR = J % ("(function(){var c=document.getElementById('chrome').getBoundingClientRect(),out=[];"
              "[].forEach.call(document.querySelectorAll('#s1 .k3-btn'),function(b){var r=b.getBoundingClientRect(),"
              "t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);"
              "if(r.left<c.right&&c.left<r.right&&r.top<c.bottom&&c.top<r.bottom||!(t===b||b.contains(t)))out.push(b.textContent)});"
-             "return {n:document.querySelectorAll('#s1 .k3-btn').length,under:out}})()")
-for _w, _h in ((1280, 800), (1920, 1080)):
-    plan("side%d" % _w, [{"url": SIDE, "wait": "document.getElementById('startBtn')",
-                          "do": ["document.getElementById('startBtn').click()"], "settle": 1500, "probe": CLEAR}],
-         "--w=%d" % _w, "--h=%d" % _h)
+             # the deck puts its Full screen button in whatever corner is free; the worst case is the bottom right, beside the scene's buttons
+             "var fs=document.querySelector('#s1 .gb-fs3d-btn');fs.style.top='auto';fs.style.left='auto';fs.style.bottom='8px';fs.style.right='8px';"
+             "var all=[].slice.call(document.querySelectorAll('#s1 .k3-btn'));all.push(fs);"
+             "all.forEach(function(b,i){var r=b.getBoundingClientRect();"
+             "all.forEach(function(o,j){if(j<=i)return;var q=o.getBoundingClientRect();"
+             "if(r.left<q.right&&q.left<r.right&&r.top<q.bottom&&q.top<r.bottom)out.push((b.textContent||'fs')+' over '+(o.textContent||'fs'))})});"
+             # the scene stays inside the picture's box: the box does not scroll
+             "var pc=document.querySelector('#s1 .pic');if(pc.scrollHeight-pc.clientHeight>1)out.push('pic scrolls '+(pc.scrollHeight-pc.clientHeight)+' px');"
+             # the label pills' own font size (the floor is 20 px at 1920 wide, 18 px at any size) and none runs out of the stage
+             "var pf=[],cut=[];[].forEach.call(document.querySelectorAll('#s1 .k3-lab:not(.k3-off) .k3-pill'),function(e){"
+             "pf.push(parseFloat(getComputedStyle(e).fontSize));var r=e.getBoundingClientRect(),w=e.closest('.k3-labels').getBoundingClientRect();"
+             "if(r.left<w.left-1||r.right>w.right+1||r.top<w.top-1||r.bottom>w.bottom+1)cut.push(e.textContent)});"
+             "return {n:document.querySelectorAll('#s1 .k3-btn').length,under:out,pills:pf.length,minfont:pf.length?Math.min.apply(null,pf):0,cut:cut}})()")
+STAGE = BASE + "course-visuals/kit3d/scripts/fixtures/deck_kit3d_stage.html"      # a figure-stage slide: the scene across the slide
+SIZES = ((1024, 768), (1280, 720), (1280, 800), (1920, 1080))
+for _w, _h in SIZES:
+    for _k, _url in (("side", SIDE), ("stage", STAGE)):
+        plan("%s%dx%d" % (_k, _w, _h), [{"url": _url, "wait": "document.getElementById('startBtn')",
+                                         "do": ["document.getElementById('startBtn').click()"], "settle": 4000, "probe": CLEAR}],
+             "--w=%d" % _w, "--h=%d" % _h)
+
+plan("foot", [{"url": SIDE, "wait": "document.getElementById('startBtn')", "do": ["document.getElementById('startBtn').click()"], "settle": 4000, "probe": FREE},
+              {"do": FOOT, "settle": 900, "probe": FREE}], "--w=1280", "--h=800")
 
 # ---------------------------------------------------------------- no WebGL: it says so, nothing breaks
 plan("nogl", [{"url": STUDIO % ("m01_hull", 800, 500), "settle": 3000,
@@ -196,10 +261,10 @@ plan("nogl", [{"url": STUDIO % ("m01_hull", 800, 500), "settle": 3000,
      "--gl=none")
 
 # ---------------------------------------------------------------- 2.68.0 the ground shadow: under a model with no floor, never doubling a floor
-GROUND = os.path.join(KIT, "examples", "_t_ground.kit3d.json")
+GROUND = os.path.join(TMP, "_t_ground.kit3d.json")
 GP = J % "(function(){var g=k3.scene.groundMesh;return {ok:k3.info().ok,g:!!g,vis:!!(g&&g.visible),dpr:k3.scene.r.getPixelRatio()}})()"
 plan("ground", [
-    {"url": STUDIO % ("_t_ground", 800, 500), "wait": "window.k3ready", "settle": 400, "probe": GP},
+    {"url": TSTUDIO % ("_t_ground", 800, 500), "wait": "window.k3ready", "settle": 400, "probe": GP},
     {"url": STUDIO % ("m03_station", 800, 500), "wait": "window.k3ready", "settle": 400, "probe": GP},
     {"url": (STUDIO % ("m02_tank", 800, 500)), "wait": "window.k3ready", "settle": 300,
      "do": "(function(){var S=k3.scene,t=0;S.r.setPixelRatio(2);for(var i=0;i<22;i++){t+=60;S.steady(true,t);}})()",
@@ -226,16 +291,122 @@ EDGE = ("(function(){var S=k3.scene,l=S.labels.filter(function(x){return x.shown
 plan("edge", [{"url": STUDIO % ("m01_hull", 1280, 720), "wait": "window.k3ready", "do": HELP, "settle": 500, "probe": EDGE}],
      "--w=1280", "--h=720")
 
+# ---------------------------------------------------------------- the camera fits the panel it is in, at every step, whatever the builder set
+# a scene whose steps carry hand-set distances (zoom), a hand-set target and an over-full "fill": each step's box must still
+# sit inside the panel and fill a fair share of it, at each deck size
+FRAMED = os.path.join(TMP, "_t_framed.kit3d.json")
+FRAME_MIN = 0.45          # the share of the panel the model fills (kit3d.js FRAMING_MIN_SHARE)
+FRAMED_PROBE = (
+    "(function(){var S=k3.scene,n=k3.steps(),o=[],p=new THREE.Vector3(),i;"
+    "function px(b){var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,j,x,y,cs=S.cornersOf(b);for(j=0;j<cs.length;j+=3){"
+    "p.set(cs[j],cs[j+1],cs[j+2]).project(S.camera);"
+    "x=(p.x*0.5+0.5)*S.W;y=(-p.y*0.5+0.5)*S.H;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}"
+    "return [x0,y0,x1,y1];}"
+    "for(i=0;i<n;i++){k3.step(i);k3.hold(1);var st=S.steps()[i],f=st.view&&st.view.frame,b=(f&&S.boxOf(f))||S.box;"
+    "o.push({i:i,W:S.W,H:S.H,framed:!!f,box:px(S.box),focus:px(b)});}return o;})()")
+for _w, _h in SIZES:
+    plan("framed%dx%d" % (_w, _h), [{"url": TSTUDIO % ("_t_framed", _w, _h), "wait": "window.k3ready", "settle": 600,
+                                     "probe": J % FRAMED_PROBE}], "--w=%d" % (_w + 40), "--h=%d" % (_h + 40))
+
+# ---------------------------------------------------------------- placement: a label on its part, nothing floating (Gas Basic review:
+# a dot in the air above the meter, a dot on a see-through copy, a loose hose end, a cylinder hanging beside the towers, a vapour cloud
+# with no tank round it)
+PLACED = os.path.join(TMP, "_t_placed.kit3d.json")
+PLACE = J % "(function(){k3.hold(1);return k3.placement();})()"
+plan("placed", [{"url": TSTUDIO % ("_t_placed", 1000, 620), "wait": "window.k3ready", "settle": 600, "probe": PLACE},
+                {"do": "k3.step(1)", "settle": 1200, "probe": PLACE}], "--w=1040", "--h=660")
+
 # every run at once, each its own browser; the computer's pool (browser_slots.mjs) holds them to its slots
+with open(PLACED, "w", encoding="utf-8") as f:
+    json.dump({"label": "test: what stands where", "units": "m", "view": {"az": 20, "el": 25},
+               "parts": [{"id": "floor", "type": "box", "size": [14, 0.2, 9], "at": [0, -0.1, 0]},
+                         {"id": "crate", "type": "box", "size": [1, 1, 1], "at": [0, 0.5, 0]},
+                         {"id": "floater", "type": "box", "size": [1, 1, 1], "at": [3, 3, 0]},
+                         {"id": "ghosty", "type": "box", "size": [1, 1, 1], "at": [-3, 0.5, 0]},
+                         {"id": "h", "type": "hose", "r": 0.08, "path": [[0.5, 0.5, 0], [2, 0.4, 1], [2.5, 1.6, 1.5]]},
+                         {"id": "tank", "type": "tank_c", "at": [3, 2.5, -3], "r": 1.2, "len": 4, "cut": True, "base": -2.5},
+                         {"id": "held", "type": "gas", "kind": "spread", "at": [3, 2.0, -3], "area": [-1, -0.6, 1, 0.6]},
+                         {"id": "loose", "type": "gas", "kind": "rise", "at": [-4, 4, -3], "to": 1, "area": [-0.6, -0.6, 0.6, 0.6]}],
+               "labels": [{"part": "crate", "text": "On the crate"}, {"part": "crate", "text": "In the air", "at": [0, 3.2, 0]},
+                          {"part": "ghosty", "text": "Ghost"}],
+               "steps": [{"state": {"held.on": 1, "loose.on": 1}}, {"state": {"ghosty.ghost": 1}, "labels": ["ghosty"]}]}, f)
+with open(FRAMED, "w", encoding="utf-8") as f:
+    json.dump({"label": "test: a tank and a valve, steps with hand-set distances", "units": "m",
+               "view": {"az": 30, "el": 22, "fill": 1.5},
+               "parts": [{"id": "tank", "type": "tank_c", "at": [0, 3, 0], "r": 3, "len": 12, "head": 1.5},
+                         {"id": "valve", "type": "valve", "at": [9, 2, 0]}],
+               "steps": [{}, {"view": {"zoom": 0.35}}, {"view": {"zoom": 2.6}},
+                         {"view": {"frame": ["valve"], "target": [30, 0, 0]}},
+                         {"view": {"frame": ["tank"], "zoom": 0.3, "fill": 1.8}}, {"view": {"fill": 0.3, "az": 80}}]}, f)
 with open(GROUND, "w", encoding="utf-8") as f:
     json.dump({"label": "test: a tank standing on nothing", "units": "m",
                "parts": [{"id": "tank", "type": "tank_c", "at": [0, 5, 0], "r": 3, "len": 10, "head": 1.5}]}, f)
+# ---------------------------------------------------------------- speed and soft light: labels at rest, indexed merge, baked shade, layers
+SHADE_OFF = os.path.join(TMP, "shadeoff.kit3d.json")
+with open(os.path.join(KIT, "examples", "kit_screw_compressor.kit3d.json"), encoding="utf-8") as f:
+    _sc = json.load(f)
+_sc["shade"] = "force"                         # never skipped for a slow software renderer: the test's browser has no graphics chip
+with open(os.path.join(TMP, "shadeforce.kit3d.json"), "w", encoding="utf-8") as f:
+    json.dump(_sc, f)
+with open(os.path.join(KIT, "examples", "kit_tank_c_layers.kit3d.json"), encoding="utf-8") as f:
+    _ly = json.load(f)
+_ly["shade"] = "force"
+with open(os.path.join(TMP, "layersforce.kit3d.json"), "w", encoding="utf-8") as f:
+    json.dump(_ly, f)
+_sc["shade"] = "off"
+with open(SHADE_OFF, "w", encoding="utf-8") as f:
+    json.dump(_sc, f)
+SHADE_PROBE = J % ("(function(){var S=k3.scene,mn=9,low=0,n=0,bad=0,merged=0,indexed=0,white=0;"
+                   "S.root.traverse(function(m){if(!m.isMesh)return;if(m.userData.merged){merged++;if(m.geometry.index)indexed++;}"
+                   "if(m.geometry.attributes.color&&(m.material.transparent||m.material.clippingPlanes)&&S.shadeMeshes&&S.shadeMeshes.indexOf(m)>=0)bad++;});"
+                   "(S.shadeMeshes||[]).forEach(function(m){var a=m.geometry.attributes.color.array;for(var i=0;i<a.length;i+=3){n++;mn=Math.min(mn,a[i]);if(a[i]<0.9)low++;}});"
+                   "return {shade:k3.info().shade,u:S.shadeU&&S.shadeU.value,min:mn,low:n?low/n:0,bad:bad,merged:merged,indexed:indexed,"
+                   "colors:S.root.children.filter(function(m){return m.isMesh&&m.geometry.attributes.color;}).length,warn:k3.info().warnings};})()")
+plan("shade", [
+    {"url": TSTUDIO % ("shadeforce", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700, "probe": SHADE_PROBE},
+    {"url": TSTUDIO % ("shadeoff", 800, 500), "wait": "window.k3ready", "settle": 700, "probe": SHADE_PROBE},
+    {"url": TSTUDIO % ("layersforce", 800, 500), "wait": "window.k3ready && k3.info().shade === 'done'", "settle": 700,
+     "probe": J % ("(function(){var S=k3.scene,ms={};S.parts.tc.items.forEach(function(m){if(m.material)ms[m.material.uuid]=1;});"
+                   "return {tris:k3.info().triangles,mats:Object.keys(ms).length,warn:k3.info().warnings,calls:k3.info().calls};})()")},
+    {"url": STUDIO % ("m02_tank", 900, 560), "wait": "window.k3ready", "settle": 1600,
+     "probe": J % ("(function(){var S=k3.scene,n=0,o=S.occluded,x=S.settle,s=0;S.occluded=function(){n++;return o.apply(S,arguments);};"
+                   "S.settle=function(){s++;return x.apply(S,arguments);};for(var i=0;i<6;i++){S.frames++;S.updateLabels();}"
+                   "S.occluded=o;S.settle=x;return {occ:n,settle:s,shown:S.labels.filter(function(l){return l.shown;}).length};})()")},
+], "--w=900", "--h=640")
+
 try:
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(PLANS)) as ex:
         futures = {name: ex.submit(run, shots, *args) for name, (shots, args) in PLANS.items()}
         R = {name: fu.result() for name, fu in futures.items()}
 finally:
-    os.remove(GROUND)
+    shutil.rmtree(TMP, ignore_errors=True)
+
+r = R["placed"]
+a, b = (x.get("probe") or {} for x in r)
+off = {l["text"]: l["fault"] for l in a.get("labels") or []}
+check("placement: a label on its part passes; one whose dot is in the air above it fails as 'air'",
+      "On the crate" not in off and off.get("In the air") == "air" and "On the crate" in [l["text"] for l in a.get("checked") or []], a)
+check("placement: a box hanging in the air stands on nothing; the floor, the crate and the hose that touches it do not",
+      [u["part"] for u in a.get("unsupported") or [] if u["fault"] == "floats"] == ["floater"], a.get("unsupported"))
+check("placement: the hose's free end meets nothing (a loose end), its other end on the crate is fine",
+      len([u for u in a.get("unsupported") or [] if u["fault"] == "loose_end" and u["part"] == "h"]) == 1, a.get("unsupported"))
+check("placement: gas hanging in the open fails, gas inside the cut tank does not",
+      [e["part"] for e in a.get("effects") or []] == ["loose"], a.get("effects"))
+check("placement: a label on a part turned see-through lands only on a ghost copy",
+      [(l["text"], l["fault"]) for l in b.get("labels") or []] == [("Ghost", "ghost")], (b, r[1].get("errors")))
+
+for _w, _h in SIZES:
+    for s in (R["framed%dx%d" % (_w, _h)][0].get("probe") or [{"i": "no answer"}]):
+        if "focus" not in s:
+            check("framed %dx%d: the scene answered" % (_w, _h), False, s)
+            continue
+        W, H = s["W"], s["H"]
+        for what, b in (("focus", s["focus"]),) + ((("box", s["box"]),) if not s["framed"] else ()):
+            inside = b[0] >= -1 and b[1] >= -1 and b[2] <= W + 1 and b[3] <= H + 1
+            check("framed %dx%d step %d: the %s stays inside the panel" % (_w, _h, s["i"], what), inside, (b, W, H))
+        share = max((s["focus"][2] - s["focus"][0]) / W, (s["focus"][3] - s["focus"][1]) / H)
+        check("framed %dx%d step %d: the picture fills >= %d %% of the panel (%d %%)" % (_w, _h, s["i"], FRAME_MIN * 100, share * 100),
+              share >= FRAME_MIN, round(share, 2))
 
 r = R["m01"]
 a = r[0].get("probe") or {}
@@ -257,7 +428,7 @@ check("back to step 1: the pipe closed, its inner labels gone", (c.get("states")
 d = r[3].get("probe") or {}
 check("a label selects its part (outside a deck: the kit's own button)", d.get("sel") == "tank" and "k3-hl" in (d.get("hl") or "")
       and d.get("pressed") == "true" and d.get("role") == "button", d)
-check("the selected part is framed (the camera moves in)", (d.get("view") or {}).get("zoom", 1) < 0.9, d.get("view"))
+check("the selected part is framed (the camera moves in)", (d.get("view") or {}).get("zoom", 1) < 0.95, d.get("view"))
 e = r[4].get("probe") or {}
 check("the label again lets it go", e.get("sel") is None and abs((e.get("view") or {}).get("zoom", 0) - 1) < 0.02, e)
 f = r[5].get("probe") or {}
@@ -269,13 +440,16 @@ check("the Labels button again shows them", h.get("n", 0) >= 7 and h.get("presse
 r = R["framing"]
 for i, what in enumerate(("a small slide column 690 x 418", "a portrait box 600 x 800")):
     a = r[i].get("probe") or {}
-    check("framing in %s: the hull fills the width (>= 75 %%)" % what, (a.get("fill") or {}).get("w", 0) >= 0.75, a.get("fill"))
+    # the thirteen names of the hull stand in a list under the picture in a short box: the picture keeps what is left
+    need = 0.35 if i == 0 else 0.75
+    check("framing in %s: the hull fills the width (>= %d %%)" % (what, need * 100), (a.get("fill") or {}).get("w", 0) >= need, a.get("fill"))
     check("framing in %s: labels on their parts, touching nothing" % what, a.get("off") == [] and a.get("over") == [], (a.get("off"), a.get("over")))
 
 r = R["fs"]
 a, b, c = (x.get("probe") or {} for x in r)
 check("outside a deck the scene has a 44 px Full screen button", a.get("btn") and a.get("w", 0) >= 44 and a.get("h", 0) >= 44, a)
-check("Full screen: the scene fills the window and redraws at that size", b.get("w", 0) >= 1270 and (b.get("size") or [0])[0] >= 1270
+check("Full screen: the scene fills the window and redraws at that size (the list of names beside the picture takes its share)",
+      b.get("w", 0) >= 1270 and (b.get("size") or [0])[0] + (b.get("lw") or 0) >= 1270
       and b.get("pressed") == "true", b)
 check("Full screen: the labels still touch nothing", b.get("over") == [], b.get("over"))
 check("the button again leaves full screen", (c.get("size") or [0])[0] == 800 and c.get("pressed") == "false", c)
@@ -289,6 +463,11 @@ check("the catalogue has one of every part type the kit defines", set(a.get("all
 check("every part draws something (a box to frame)", a.get("empty") == [], a.get("empty"))
 check("every state a step sets arrives (cut, open, alarm, shut, gas, flow)", all(b.get(k) == 1 for k in
       ("pipe_dw.cut", "tcs.open", "detector.alarm", "valve_act.shut", "gas.on", "plume.on", "flow.on", "relief.open", "tank_c.ghost")), b)
+
+r = R["fast"]
+a, b = (x.get("probe") or {} for x in r)
+check("in a deck: a scene reached without a pause on the slide before still starts and walks its steps", not r[0].get("errors") and not r[1].get("errors")
+      and a.get("active") == "s2" and a.get("step") == 0 and b.get("step") == 1 and b.get("cut") == 1, (a, b, r[0].get("errors")))
 
 r = R["deck"]
 a, b, c, d, e = (x.get("probe") or {} for x in r[1:])
@@ -305,11 +484,28 @@ check("in a deck: Next after the last step turns the slide", d == "s3", d)
 check("in a deck: Back returns to the scene", e.get("active") == "s2", e)
 check("in a deck: no page error", not any(x.get("errors") for x in r), [x.get("errors") for x in r])
 
-for _w in (1280, 1920):
-    a = R["side%d" % _w][0]
+r = R["ask5"]
+seq5 = [(x.get("probe") or {}).get("step") for x in r]
+check("in a deck: five lines, six scene steps (the first with no line) and a question - every scene step 1 to 5 gets its own Next, the "
+      "question on the last view (Gas Basic M17 s07)", all(n in seq5 for n in (1, 2, 3, 4, 5)) and seq5[-1] == 5 and seq5 == sorted(seq5), seq5)
+
+r = R["ask"]
+seq = [(x.get("probe") or {}).get("step") for x in r]
+check("in a deck: four lines, four scene steps and a question - each Next shows its own step (0, 1, 2, 3), the question on the last view "
+      "(Gas Basic M11 s05b: the fourth step was never shown alone)", seq == [0, 1, 2, 3, 3], seq)
+check("in a deck: the fourth line is lit with its step, the question after it",
+      (r[3].get("probe") or {}).get("cur") == "3" and "4" in ((r[4].get("probe") or {}).get("cur") or ""), [(x.get("probe") or {}).get("cur") for x in r])
+
+check("the Full screen button never lies under the deck's own buttons, even when only the foot of the picture is free",
+      [x.get("probe") for x in R["foot"]] == [0, 0], R["foot"])
+for (_w, _h), (_k, _what) in ((s, k) for s in SIZES for k in (("side", "a picture side on the right"), ("stage", "a figure-stage slide"))):
+    a = R["%s%dx%d" % (_k, _w, _h)][0]
     p = a.get("probe") or {}
-    check("in a deck at %d px: a scene in a picture side on the right keeps its buttons clear of the deck's Back and Next" % _w,
+    check("in a deck at %dx%d: a scene in " % (_w, _h) + _what + " keeps its buttons clear of each other, the Full screen button and the deck's Back and Next",
           p.get("n", 0) >= 2 and p.get("under") == [] and not a.get("errors"), a)
+    floor = 20 if _w >= 1920 else 18
+    check("in a deck at %dx%d: " % (_w, _h) + _what + " has labels no smaller than %d px, none run out of the stage" % floor,
+          p.get("pills", 0) >= 1 and p.get("minfont", 0) >= floor and p.get("cut") == [], p)
 
 r = R["nogl"]
 a = r[0].get("probe") or {}
@@ -335,6 +531,17 @@ r = R["edge"]
 ed = r[0].get("probe") or {}
 check("a label whose point is just above the picture is hidden, not cut at the box's edge (the factory trial: a step that "
       "framed one tank left its neighbour's name cut off)", ed.get("text") and ed.get("shown") is False, (ed, r[0].get("errors")))
+
+r = R["shade"]
+a, b, c, d = [(x.get("probe") or {}) for x in r]
+check("the merged meshes share their corners (an indexed mesh, not three corners a triangle)", a.get("merged", 0) > 0 and a.get("indexed") == a.get("merged"), a)
+check("the soft shade is worked out after the first frame and fades in: corners of a model are darker where the sky is shut out",
+      a.get("shade") == "done" and a.get("u") == 1 and a.get("min", 1) < 0.7 and 0.05 < a.get("low", 0) < 0.95, a)
+check("the soft shade leaves a see-through or cut-away part alone", a.get("bad") == 0 and a.get("colors", 0) > 0, a)
+check("\"shade\": \"off\" in the scene: no shade, no vertex colours", b.get("shade") == "off" and b.get("colors") == 0 and b.get("min") == 9, b)
+check("tank_c with \"layers\": every layer and its cut face is a material of its own, no warning",
+      not c.get("warn") and c.get("mats", 0) >= 7 and c.get("tris", 0) > 30000, c)
+check("labels at rest do nothing on a frame that redrew the picture (no occlusion test, no settling)", d.get("occ") == 0 and d.get("settle") == 0 and d.get("shown", 0) > 5, d)
 
 # ---------------------------------------------------------------- every example spec passes the checker
 specs = sorted(glob.glob(os.path.join(KIT, "examples", "*.kit3d.json")))

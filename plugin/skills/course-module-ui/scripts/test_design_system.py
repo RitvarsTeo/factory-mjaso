@@ -290,6 +290,11 @@ def main():
               os.path.exists(os.path.join(m, "assets", "gb_deck.js")))
         code, out = tool("install", m, "--update")
         check("--update restores the factory's file", states(m)[1]["deck.css"] == "OK", out)
+        old = os.path.join(m, "assets", "raleway-variable.ttf")
+        open(old, "wb").write(b"x")
+        tool("install", m, "--update")
+        check("the retired Raleway file is taken out of a module on an update, Inter is in", not os.path.exists(old)
+              and os.path.exists(os.path.join(m, "assets", "inter-variable.ttf")))
 
         print("\n-- a copy the factory has since improved is OUTDATED, not CHANGED")
         recp = os.path.join(tmp, "course", "working_claude", "modules", "m1", "design_system.json")
@@ -406,11 +411,16 @@ def main():
     deck_css = io.open(DECK_CSS, encoding="utf-8").read()
     bare = re.sub(r"/\*.*?\*/", "", deck_css, flags=re.S)
     tok = io.open(TOKENS, encoding="utf-8").read()
-    check("tokens.css holds the brandbook: Navy #0A2463, Blue #53A7DB, Raleway",
-          "--navy:#0A2463" in tok and "--blue:#53A7DB" in tok and '"Raleway"' in tok)
+    check("tokens.css holds the brandbook: Navy #0A2463, Blue #53A7DB, Inter",
+          "--navy:#0A2463" in tok and "--blue:#53A7DB" in tok and '"Inter"' in tok and "Raleway" not in tok)
     check("deck.css writes no colour of its own - every one is a tokens.css name",
           not re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", bare), re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", bare)[:5])
     check("a dark slide stands on Navy, never Pitch Black", ".slide.dark{background:var(--navy)" in bare)
+    white_cap = re.search(r'\.L-section\[data-share="most"\]:not\(\.dark\) \.cap\{([^}]*)\}', bare)
+    check("a light section slide with its figure as ground: the white caption block gives its words a dark colour "
+          "(they inherited the dark block's white: Gas Basic M04 s01 was white on white)",
+          bool(white_cap) and "background:var(--white)" in white_cap.group(1) and re.search(r"(?<!-)color:var\(--(ink|navy)\)", white_cap.group(1)),
+          white_cap.group(1) if white_cap else "no rule")
     check("no gradient, no drop shadow, no !important in the deck",
           not re.search(r"gradient\(|box-shadow:(?!\s*none)|!important", bare))
     body = json.load(io.open(os.path.join(SKILLS, "course-module-ux", "measure", "knowledge", "floor.json"),

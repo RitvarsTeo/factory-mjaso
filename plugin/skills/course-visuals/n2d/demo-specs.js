@@ -1480,5 +1480,32 @@ window.N2D_DEMOS = [
     {"line": 5, "mark": 8}
    ]
   }
+ },
+ {
+  "topic": "Project management",
+  "title": "Remove an over-allocation",
+  "lines": [
+   "The fitter has 8 hours a day.",
+   "Days 2 and 3 book 16 hours: twice the capacity.",
+   "Move the second task to start on day 4."
+  ],
+  "spec": {
+   "form": "bars",
+   "say": "On days 2 and 3 the fitter is booked for 16 hours against a capacity of 8.",
+   "y": {"name": "Hours booked", "unit": "h"},
+   "limit": {"value": 8, "name": "Capacity"},
+   "bars": [
+    {"id": "d1", "name": "Day 1", "value": 8},
+    {"id": "d2", "name": "Day 2", "value": 16},
+    {"id": "d3", "name": "Day 3", "value": 16},
+    {"id": "d4", "name": "Day 4", "value": 8},
+    {"id": "d5", "name": "Day 5", "value": 6}
+   ],
+   "steps": [
+    {"line": 1, "show": 1},
+    {"line": 2, "show": 5, "mark": ["d2", "d3"], "tag": {"d2": "Two tasks, one day"}},
+    {"line": 3, "show": 5, "tag": {"d4": "Second task moves here"}}
+   ]
+  }
  }
 ];

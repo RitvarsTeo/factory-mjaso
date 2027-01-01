@@ -78,11 +78,26 @@ def main():
           and not b.figures_only_round(["figures"], True, last, "k1")
           and not b.figures_only_round([], False, last, "k1")
           and not b.figures_only_round(["figures"], False, {}, "k1"))
+    two = [(1280, 800), (1024, 768)]
+    check("--slides: a slide with a 3D scene is judged at all four build sizes (the framing check), the others at the two",
+          b.sizes_for_slides(two, ['<section><div data-kit3d="#k"></div></section>']) == two + [(1280, 720), (1920, 1080)]
+          and b.sizes_for_slides(two, ["<section>words</section>"]) == two)
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        seen_pages = []
+        got = b.audit_in_memory("<html></html>", tmp, [(1280, 800)], {0},
+                                lambda page, size, only: seen_pages.append(os.path.isfile(page)) or ({}, ""))
+        check("--slides: a module with no presentation folder yet is laid out all the same (the folder is made, nothing is left in it)",
+              seen_pages == [True] and len(got) == 1 and os.path.isdir(os.path.join(tmp, "presentation"))
+              and not os.listdir(os.path.join(tmp, "presentation")), (seen_pages, got))
     changed_part()
+    shared_clean_part()
     stale_answer_part()
+    timeout_part()
     blanks_part()
     stages_part()
     quick_part()
+    slides_part()
     retry_part()
     review_part()
     long_part()
@@ -149,6 +164,17 @@ def loop_part():
         b.main(["c", "--module", "1"])
         b.build = real_build
         check("main removes them again whatever the build did", os.listdir(pres) == ["index.html"], os.listdir(pres))
+        import subprocess
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            held = "_slides_drawing_%d.html" % other.pid
+            io.open(os.path.join(pres, held), "w", encoding="utf-8").write("<p>x</p>")
+            gone = b.sweep_temp_pages("c", 1)
+            check("... a working page of another process that still runs is left to it (a slide check beside a build)",
+                  gone == 0 and held in os.listdir(pres), os.listdir(pres))
+            os.remove(os.path.join(pres, held))
+        finally:
+            other.kill()
         cm_.module_folder = orig
         master = os.path.join(tmp_c, "master")      # a master folder (its knowledge base beside course\), as an operator passes it
         os.makedirs(os.path.join(master, "KNOWLEDGE_BASE"))
@@ -250,12 +276,12 @@ def draft_part():
     check("the task pages are walked in a draft too (not only when the script is approved)",
           "walking = not (slots_left or o.no_walk)\n" in src, "")
     check("... and a draft is still never walked by the gate, nor passed: it stays a FAIL with the approval among its fails",
-          "skip=bool(slots_left) or o.no_walk or o.draft or o.quick or bool(changed))" in src)
+          "skip=bool(slots_left) or o.no_walk or o.draft or o.quick)" in src)
 
 
 def draft_stop_part():
-    """a build without --draft of a script that is not approved stops in the first second (SCMA: it failed the compile and
-    the words check after minutes)"""
+    """a build without --draft of a script nobody approved runs the approval's checks in the first second; one that fails them
+    is not built (it failed the compile and the words check after minutes). What passes: test_course_mode.py"""
     import json
     import shutil
     import subprocess
@@ -272,9 +298,8 @@ def draft_stop_part():
         script = {"module": 1, "status": "draft", "screens": [{"id": "s01", "text": "A"}]}
         io.open(path, "w", encoding="utf-8").write(json.dumps(script))
         said = b.draft_stop(course, 1) or ""
-        check("a draft script: 'script is draft - approve first' with the approve command",
-              "script is draft - approve first" in said and "content_script.py approve" in said and "--module 1" in said
-              and "not approved" in said and "--draft" in said, said)
+        check("a draft script that fails its checks: stopped, with what it fails on and the way to a preview",
+              said.startswith("Stopped - the script of M01 has not passed its checks") and "Stage 2" in said and "--draft" in said, said)
         script.update(status="approved")
         script["approved_hash"] = cs.content_hash(script)
         io.open(path, "w", encoding="utf-8").write(json.dumps(script))
@@ -282,12 +307,12 @@ def draft_stop_part():
         script["screens"][0]["text"] = "A changed"
         io.open(path, "w", encoding="utf-8").write(json.dumps(script))
         said = b.draft_stop(course, 1) or ""
-        check("... changed since its approval: stopped too", "approve first" in said and "changed since its approval" in said, said)
+        check("... changed since its approval: stopped too", "has not passed its checks" in said, said)
         t = time.time()
         p = subprocess.run([sys.executable, os.path.join(HERE, "build_module.py"), course, "--module", "1", "--inner", "--no-pull"],
                            capture_output=True, text=True, encoding="utf-8", timeout=120)
         check("the build stops on it before anything is built (exit 2, in seconds)",
-              p.returncode == 2 and "script is draft - approve first" in p.stdout and time.time() - t < 30
+              p.returncode == 2 and "has not passed its checks" in p.stdout and time.time() - t < 30
               and not os.path.isdir(os.path.join(course, "working_claude", "_build")),
               (p.returncode, p.stdout[-300:], p.stderr[-300:]))
     finally:
@@ -343,6 +368,31 @@ def pull_part():
         check("a layout round of a build already pulled does not pull again", len(seen) == n, out)
     finally:
         course_portal.cmd_pull = real
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def timeout_part():
+    """the compile's time limit grows with the 3D stills it has to draw; CF_COMPILE_TIMEOUT still wins"""
+    import tempfile
+    import shutil
+    import test_compile_module as tcm
+    tmp = tempfile.mkdtemp(prefix="bm_limit_")
+    had = os.environ.pop("CF_COMPILE_TIMEOUT", None)
+    try:
+        q = {"id": "q01", "kind": "self-check", "set": "SC1", "mechanic": "single_choice", "question": "Which is it?",
+             "options": ["One", "Two"], "correct": "A", "feedback": "It is one.", "visual": "a scene"}
+        c, md = tcm.new_course(tmp, tcm.script(screens=[
+            {"id": "t01", "kind": "task-slide", "opens": "SC1", "title": "Self-check 1", "text": "Now.", "minutes": 4}, q]))
+        check("a module with no 3D still to draw: 900 s", b.compile_timeout(c, 1) == 900, b.compile_timeout(c, 1))
+        tcm.build_of(c, lambda s: s["screens"].update(q01={"figure": "q01.kit3d.json"}))
+        open(os.path.join(b.workspace_figdir(c, 1), "q01.kit3d.json"), "w", encoding="utf-8").write('{"parts": [{"type": "box"}]}')
+        check("... one still to draw: 60 s more", b.compile_timeout(c, 1) == 960, b.compile_timeout(c, 1))
+        os.environ["CF_COMPILE_TIMEOUT"] = "1234"
+        check("... CF_COMPILE_TIMEOUT wins when set", b.compile_timeout(c, 1) == 1234, b.compile_timeout(c, 1))
+    finally:
+        os.environ.pop("CF_COMPILE_TIMEOUT", None)
+        if had:
+            os.environ["CF_COMPILE_TIMEOUT"] = had
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -432,6 +482,12 @@ def blanks_part():
         check("... and so does a walk review signed since the answer (the answer says where the review stands)",
               time.time() - t >= 6 and "nothing changed" not in p5.stdout, (p5.returncode, p5.stdout))
         os.remove(rv)
+        was = b.state_key(c, 1, [])
+        import picture_check
+        picture_check.save(c, "M01", {"assets/img/x.jpg": {"subject_match": "yes"}})
+        check("... and so does a new verdict on a picture: the failure it mends is not repeated without --full",
+              b.state_key(c, 1, []) != was)
+        os.remove(picture_check.store_path(c, "M01"))
         tcm.build_of(c, lambda s: s["screens"]["s04"].update(declined_3d="the operator keeps the flat drawing"))
         check("a 3D scene declined with the operator's reason is no blank", [x[0] for x in b.starter_blanks(c, 1)] == [["s01"], ["q02"]],
               b.starter_blanks(c, 1))
@@ -541,8 +597,11 @@ def streak_part():
     after = json.load(io.open(path, encoding="utf-8"))
     check("a finding a build does not print starts again; a clean build starts every count again",
           not any("s02" in k for k in after) and b.streak(path, []) == {} and b.stop_lines({}, "M02") == [], after)
+    note = "  (3 of the findings above concern the course's own pages or another module - the check after assembly's)"
+    check("the answer's own note on findings that are another check's is no key", b.finding_keys(say + [note]) == keys,
+          b.finding_keys(say + [note]))
     # 2.150.3 - a --draft build always says the script is not approved: that finding is expected, never counted
-    dsay = ["COMPILE - 1 problem(s) to fix:", "  - the script is not approved - what was built is a preview only, never handed over",
+    dsay =["COMPILE - 1 problem(s) to fix:", "  - the script is not approved - what was built is a preview only, never handed over",
             "WORDS (instructor) - 1 problem(s):", "  - the content script of module 1 is not approved (or changed after approval) - "
             "the slides must be built from an approved script (L29)", "  - slide s03 (Slide 3): small text 11 px"]
     dkeys = b.finding_keys(dsay, True)
@@ -559,56 +618,135 @@ def streak_part():
 
 
 def changed_part():
-    """after a whole PASS a one-slide fix is a changed-slides build (owner, 2026-12-08: a one-slide fix cost a full 3-5 min
-    build and a full walk review); the walk review is signed only on a whole build"""
+    """a fix after a PASS is one build, and that build can be signed: every build is whole, and the clean lists leave it only
+    the changed slides to measure"""
+    import io
     import json
     import shutil
     import tempfile
     import content_script as cs
     import compile_module as cm
-    keys = {"": "mod", "s01": "a", "s02": "b", "s03": "c"}
+    keys = {"module": "mod", "s01": "a", "s02": "b", "s03": "c"}
     passed = {"whole_inputs": "k1", "slides": keys, "files": ["x"]}
-    check("one slide's script entry, build-sheet entry or picture changed since the whole PASS: only it is rebuilt and checked",
-          b.changed_since_pass(passed, dict(keys, s02="b2")) == ["s02"])
-    check("... nothing changed: an empty list (the normal build runs)", b.changed_since_pass(passed, dict(keys)) == [])
-    check("... a whole build when there is no whole PASS, a slide was added, removed or moved, or the module's own fields changed",
+    check("the screens changed since the last PASS are named one by one", b.changed_since_pass(passed, dict(keys, s02="b2")) == ["s02"]
+          and b.changed_since_pass(passed, dict(keys)) == [])
+    check("... not when nothing passed, a screen was added, removed or moved, or the module's own fields changed",
           b.changed_since_pass({}, keys) is None and b.changed_since_pass(dict(passed, whole_inputs=""), keys) is None
           and b.changed_since_pass(passed, dict(keys, s04="d")) is None
-          and b.changed_since_pass(passed, {"": "mod", "s02": "b", "s01": "a", "s03": "c"}) is None
-          and b.changed_since_pass(passed, dict(keys, **{"": "mod2"})) is None)
-    check("a whole PASS records its inputs, each slide's key and the files; any other build carries the record over",
+          and b.changed_since_pass(passed, {"module": "mod", "s02": "b", "s01": "a", "s03": "c"}) is None
+          and b.changed_since_pass(passed, dict(keys, module="mod2")) is None)
+    check("... a record of an older build, whose module part held the approval too, still names the screens",
+          b.changed_since_pass(dict(passed, slides={"": "old", "s01": "a", "s02": "x", "s03": "c"}), keys) == ["s02"])
+    check("a whole PASS records its inputs, each screen's key and the files; any other build carries the record over",
           b.whole_record({}, "k2", keys, True, ["s", "b"]) == {"whole_inputs": "k2", "slides": keys, "files": ["s", "b"]}
           and b.whole_record(passed, "k3", dict(keys, s01="z"), False, ["s", "b"]) == passed)
-    line = b.changed_line("M02", ["s16"], list(b.ALWAYS_SIZES), 70.0, 2)
-    check("a changed-slides build that passed is never a PASS line: it names the slides and asks for one whole build before "
-          "signing", line.startswith("CHANGED CLEAN M02") and "s16" in line and "--whole" in line and "NOT SIGNABLE" in line
-          and "1920x1080" in line, line)
     tmp = tempfile.mkdtemp(prefix="bm_keys_")
     try:
         course = os.path.join(tmp, "c")
         os.makedirs(os.path.dirname(cs.paths(course, 1)["script"]), exist_ok=True)
         mdir = os.path.join(tmp, "module01")
         os.makedirs(os.path.join(mdir, "assets", "img"))
-        io.open(os.path.join(mdir, "assets", "img", "p.jpg"), "wb").write(b"one")
-        script = {"module": 1, "screens": [{"id": "s01", "text": "A"}, {"id": "s02", "text": "B"}]}
-        sheet = {"module": 1, "screens": {"s02": {"figure": "assets/img/p.jpg"}}}
-        io.open(cs.paths(course, 1)["script"], "w", encoding="utf-8").write(json.dumps(script))
-        io.open(cm.build_path(course, 1), "w", encoding="utf-8").write(json.dumps(sheet))
-        k1 = b.slide_keys(course, 1, mdir)
-        io.open(os.path.join(mdir, "assets", "img", "p.jpg"), "wb").write(b"two")
-        k2 = b.slide_keys(course, 1, mdir)
-        script["screens"][0]["text"] = "A2"
-        io.open(cs.paths(course, 1)["script"], "w", encoding="utf-8").write(json.dumps(script))
-        k3 = b.slide_keys(course, 1, mdir)
-        check("a slide's key changes with its picture file and with its own words, and with nothing else's",
-              list(k1) == ["", "s01", "s02"] and k1["s01"] == k2["s01"] and k1["s02"] != k2["s02"]
-              and k3["s01"] != k2["s01"] and k3["s02"] == k2["s02"] and k1[""] == k3[""], (k1, k2, k3))
+        photo = os.path.join(mdir, "assets", "img", "p.jpg")
+        script = {"module": 1, "status": "draft", "screens": [{"id": "s01", "text": "A"}, {"id": "q01", "text": "B"}]}
+        sheet = {"module": 1, "screens": {"q01": {"play": {"step_photos": ["assets/img/p.jpg"]}}}}
+
+        def now(photo_is, **more):
+            for path, x in ((cs.paths(course, 1)["script"], dict(script, **more)), (cm.build_path(course, 1), sheet)):
+                with io.open(path, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(x))
+            with io.open(photo, "wb") as f:
+                f.write(photo_is)
+            return b.slide_keys(course, 1, mdir)
+        k1, k2 = now(b"one"), now(b"two")
+        check("a screen's key changes with its picture file, at any depth of its build-sheet entry, and no other screen's does",
+              list(k1) == ["module", "s01", "q01"] and k1["s01"] == k2["s01"] and k1["q01"] != k2["q01"], (k1, k2))
+        whole = [(now(b"two", **more), b.inputs_key(course, 1))[1] for more in (
+            {"status": "checked", "checked_on": "d", "checked_hash": "x"}, {"status": "approved", "approved_hash": "x", "approved_by": "A"},
+            {"status": "approved", "title": "T"})]
+        check("... nor does it make a passed module one to build again; a changed word does", whole[0] == whole[1] != whole[2], whole)
+        k3 = now(b"two", status="approved", approved_hash="x", approved_by="A", since_approval=[{"n": 1}])
+        check("an approval changes no key; the module's title does", k3 == k2 and now(b"two", title="T")["module"] != k2["module"], (k2, k3))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     src = io.open(b.__file__, encoding="utf-8").read()
-    check("a changed-slides build measures every size in one wave and leaves the course pages, the package and the walk "
-          "to the whole build", "if every_size(o.quick):" in src and "not fast and not changed" in src
-          and "fast or changed" in src and "o.quick or bool(changed)" in src, "")
+    check("no build leaves out the package or the walk step because only some slides changed",
+          "NOT SIGNABLE" not in src and "bool(changed)" not in src and "pkg_cmd = None if fast else" in src)
+
+
+def shared_clean_part():
+    """the layout check before an approval and the build's audits keep one list of clean slides: what one has measured, the
+    other does not measure again"""
+    import tempfile
+    print("-- one measurement for the approval and the build")
+    if b.MEASURE not in sys.path:
+        sys.path.insert(0, b.MEASURE)
+    import run_audits as ra
+    from pathlib import Path
+    page = "<html><body><main>%s</main></body></html>"
+    words = {"s01": "A", "s02": "B", "s03": "C"}
+
+    def deck():
+        return page % "".join('<section class="slide" id="%s">%s</section>' % kv for kv in words.items())
+
+    asked, broken = [], set()
+
+    def audit(path, size, only):
+        asked.append((size, list(only)))
+        bad = [{"slide": k + 1} for k in only if k in broken]
+        return {n: {"res": {"slidesTotal": 3, "screens": 3, "failingSlides": bad if n == "deck" else []},
+                    "exit": 1 if bad and n == "deck" else 0} for n, _, _ in ra.PROBES}, ""
+
+    audit.prints = lambda path: ra.prints(Path(path), sys.executable, 240000, "0")
+    sizes = [(1280, 800), (1024, 768)]
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = os.path.join(tmp, "M01_audits_clean.json")
+
+        def run(only=(0, 1, 2)):
+            del asked[:]
+            return b.audit_in_memory(deck(), tmp, sizes, only, audit, cache)
+
+        run()
+        check("the first check measures every slide at both sizes", sorted(asked) == [((1024, 768), [0, 1, 2]), ((1280, 800), [0, 1, 2])], asked)
+        got = run()
+        check("... the same words again: no browser, and no finding", not asked and [r for _, r, _ in got] == [{}, {}]
+              and b.slide_audit(got, deck()) == {}, (asked, got))
+        store = ra.check_cache.Cache(cache)
+        os.makedirs(os.path.join(tmp, "presentation"), exist_ok=True)
+        built = os.path.join(tmp, "presentation", "index.html")
+        with open(built, "w", encoding="utf-8", newline="\n") as f:
+            f.write(deck())
+        fps = ra.prints(Path(built), sys.executable, 240000, "0")
+        check("... and the build's own audit takes all of them as clean",
+              all(store.clean(*u) for size in sizes for u in ra.size_units(fps, size)), store.data)
+        words["s02"] = "B2"
+        broken.add(1)
+        run()
+        check("one slide's words changed: only that slide is measured", sorted(asked) == [((1024, 768), [1]), ((1280, 800), [1])], asked)
+        run()
+        check("... a slide that failed is measured again every time, never noted as clean",
+              sorted(asked) == [((1024, 768), [1]), ((1280, 800), [1])], asked)
+
+
+def slides_part():
+    """--slides says what it found: all fit, or which slides do not; an empty picture stops it (exit 2)"""
+    import build_module as b
+    import test_compile_module as tcm
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="bm_slides_")
+    real = b.drawing_findings
+    try:
+        c, _ = tcm.new_course(tmp, tcm.script())
+        said = lambda found: (setattr(b, "drawing_findings", lambda *a: found), b.check_slides(
+            c, 1, ["s01"], [(1280, 800)], audit=lambda page, size, only: ({}, "")))[1]
+        code, lines = said([])
+        check("--slides: a clean slide ends \"all fit\", never \"nothing built\"",
+              code == 0 and "all fit: 1 slide(s)" in lines[-1] and "nothing built" not in lines[-1], (code, lines))
+        code, lines = said(["M01 1280x800, slide 1 (s01): empty - the right half: nothing drawn"])
+        check("... an empty picture stops it: exit 2 and the slide named", code == 2 and "EMPTY: s01" in lines[-1], (code, lines))
+    finally:
+        b.drawing_findings = real
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def quick_part():
@@ -884,6 +1022,17 @@ def wait_part(course, run, env):
     p = run(["--wait"])
     check("--wait after a build that ended since the last change prints that build's answer, builds nothing again",
           p.returncode == 2 and "Stopped" in p.stdout and "Ignored" not in p.stdout, (p.returncode, p.stdout))
+    # a change the script and build sheet do not show (a setting, a file of the course): the state key has it
+    for what, change, undo in (
+            ("a CF_ setting", lambda: env.update(CF_COMPILE_TIMEOUT="1800"), lambda: env.pop("CF_COMPILE_TIMEOUT")),
+            ("a file the build reads", lambda: open(os.path.join(course, "notes.txt"), "w", encoding="utf-8").write("x"),
+             lambda: None)):
+        change()
+        p = run(["--wait"])
+        check("--wait after %s changed: the old answer is dropped and it builds" % what,
+              "Ignored the old build record" in p.stdout and "something the build reads changed" in p.stdout, (p.returncode, p.stdout))
+        undo()
+        run()
     # a change to the script after the build ended: the old answer is not current - the running file goes, a build runs
     script = cs.paths(os.path.join(course), 1)["script"]
     os.makedirs(os.path.dirname(script), exist_ok=True)

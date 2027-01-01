@@ -1,0 +1,38 @@
+{
+  "_about": "A Type C cargo tank in its hold, cut along the centre line (tank_c_hold): the wall peeled back layer by layer, saddles, dome with the deepwell pump, spray line, relief valves, vent mast. The steps are its modes: at rest, cool-down, discharge, relief valves open.",
+  "label": "A Type C cargo tank in its hold, cut along the centre line: hull, deck, saddles, the tank wall peeled back in three layers, the dome with the pump, the spray line, the relief valves and the vent mast.",
+  "units": "m",
+  "view": {"az": 14, "el": 17},
+  "box": [-8.3, -5.1, -5, 8.3, 8.2, 3.6],
+  "parts": [
+    {"id": "tc", "type": "tank_c_hold", "at": [0, 0, 0]}
+  ],
+  "labels": [
+    {"part": "tc_shell", "text": "Tank shell"},
+    {"part": "tc_insulation", "text": "Insulation"},
+    {"part": "tc_saddles", "text": "Saddles"},
+    {"part": "tc_bulkhead", "text": "Swash bulkhead"},
+    {"part": "tc_vapour", "text": "Vapour space"},
+    {"part": "tc_liquid", "text": "Liquid cargo"},
+    {"part": "tc_pump", "text": "Deepwell pump"},
+    {"part": "tc_sump", "text": "Sump"},
+    {"part": "tc_gauge", "text": "Level gauge"},
+    {"part": "tc_spray", "text": "Spray line"},
+    {"part": "tc_dome", "text": "Dome"},
+    {"part": "tc_relief", "text": "Relief valves"},
+    {"part": "tc_mast", "text": "Vent mast"}
+  ],
+  "controls": [
+    {"text": "At rest", "step": 0},
+    {"text": "Cool-down", "step": 1},
+    {"text": "Discharge", "step": 2},
+    {"text": "Relief valve opens", "step": 3}
+  ],
+  "steps": [
+    {},
+    {"state": {"tc.cool": 1, "tc.discharge": 0, "tc.relief": 0, "tc.level": 0.7}},
+    {"state": {"tc.cool": 0, "tc.discharge": 1, "tc.relief": 0, "tc.level": 0.15}},
+    {"state": {"tc.cool": 0, "tc.discharge": 0, "tc.relief": 1, "tc.level": 0.7}, "view": {"frame": ["tc_relief", "tc_mast"]}}
+  ],
+  "reset": true
+}

@@ -72,10 +72,13 @@ import struct
 import sys
 
 import compile_module as cm
+import kit3d_still
 import content_script as cs
+import play_pages as pp           # a module whose questions are played (gb_play.js)
 import interact_pages as ip       # the GB_MECH mechanics of gb_task.js
 
 ENGINE = ("gb_task.css", "gb_task.js")                 # the one task engine (course-task-ux/assets)
+PLAY = ("gb_play.css", "gb_play.js")                   # the played questions (play_pages.py)
 PAGE_CSS = ("tokens.css", "gb_page.css", "gb_task.css")
 # the two looks of a task screen (gb_task.css): white, the page's one surface, and Navy for a screen whose photograph
 # needs the dark; a question's build sheet asks for it ("theme": "white" | "navy")
@@ -118,6 +121,7 @@ WORDS = {"en": {
     "back": "Back", "try_title": "Try your tablet first", "try_tap": "Tap here",
     "try_1": "Tap the big blue circle.", "try_drag": "Drag me",
     "try_2": "Drag the box into the frame. Or tap the box, then tap the frame.",
+    "try_pick": "Tap one of the two. Tap the other one to change your mind.", "try_this": "This one", "try_that": "Or this one",
     "try_hello": "Well done. You are ready for the self-check.",
     "pass": "Pass mark {pass} % – {need} of {total} right",
     "score": "Your score", "score_note": "Your score is for you only. Look at the questions below and ask your instructor about any you missed.",
@@ -169,7 +173,9 @@ WORDS = {"en": {
     "round_0": "as a whole number", "round_1": "to 1 decimal place", "round_n": "to {n} decimal places",
     "sure_ask": "How sure are you?", "sure0": "Guessing", "sure1": "Fairly sure", "sure2": "Certain",
     "grp_ask": "Which group are you in?", "grp_note": "Tap your group. You get the questions for your group.",
-    "grp_change": "Change"},
+    "grp_change": "Change",
+    "final": "Final assessment", "start_final": "Start the final assessment", "final_time": "Time: {n} minutes.",
+    "final_counts": "This is the final assessment. Your result counts."},
     # PROVISIONAL (2.40.0) - written by Claude, to be checked by a native speaker: compile/TRANSLATIONS_REVIEW.md
     "lv": {
     "back": "Atpakaļ", "try_title": "Vispirms izmēģini planšeti", "try_tap": "Pieskaries šeit",
@@ -216,6 +222,18 @@ WORDS = {"en": {
 # new words are written in English only: a language without one shows the English word
 assert all(set(WORDS[k]) <= set(WORDS["en"]) for k in WORDS), "a language has only words English has"
 WORDS = {k: dict(WORDS["en"], **v) for k, v in WORDS.items()}
+# a final assessment is graded, and every question of it is answered by tapping: its own words over the set's
+FINAL_WORDS = {
+    "score": "Your result", "score_note": "This is your result in the final assessment. It counts.",
+    "order_n_say": "Put the {n} cards in order: tap a card, then tap its number.",
+    "order_say": "Tap a card, then tap its number.",
+    "sort_say": "Tap a card, then tap the box it belongs to.",
+    "match_say": "Tap a card, then tap its match.",
+    "label_say": "Tap a label, then tap its place on the drawing.",
+    "dial_say": "Tap the scale, or tap − and +, until it shows the value.",
+    "tf_say": "Is each card true or false? Tap a side."}
+PASS_SAID = re.compile(r"\d\s*%")
+PASS_WORD = re.compile(r"\bpass|ieskait|nokārt|проход|зач[её]т", re.I)
 e, a = cm.e, cm.a
 
 
@@ -239,6 +257,14 @@ def short_title(t):
     t = t or ""
     s = t.split(" - ", 1)[1] if " - " in t else t
     return s[:1].upper() + s[1:]
+
+
+def final_title(title, w):
+    """the final's name on its page and in the classroom's list: "Final assessment – variant B", never "Variant B" alone"""
+    t = re.sub(r"\s+-\s+", " – ", (title or "").strip())
+    if re.search(r"\bfinal|noslēgum|итогов", t, re.I):
+        return t
+    return "%s – %s" % (w["final"], short_title(title)) if t else w["final"]
 
 
 def shuffle(sid, items, key=lambda x: x):
@@ -479,18 +505,18 @@ def photo_alt(meta):
     return alt
 
 
-def photo_fig(q, b, rel, mdir, probs, where, bands=False, wrap=False, side=0.0):
+def photo_fig(q, b, rel, mdir, probs, where, bands=False, wrap=False, side=0.0, still=False):
     """a REAL photograph of real equipment as the picture of a task: the file is in the module (read_figure reported it
     when it is not), its record is assets\\img\\_photo_meta.json - a missing record is reported, never invented. Its
     credit goes into the full-screen viewer (gb_deck.js viewer); what it shows (the record's "description") does not - on a task
     it could give the answer away. (2.73.2) A generated picture is used like a photograph - the owner fixes it after."""
     meta = cm.photo_meta(mdir, rel)
-    if not meta:
+    if not meta and not still:                         # a still of a 3D scene is drawn by the build: no record to keep
         probs.append("%s: the photograph %s has no record in %s - add its source, licence and what it shows; a photograph is "
                      "never shown on a task without its record" % (where, rel, os.path.join(os.path.dirname(rel), "_photo_meta.json").replace("/", "\\")))
     # 2.73.2 (owner, 2026-10-28: "about equipment, first generate, then we will fix them") - a photorealistic generated
     # picture may carry a task too; the operator's picture review (MNN_VISUAL_NEEDS.md, "generated") is where it is fixed
-    credit = b.get("credit") or cm.credit_line(meta)
+    credit = cm.credit_text(b.get("credit")) or cm.credit_line(meta)
     if meta and meta.get("attribution_required") and not credit:
         probs.append("%s: the photograph %s needs a credit line, and _photo_meta.json does not give one" % (where, rel))
     size = image_size(os.path.join(mdir, rel))
@@ -498,7 +524,7 @@ def photo_fig(q, b, rel, mdir, probs, where, bands=False, wrap=False, side=0.0):
         probs.append("%s: the size of the photograph %s cannot be read (is it a .jpg, .png or .webp?) - the places on it cannot be worked out" % (where, rel))
         size = (4, 3)
     name = cm.slug(rel)
-    alt = b.get("alt") or q.get("visual") or photo_alt(meta)
+    alt = b.get("alt") or q.get("visual") or photo_alt(meta) or (b.get("reuse_why") or b.get("why_text") if still else "")
     if not alt:
         probs.append("%s: the photograph %s has no alt text - put \"alt\" in the build sheet's entry (or a \"description\" in its "
                      "record in _photo_meta.json): a screen reader reads nothing there otherwise" % (where, rel))
@@ -788,9 +814,28 @@ def kit_fig(q, b, text, rel, probs, where, bands, side=0.0, fit=False):
 TRY = {}            # {spec file name: spec} - drawn instead of the file and its fits: figure_fit.py measuring a candidate
 
 
-def figure_for(q, b, mdir, figdir, probs, where, bands=False, wrap=False, side=0.0):
+def n2d_still(q, body, rel, figdir, mdir, probs, where):
+    """a Fig of kind "n2d": a figure written as words and data (course-visuals/n2d), drawn by n2d.js at its last step, as the
+    deck's last Next shows it - for a picture shown WITH a question, not tapped on. None, with the reason in probs"""
+    spec_probs = []
+    fig_html = cm.n2d_figure(body, {"id": q["id"]}, spec_probs, where, figdir, mdir)
+    if spec_probs:
+        probs += spec_probs
+        return None
+    m = re.search(r'<div class="n2d-stage" data-n2d="#([^"]+)"></div><script type="application/json" id="[^"]+">(.*?)</script>', fig_html, re.S)
+    if not m:
+        probs.append("%s: its 2D figure %s could not be drawn on the task page" % (where, rel))
+        return None
+    sid, data = m.group(1), m.group(2)
+    markup = ('<div class="n2d-still" data-n2d="#%s" data-n2d-end></div><script type="application/json" id="%s">%s</script>'
+              % (sid, sid, data))
+    return Fig("n2d", cm.slug(rel), (0.0, 0.0, 16.0, 10.0), lambda shared, uid: markup)
+
+
+def figure_for(q, b, mdir, figdir, probs, where, bands=False, wrap=False, side=0.0, show_only=False):
     """a Fig: a drawing, a real photograph or a figure-kit drawing - or None, with the reason in probs. `side`: the label
-    rows reach that many drawing units past it on either side (label_side, 2.50.6)"""
+    rows reach that many drawing units past it on either side (label_side, 2.50.6). `show_only`: the picture is shown with the
+    question and not tapped on or labelled, so a 2D figure (.n2d.json) can be drawn there"""
     rel = (b.get("figure") or "").strip().replace("\\", "/")
     if not rel:
         probs.append("%s: '%s' is answered on a picture - put its drawing or photograph in the build sheet (\"figure\")" % (where, q.get("mechanic")))
@@ -799,6 +844,12 @@ def figure_for(q, b, mdir, figdir, probs, where, bands=False, wrap=False, side=0
     if err:
         probs.append("%s: its %s %s %s" % (where, "photograph" if rel.lower().endswith(cm.IMAGES) else "drawing", rel, err))
         return None
+    if rel.lower().endswith(cm.KIT3D_SPEC):            # a task screen shows a picture: the scene drawn still, by the kit's own renderer
+        png, why = kit3d_still.still_png(body, mdir, os.path.join(mdir, cm.KIT3D_PARTS.replace("/", os.sep)))
+        if why:
+            probs.append("%s: its 3D scene %s - %s" % (where, rel, why))
+            return None
+        return photo_fig(q, b, png, mdir, probs, where, bands, wrap, side, still=True)
     if rel.lower().endswith(cm.KIT_SPEC):
         # 2.52.0 - a fit figure_fit.py made for this question (INSIDE), drawn while the spec is the one it was made from;
         # TRY: a candidate figure_fit.py is measuring on the real page
@@ -806,6 +857,12 @@ def figure_for(q, b, mdir, figdir, probs, where, bands=False, wrap=False, side=0
         fit = json.dumps(TRY[name], ensure_ascii=False) if name in TRY else (
             cm.fitted(figdir, name, body, "task", q["id"]) if figdir else None)
         return kit_fig(q, b, fit or body, rel, probs, where, bands, side, fit=bool(fit))
+    if rel.lower().endswith(cm.N2D_SPEC):
+        if show_only:
+            return n2d_still(q, body, rel, figdir, mdir, probs, where)
+        probs.append("%s: '%s' is answered on a drawing with places on it, and the 2D figure %s has none to tap or label - use a "
+                     "photograph or an .svg drawing there (a 2D figure can be shown beside a question)" % (where, q.get("mechanic"), rel))
+        return None
     if body is None:                                   # a photograph: shipped in the module folder
         return photo_fig(q, b, rel, mdir, probs, where, bands, wrap, side)
     bare = svg_unlabel(body, b, probs, where, rel)
@@ -856,6 +913,18 @@ SAYS_ITSELF = {"order", "match", "categorise", "cloze", "find_the_fault", "spot_
                "panel_operate", "timeline"}
 
 
+def rounding_words(q, dec, w):
+    """how the answer is rounded, as the trainee reads it after "Give your answer in kg, ...": the question's own "rounding",
+    else what the answer's decimals say"""
+    r = re.sub(r"[\s.]+$", "", str(q.get("rounding") or "")).strip()
+    if not r:
+        return w["round_%d" % dec] if dec < 2 else w["round_n"].format(n=dec)
+    r = r[:1].lower() + r[1:]
+    lead = "" if re.match(r"(to|as|in|rounded|give)\b", r) else "as a " if re.match(r"whole number\b", r) else "in " if r.startswith("whole ") else \
+        "to the " if r.startswith("nearest") else "to "
+    return lead + r
+
+
 def what_to_do(q, w):
     """the line under the question that says what the trainee does, for a way of answering whose controls do not say it
     themselves - '' for those that have their own (order, sort, match, cloze, fault, errors, plan, matrix, panel,
@@ -870,8 +939,7 @@ def what_to_do(q, w):
         return w["hot_n_say" if n > 1 else "hot_say"].format(n=n)
     if m == "calculate":
         d = ip.fm.parse(m, q)[1] or {}
-        dec = int(d.get("dec") or 0)
-        rnd = w["round_%d" % dec] if dec < 2 else w["round_n"].format(n=dec)
+        rnd = rounding_words(q, int(d.get("dec") or 0), w)
         unit = str(d.get("unit") or "").strip()
         return w["calc_say"].format(unit=unit, round=rnd) if unit else w["calc_say_plain"].format(round=rnd)
     return w[SAY[m]] if m in SAY else ""
@@ -985,9 +1053,10 @@ def picture(q, b, mdir, figdir, figs, probs, where):
     """a picture beside a task that is not answered on it (set the value, find the fault, the panel): optional"""
     if not (b.get("figure") or "").strip():
         return []
-    fig = figure_for(q, b, mdir, figdir, probs, where)
+    fig = figure_for(q, b, mdir, figdir, probs, where, show_only=True)
     if not fig:
         return []
+    figs["_n2d"] = figs.get("_n2d") or fig.kind == "n2d"
     figs["_pic"] = True
     figs["_kit"] = figs.get("_kit") or fig.kind == "kit"
     return [instrument_box(fig, q["id"])]
@@ -1127,7 +1196,7 @@ CORNER_PX = 60.0                                     # the ⤢ button: 48 px, 8 
 
 
 def text_px(s, size=16.0):
-    """the width of words at 16 px semibold - measured for Raleway, the widest of the course fonts (Segoe UI, Roboto are
+    """the width of words at 16 px semibold - measured for Inter, the widest of the course fonts (Segoe UI, Roboto are
     narrower), so a box sized by it is never too small"""
     w = 0.0
     for ch in s:
@@ -1219,7 +1288,7 @@ def rebox(box, vb, nvb):
 def label_width_problems(places, vb, where):
     """a box placed by hand in the build sheet that is narrower than the longest label needs - a card would be cut off.
     label_px is measured for the widest font, so a hand box within 5 % of it still fits (IGF M01-M03, measured)"""
-    if not vb:
+    if not vb or not places:
         return []
     need = max(label_px(p["t"]) for p in places) * 100.0 / (vb[2] * ppu(vb))
     return ["%s: the label box of \"%s\" in the build sheet is %.1f %% wide - the longest label needs %.1f %%; leave \"box\" out "
@@ -1262,10 +1331,11 @@ def question_html(n, q, b, mdir, figdir, figs, probs, w=None):
     elif m == "read_instrument":
         # 2.68.0 - no label bands: only a labelling question has labels to put in them; on a question that reads or taps
         # the drawing they were blank (gas M15 m05: 54 % blank because a labelling question shared its drawing)
-        fig = figure_for(q, b, mdir, figdir, probs, where)
+        fig = figure_for(q, b, mdir, figdir, probs, where, show_only=True)
         if fig:
             figs["_pic"] = True
             figs["_kit"] = figs.get("_kit") or fig.kind == "kit"
+            figs["_n2d"] = figs.get("_n2d") or fig.kind == "n2d"
             out.append(instrument_box(fig, sid))
             extra = ' data-pic="beside"'       # the picture beside the choices, never over four stacked ones (gb_task.css)
         out += opt_buttons(sid, q)
@@ -1578,7 +1648,15 @@ def question_html(n, q, b, mdir, figdir, figs, probs, w=None):
 
 
 # ------------------------------------------------------------------ the page
-def try_screen(w):
+def try_screen(w, play=False):
+    """step 2 is what the set's own questions ask of the hands: choosing in a played set, placing a card in the others"""
+    second = ['        <div class="try-pick" id="tryPick">', '          <button type="button">%s</button>' % e(w["try_this"]),
+              '          <button type="button">%s</button>' % e(w["try_that"]), "        </div>"] if play else [
+        '        <div class="try-drop">',
+        '          <div class="tray" id="tryTray"><button type="button" class="chip" id="tryChip">%s</button></div>' % e(w["try_drag"]),
+        '          <span class="try-arrow">&#10140;</span>',
+        '          <div class="zone slot" id="tryZone" data-cap="1"></div>',
+        "        </div>"]
     return "\n".join([
         '  <!-- first screen of the course\'s first task: try the tablet (not scored, never repeated) -->',
         '  <section class="scr th-w" id="tryScr">',
@@ -1589,13 +1667,8 @@ def try_screen(w):
         '        <p class="txt"><b>1.</b> %s</p>' % e(w["try_1"]),
         '        <span class="tick">&#10003;</span>',
         "      </div>",
-        '      <div class="try-step" id="try2">',
-        '        <div class="try-drop">',
-        '          <div class="tray" id="tryTray"><button type="button" class="chip" id="tryChip">%s</button></div>' % e(w["try_drag"]),
-        '          <span class="try-arrow">&#10140;</span>',
-        '          <div class="zone slot" id="tryZone" data-cap="1"></div>',
-        "        </div>",
-        '        <p class="txt"><b>2.</b> %s</p>' % e(w["try_2"]),
+        '      <div class="try-step" id="try2">'] + second + [
+        '        <p class="txt"><b>2.</b> %s</p>' % e(w["try_pick" if play else "try_2"]),
         '        <span class="tick">&#10003;</span>',
         "      </div>",
         "    </div>",
@@ -1622,8 +1695,16 @@ def counts_by_group(qs, groups):
     return {g: sum(1 for q in qs if cs.group_of(q) in ("", g)) for g in groups}
 
 
-def intro_screen(slide, title, n, pass_mark, w, per_group=None):
+def intro_screen(slide, title, n, pass_mark, w, per_group=None, minutes=0):
+    """what the trainee reads before the first question; minutes: a final's time, said when the slide's words do not"""
     lines = cs.lines_of(slide.get("text"))[1:] or [""]
+    part = ""
+    if pass_mark:                                       # a final: that it counts, its time, and its pass mark once
+        said = [" ".join(x for x in re.split(r"(?<=[.!?])\s+", ln) if not (PASS_SAID.search(x) and PASS_WORD.search(x))) for ln in lines]
+        lines = [w["final_counts"]] + [x for x in said if x]
+        if minutes and not re.search(r"\b%g\s*min" % minutes, " ".join(lines), re.I):
+            lines.append(w["final_time"].format(n="%g" % minutes))
+        part = ' data-part="%s" data-go="%s"' % (a(w["final"]), a(w["start_final"]))
     body = ['    <p>%s</p>' % e(lines[0])]
     if pass_mark:                                       # the final assessment's only (2.63.0)
         for g, k in (per_group or {"": n}).items():     # each group's own count: the line of the chosen group is shown
@@ -1631,7 +1712,7 @@ def intro_screen(slide, title, n, pass_mark, w, per_group=None):
                 **{"pass": pass_mark, "need": -(-k * pass_mark // 100), "total": k}))))
     body += ['    <p>%s</p>' % e(x) for x in lines[1:]]
     return "\n".join(['  <!-- before the first question: what this is%s -->' % (" and the pass mark" if pass_mark else ""),
-                      '  <section class="scr th-w" id="introScr">',
+                      '  <section class="scr th-w" id="introScr"%s>' % part,
                       '    <h1 class="q"><span class="stem">%s</span></h1>' % e(title),
                       '    <div class="intro">'] + ["  " + x for x in body] + ["    </div>", "  </section>"])
 
@@ -1755,6 +1836,10 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     short = short_title(slide.get("title"))
     if code == "MC":                                    # "Module check - Module 1" -> "Module 1 check"
         short = w["module_n_check"].format(n=script.get("module"))
+    final = bool(cm.FINAL_SET.match(code or ""))
+    if final:
+        w = dict(w, **FINAL_WORDS)
+        short = final_title(slide.get("title"), w)
     is_check = cm.is_check(code)                        # the module check, a final assessment variant (FA, FB): graded
     pass_mark = pass_mark_for(script, build, code, probs)
     sheet = build.get("screens") or {}
@@ -1765,7 +1850,19 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     figs, sections = {"_bands": {((sheet.get(q["id"]) or {}).get("figure") or "").strip() for q in qs
                                  if cs.mech(q) == "label_diagram" and (sheet.get(q["id"]) or {}).get("label_bands") is not False}}, []
     last = "th-w"                                       # the opening screen is white
+    # a final assessment variant records and never shows, so it keeps the quiet page; every other set is played
+    play = pp.on(build) and not final
+    if not play and any(cs.mech(q) in pp.pf.TYPES for q in qs):
+        probs.append("%s: %s - these are played: put \"task_frame\": \"play\" at the top of the build sheet (never in a final assessment)"
+                     % (code, ", ".join(sorted({cs.mech(q) for q in qs} & set(pp.pf.TYPES)))))
+        qs = [q for q in qs if cs.mech(q) not in pp.pf.TYPES]
     for n, q in enumerate(qs, 1):
+        if play:
+            html_q = pp.section(n, q, dict(sheet.get(q["id"]) or {}, _lang=lang), mdir, figdir, figs, probs)
+            if cs.group_of(q):
+                html_q = html_q.replace(' data-script="%s"' % q["id"], ' data-script="%s" data-group="%s"' % (q["id"], a(cs.group_of(q))), 1)
+            sections.append(("  <!-- %s : %s -->\n" % (q["id"], cs.mech(q))) + html_q)
+            continue
         last = theme_of(q, sheet.get(q["id"]) or {}, last, probs)
         # a framed task's page takes its screen's theme and the course's language
         html_q = question_html(n, q, dict(sheet.get(q["id"]) or {}, _theme=last, _lang=lang), mdir, figdir, figs, probs, w)
@@ -1774,7 +1871,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
             html_q = html_q.replace(' data-script="%s"' % q["id"], ' data-script="%s" data-group="%s"' % (q["id"], a(cs.group_of(q))), 1)
         picture_notes(q, html_q)
         sections.append(("  <!-- %s : %s -->\n" % (q["id"], cs.mech(q))) + html_q)
-    pictures = any(not k.startswith("_") for k in figs) or figs.get("_pic") or any(cs.mech(q) == "read_instrument" for q in qs)
+    pictures = any(not k.startswith("_") for k in figs) or figs.get("_pic") or figs.get("_see") or any(cs.mech(q) == "read_instrument" for q in qs)
     kit = figs.get("_kit")
     if kit:                                             # the panel's controls are drawn by the figure kit, shipped like the engine
         for x in cm.KIT_FILES:
@@ -1787,7 +1884,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
                              "design_system.py install --update on the module folder" % x)
     stamp = ("GENERATED by course-factory %s compile_module.py from working_claude/script/%s.json (%s) and %s.build.json.\n"
              "     Do not edit this file: change the script (content_script.py propose) or the build sheet, and compile again."
-             % (version, m, ("approved " + script.get("approved_hash", "")) if approved else "DRAFT - NOT APPROVED", m))
+             % (version, m, cs.stamp(script, approved), m))
     head = ["<!DOCTYPE html>", '<html lang="%s">' % a(code_l or lang[:2].lower()), "<head>", "<!-- %s -->" % stamp,
             '<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">',
             "<title>%s — %s</title>" % (e(code), e(short))]
@@ -1804,11 +1901,12 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
             probs.append("the module's copy of %s is not the factory's current one - run course-module-ui\\scripts\\"
                          "design_system.py install --update on the module folder" % x)
     head += ['<link rel="stylesheet" href="../assets/%s">' % x for x in PAGE_CSS[:-1] + (("kit.css",) if kit else ())
-             + (("kit3d.css",) if three else ()) + (("n2d.css",) if n2d else ()) + PAGE_CSS[-1:]]         # the task's own sheet last
+             + (("kit3d.css",) if three else ()) + (("n2d.css",) if n2d else ()) + PAGE_CSS[-1:]] + (['<link rel="preload" as="style" href="../assets/gb_play.css">'] if play else [])         # the task's own sheet last
     head.append("</head>")
     groups = cs.groups_of(script) if any(cs.group_of(q) for q in qs) else {}
-    first = try_screen(w) if try_tablet else intro_screen(slide, short, len(qs), pass_mark, w,
-                                                          counts_by_group(qs, groups) if groups else None) if is_check else ""
+    first = try_screen(w, play) if try_tablet else intro_screen(slide, short, len(qs), pass_mark, w,
+                                                          counts_by_group(qs, groups) if groups else None,
+                                                          cm.sitting_minutes(script, slide)) if is_check else ""
     if team and cs.team_roles(team):                    # a team task opens on its roles (in place of trying the tablet)
         first = team_screen(slide, short, team, w)
     if team and not 2 <= len(team_questions(team)) <= 4:      # notes: a team task still builds
@@ -1819,11 +1917,11 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
         first = group_screen(groups, w) + ("\n\n" + first if first else "")
     # 2.60.0 - a final assessment variant (FA, FB) is blind: the engine records each answer and moves on, and shows only
     # the score at the end - no right answer, no why, no verdict between questions (L27/L45; the module check is unchanged)
-    blind = ' data-blind="1"' if cm.FINAL_SET.match(code or "") else ""
+    blind = ' data-blind="1"' if final else ""
     # 2.74.0 (owner, 2026-10-28) - a wrong answer is told "not right" and its brief reason; the right answer is shown in the
     # debrief, where the class checks it together. "feedback": "now" at the top of the build sheet keeps the old reveal.
     reveal = "" if blind or (build.get("feedback") or "").lower() == "now" else ' data-reveal="debrief"'
-    body = ['<body data-code="%s" data-title="%s" data-pass="%d"%s%s>' % (a(code), a(short), pass_mark, blind, reveal),
+    body = ['<body data-code="%s" data-title="%s" data-pass="%d"%s%s>' % (a(code), a(short), pass_mark, blind, reveal + (' data-frame="play"' if play else "")),
             '<a class="gbt-topback" href="#"><span class="gbt-ico">&#9664;</span> %s</a>' % e(w["back"]), ""]
     if team:                                            # filled by the engine from the classroom's gb-team
         body += ['<div class="teambar" id="teamBar" hidden><span class="tname" id="teamName"></span><span class="trole" id="teamRole">'
@@ -1837,7 +1935,7 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
     body += ["\n\n".join(sections), "", result_screen(w, again=not (blind or reveal), debrief=team_debrief(team, w) if team else ""),
              "", "</main>", "",
              '<div class="dock" id="dock"><button type="button" class="sub" id="go" disabled>%s</button></div>'
-             % e(w["start_check"] if is_check else w["start_self"]), ""]
+             % e(w["start_final"] if final else w["start_check"] if is_check else w["start_self"]), ""]
     if kit:
         body.append('<script src="../assets/kit.js"></script>')
         if os.path.isfile(os.path.join(mdir, cm.KIT_PARTS)):   # the course's own parts, as the deck loads them
@@ -1846,6 +1944,8 @@ def page_html(script, slide, code, qs, build, mdir, figdir, version, approved, f
         body += ['<script src="../%s"></script>' % cm.THREE_JS, '<script src="../assets/kit3d.js"></script>']
     if n2d:
         body += ['<script src="../assets/n2d-things.js"></script>', '<script src="../assets/n2d.js"></script>']
+    if play:                                            # before the set's engine, which asks it for each question's group
+        body.append('<script src="../assets/gb_play.js"></script>')
     body.append('<script src="../assets/gb_task.js"></script>')
     if pictures:                                        # the full-screen picture viewer (it brings its own look)
         body.append('<script src="../assets/gb_deck.js"></script>')
@@ -1865,13 +1965,14 @@ def page_path(mdir, slide, code, script=None):
 def compile_tasks(script, build, mdir, figdir, version, approved):
     """{path: page} for every set the engine can build, the problems, and the sets left as they are"""
     probs, pages, left = [], {}, []
-    for x in ENGINE:
+    for x in ENGINE + (PLAY if pp.on(build) else ()):
         canon, mine = os.path.join(cm.SKILLS, "course-task-ux", "assets", x), os.path.join(mdir, "assets", x)
         if not os.path.isfile(mine) or io.open(mine, "rb").read() != io.open(canon, "rb").read():
             probs.append("the module's copy of %s is not the factory's current one - run course-module-ui\\scripts\\"
                          "design_system.py install --update on the module folder" % x)
     first_module = str(script.get("module")) in ("1", "01")
     seen_sc = False
+    kit3d_still.prerender(script, build, mdir, figdir)  # the missing 3D stills, a few at a time, before the pages
     for slide, code, qs in sets(script):
         not_yet = sorted({cs.mech(q) for q in qs} - BUILT)
         first_set = first_module and not seen_sc and code.startswith("SC")

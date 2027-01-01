@@ -56,7 +56,7 @@ def section(page, qid):
 
 def engine_part():
     print("\n-- one engine, one stylesheet")
-    check("the task skill ships exactly gb_task.js and gb_task.css", sorted(os.listdir(ASSETS)) == ["gb_task.css", "gb_task.js"],
+    check("the task skill ships the set's engine, the played questions and the instruments' photographs", sorted(os.listdir(ASSETS)) == ["gb_play.css", "gb_play.js", "gb_task.css", "gb_task.js", "instruments"],
           os.listdir(ASSETS))
     js = io.open(os.path.join(ASSETS, "gb_task.js"), encoding="utf-8").read()
     node = shutil.which("node")
@@ -65,7 +65,7 @@ def engine_part():
         check("gb_task.js parses", r.returncode == 0, r.stderr)
     mech = set(re.findall(r"\bMECH\.(\w+) = function", js))
     check("GB_MECH holds swipe, critique, calc and map - the mechanics interact_formats.py builds", mech == {"swipe", "critique", "calc", "map"}
-          and set(fm.TYPES) == {"true_false", "critique", "calculate", "where_it_sits"}, mech)
+          and set(fm.CLASSIC) == {"true_false", "critique", "calculate", "where_it_sits"}, mech)
     check("the set runner builds every part from its CONTROLS registry", "var CONTROLS = [" in js and "each(CONTROLS," in js)
     # SCMA M05 q10 / check m05: a picture over a plan's places or a choice's two halves ran them under the Check bar
     css = io.open(os.path.join(ASSETS, "gb_task.css"), encoding="utf-8").read()
@@ -82,7 +82,7 @@ def engine_part():
                         r'\.instrument\{grid-column:1;grid-row:4', css))
     ds = json.load(io.open(os.path.join(rt.SKILLS, "course-module-ui", "knowledge", "design-system.json"), encoding="utf-8"))
     task_files = sorted(f["name"] for f in ds["files"] if f["from"].startswith("course-task-ux/"))
-    check("the installer copies the two task files and nothing else of the task skill", task_files == ["gb_task.css", "gb_task.js"], task_files)
+    check("the installer copies the set's engine and the played questions, nothing else of the task skill", task_files == ["gb_play.css", "gb_play.js", "gb_task.css", "gb_task.js"], task_files)
     stale = []
     for root, _, files in os.walk(PLUGIN):
         for f in files:
@@ -105,7 +105,9 @@ def registry_part():
     for k, v in K.items():
         for m in v["mechanics"]:
             where.setdefault(m, []).append(k)
-    check("seven ways of answering", sorted(K) == ["build", "decide", "drag", "operate", "set_value", "tap_option", "tap_picture"], sorted(K))
+    check("eight ways of answering by what the hands do, every engine in one", sorted(K) == [
+        "decide", "fill", "next_step", "one_at_a_time", "operate", "set_value", "tap_option", "tap_picture"]
+        and all(sum(M[m]["engine"] in v["engines"] for v in K.values()) == 1 for m in M), sorted(K))
     check("every mechanic is in exactly one way of answering", all(len(where.get(m, [])) == 1 for m in M) and set(where) == set(M),
           {m: where.get(m) for m in M if len(where.get(m, [])) != 1})
     check("the page builder builds exactly the mechanics a script may name", tp.BUILT == set(M) == set(cs.USES), set(M) ^ tp.BUILT)
@@ -158,7 +160,7 @@ def pages_part(tmp):
     check("the simulator run: briefing, actions, report on the same engine", all(x in sim for x in ('id="simBrief"', 'id="simRun"', 'id="simRep"')))
     import task_variety as tv
     v = tv.from_pages(os.path.join(tmp, "course", "modules", "module01"))
-    check("task_variety counts the built pages by way of answering: all seven, a team task, a simulator task",
+    check("task_variety counts the built pages by way of answering: every way the fixture asks, a team task, a simulator task",
           not v["unused_ways"] and v["team_tasks"] == 1 and v["simulator_tasks"] == 1 and v["questions"] == 14, v)
     q12 = section(sc1, "q12")
     check("tap where it sits: the map drawn by n2d.js, no numbers, every spot keyed, one the script's answer",

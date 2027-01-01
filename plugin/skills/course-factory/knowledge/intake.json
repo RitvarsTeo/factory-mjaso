@@ -9,6 +9,10 @@
    "how": "file names containing 'model course' / 'IMO' and a number like 1.04 or 1.35; the programme usually names it."
   },
   {
+   "for": "the online Knowledge Base",
+   "how": "step 1 of every search (kb/GUIDE.md, the search order): the NOVIKONTAS Knowledge Base connector (\"Knowledge Base\", https://knowledge-base.waveskillpro.com/mcp, read only). Its tools are in the session when the person has connected it (a tool named ..._search_knowledge). Connected: list_documents once, save the answer as JSON and run kb/scripts/kb_tool.py online documents --course <course> --file <file> - it keeps the retrievalReady documents and writes an edition question for any online book beside another edition in the course's sources (put it in the pop-up with the others, record it with kb_tool.py decide). Not connected, or it cannot be reached: one line to the operator - 'The online Knowledge Base is not connected here: searching the course's own sources (steps 2-4)' - and go on; never wait for it and never ask for a token. It does not replace the course's own knowledge base below while the main books of the subject are not in it."
+  },
+  {
    "for": "the knowledge base",
    "how": "run kb/scripts/kb_tool.py find <course folder> - it checks the folder, every sub-folder and one level up, and recognises a Course Source Processor knowledge base (SOURCE_MANIFEST.json + sources/) or an older docling one (00_INDEX/SOURCE_MANIFEST.json) by its files. It writes nothing. One found: use it, and record it (kb_tool.py decision <course> --yes <kb>); several: its --json output carries the ready question (2.13.1). NONE FOUND: the factory MAKES one itself, unasked: kb_tool.py build <course folder> --course <course> makes it with no window from the source files - with the Course KB Builder program found on this computer (BUILD_KNOWLEDGE_BASE.exe, the Course Source Processor), else with the factory's own builder (kb/builder/kb_build.py), which installs PyMuPDF and fetches the reading models for scanned pages by itself - and records the decision as built. It changes no source file; scanned books take a while, so start it in the background, go on with the rest of the intake, and tell the operator in one line that it is being made and how many sources it holds when it ends. ONLY WHEN build says no builder can run on this computer (exit 3): tell the operator, in plain words and in the three parts (L25), what find printed - what a knowledge base is, which of their files it would be built from, how to get the builder, and what the course loses without it - and put its ready question (--json: suggestion.question) into the intake pop-up; record the answer: --built <kb> once it exists, --yes <kb> if they point to one, --declined \"<their reason>\". No module starts before a decision is recorded (scripts/course_gate.py)."
   },
@@ -81,18 +85,18 @@
      "description": "No prior knowledge. More explanation, more screens, more worked examples, step-by-step (NEW_ENTRANT)."
     },
     {
-     "label": "Experienced seafarers",
+     "label": "Experienced people",
      "description": "Upgrade, advanced or revalidation. Shorter theory anchored in real incidents; more scenario and digital tasks (EXPERIENCED)."
     }
    ],
-   "rule": "Put the one the programme points to first, marked (Recommended). NEW_ENTRANT explains more and assumes less; EXPERIENCED builds on practice at sea. Both use the professional terms, explained."
+   "rule": "Put the one the programme points to first, marked (Recommended). NEW_ENTRANT explains more and assumes less; EXPERIENCED builds on their practice. Both use the professional terms, explained."
   },
   {
    "n": 5,
    "id": "model_course",
    "header": "Model course",
    "ask_when": "the programme names none and none was found, or several were found",
-   "question": "Which IMO model course sits behind this programme?",
+   "question": "Which model course (IMO, IALA or another body's) sits behind this programme?",
    "options": "the candidates found (up to 3); 'None - this programme has no model course'"
   },
   {
@@ -135,6 +139,18 @@
    "question": "What should this course be called in the training system? It must differ from every course already there - the same programme is often built again.",
    "options": "two suggestions: the programme's title with what makes this one different - the year, the client, the ship type or the edition, e.g. 'GAS BASIC - IGF ships 2026' - the likelier first; the operator types another with Other",
    "rule": "The classroom makes the course's ID from this name at the first build, and two courses with one name become one course there, their results mixed. Recorded as course_name; compile_course.py gives COURSE.html this title, and it never changes after the first build without --retitle. The programme's own title stays in the architecture and on every document for the auditor. Before recording it, scripts/course_portal.py name --title <name> checks it is free in the training app: a course there or a course in preparation with the same id makes it taken - ask again."
+  },
+  {
+   "n": 10,
+   "id": "mode",
+   "header": "Approval",
+   "ask_when": "always, in the first pop-up, unless the operator already said it",
+   "question": "How should this course be approved?",
+   "options": [
+    "Automatic: built from start to finish with no stop, one approval at the end",
+    "Manual: you approve the course plan, then check module 1, then the finished course"
+   ],
+   "rule": "Recorded with course_memory.py start --mode, or course_mode.py <course> --set <mode> --by \"<name>\". Automatic when nobody chose."
   }
  ],
  "never_ask": [

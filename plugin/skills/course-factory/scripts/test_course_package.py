@@ -140,6 +140,18 @@ def main():
             check("without Node the factory says plainly that the importer did not run", "Node is not installed" in out, out)
         check("... from the course folder and the modules folder too", run(os.path.join(master, "course"))[0] == 0 and run(c)[0] == 0)
 
+        print("\n-- a module's build in a run: that module's own files only")
+        om = os.path.join(tmp, "one", "modules")
+        shutil.copytree(c, om)
+        os.remove(os.path.join(om, "module02", "START_HERE.html"))
+        io.open(os.path.join(om, "module02", "a name with spaces.txt"), "w", encoding="utf-8").write("x")
+        whole, one = run(om, "--no-importer"), run(om, "--module", "module01")
+        check("another module's fault fails the whole check and not the module-only one",
+              whole[0] == 1 and "module02" in whole[1] and one[0] == 0 and "module02" not in one[1], one[1][-900:])
+        os.remove(os.path.join(om, "module01", "START_HERE.html"))
+        one = run(om, "--module", "module01", "--no-importer")
+        check("... and the module's own fault still fails it", one[0] == 1 and "module01/START_HERE.html" in one[1], one[1][-900:])
+
         print("\n-- another module's build working beside this check (run_audits.py's page beside a deck)")
         tr = os.path.join(tmp, "transient", "modules")
         shutil.copytree(c, tr)
@@ -245,6 +257,13 @@ def main():
         code, out = run(un)
         check("a picture left out of the package (assets/img/_unused/) is no part of it - its size and name are not the classroom's",
               code == 0 and "old big.jpg" not in out and "15 MB" not in out, out)
+        # a played task's photograph is named only in the page's packed data
+        import base64
+        gone = '<div data-play="%s"></div></body>' % base64.b64encode(b'{"photo":{"src":"../assets/img/lost.jpg"}}').decode("ascii")
+        tp = os.path.join("module01", "tasks", "sc1_keeping_the_cargo_liquid.html")
+        broken("a played task whose photograph is not there", lambda b: w(os.path.join(b, tp),
+               io.open(os.path.join(c, tp), encoding="utf-8").read().replace("</body>", gone)),
+               "sc1_keeping_the_cargo_liquid.html: its picture ../assets/img/lost.jpg is not there")
         # 2.58.0 - an EMPTY sync-tool folder beside the modules (Google Drive's .tmp.drivedownload) ships nothing: a note
         sy = os.path.join(tmp, "sync", "modules")
         shutil.copytree(c, sy)
@@ -445,6 +464,12 @@ def main():
         broken("a task page with a picture and no picture viewer", lambda b: w(os.path.join(b, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"),
                io.open(os.path.join(c, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"), encoding="utf-8").read()
                .replace("<script src=\"../assets/gb_zoom.js\"></script>", "")), "sc1_keeping_the_cargo_liquid.html shows pictures but does not load the picture viewer (gb_deck.js)")
+        import base64                                                # a played question: its photograph is named in packed data
+        packed_q = base64.b64encode(b'{"engine":"showme","data":{"photo":{"src":"../assets/img/hull.jpg","w":4,"h":3}}}').decode("ascii")
+        broken("a played task page with a picture and no picture viewer", lambda b: w(os.path.join(b, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"),
+               io.open(os.path.join(c, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"), encoding="utf-8").read()
+               .replace("<img src=\"../assets/img/hull.jpg\">", "<div data-play=\"%s\"></div>" % packed_q)
+               .replace("<script src=\"../assets/gb_zoom.js\"></script>", "")), "sc1_keeping_the_cargo_liquid.html shows pictures but does not load the picture viewer (gb_deck.js)")
         ring = os.path.join(tmp, "ring_only", "modules")              # 2.38.0: the result ring is not a picture
         shutil.copytree(c, ring)
         w(os.path.join(ring, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html"),
@@ -479,6 +504,29 @@ def main():
         code, out = run(own, "--no-importer")
         check("... and a choice covers only its own rule: the missing picture viewer is still a problem", code == 1 and "does not load the picture viewer" in out, out)
 
+        print("\n-- a deck's title and footer in a course not taught in Latvian carry no Latvian letters")
+        lv_foot = "M01 \u00b7 SA\u0160\u0136IDRIN\u0100T\u0100S G\u0100ZES \u00b7 NOVIKONTAS"
+        with_foot = lambda b, foot: w(deck(b), src.replace('id="s01" data-title', 'id="s01" data-foot="%s" data-title' % foot))
+        broken("a Latvian footer (the build sheet's \"foot\") in an English course", lambda b: with_foot(b, lv_foot),
+               "the module's footer \"%s\" has Latvian letters" % lv_foot)
+        broken("a Latvian module title in the deck's <title> in an English course", lambda b: w(deck(b), src.replace(
+            "Module 1 " + D + " Gas tankers", "Module 1 " + D + " G\u0101zes tankkuģi")), "the module's title")
+        lvc = os.path.join(tmp, "latvian_course")
+        shutil.copytree(master, lvc)
+        w(os.path.join(lvc, "course", "working_claude", "architecture.json"), json.dumps({"course": {"course_language": "Latvian"}}))
+        with_foot(os.path.join(lvc, "course", "modules"), lv_foot)
+        code, out = run(lvc, "--no-importer")
+        check("a course taught in Latvian passes with a Latvian footer", code == 0 and "Latvian letters" not in out, out)
+        eng = os.path.join(tmp, "english_course")
+        shutil.copytree(master, eng)
+        w(os.path.join(eng, "course", "working_claude", "architecture.json"), json.dumps({"course": {"course_language": "English"}}))
+        with_foot(os.path.join(eng, "course", "modules"), "M01 \u00b7 GAS TANKERS \u00b7 NOVIKONTAS")
+        code, out = run(eng, "--no-importer")
+        check("... an English course passes with an English footer", code == 0 and "Latvian letters" not in out, out)
+        w(os.path.join(eng, "course", "modules", "module01", "assets", "js", "quote.js"), "var ilo = '" + lv_foot + "';")
+        code, out = run(eng, "--no-importer")
+        check("... Latvian words elsewhere in the course (a quoted programme text) are not this check's business", code == 0 and "Latvian letters" not in out, out)
+
         print("\n-- every module draws with the factory's current shared files")
         aged = os.path.join(tmp, "aged")
         shutil.copytree(master, aged)
@@ -499,6 +547,27 @@ def main():
             print("\n-- the classroom's importer itself")
             broken("a missing style the importer refuses", lambda b: os.remove(os.path.join(b, "module01", "assets", "css", "task.css")),
                    "the classroom's importer: Link outside the package", importer=True)
+
+            print("\n-- a 3D still a task page shows (kit3d_still.py) travels with the package")
+
+            def with_still(folder_name):
+                def go(b):
+                    tp = os.path.join(b, "module01", "tasks", "sc1_keeping_the_cargo_liquid.html")
+                    img = os.path.join(b, "module01", "assets", "img", folder_name)
+                    os.makedirs(img, exist_ok=True)
+                    io.open(os.path.join(img, "k3_0123456789abcdef.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
+                    t = io.open(tp, encoding="utf-8").read()
+                    io.open(tp, "w", encoding="utf-8", newline="\n").write(
+                        t.replace("</body>", '<img src="../assets/img/%s/k3_0123456789abcdef.png" alt="the scene"></body>' % folder_name, 1))
+                return go
+            broken("a task page's still in an underscore folder (the importer skips it: 3.4.15 renamed the folder)",
+                   with_still("_still3d"), "the classroom's importer: Link outside the package", importer=True)
+            ok_dir = os.path.join(tmp, "still_ok", "modules")
+            shutil.copytree(c, ok_dir)
+            with_still("still3d")(ok_dir)
+            code, out = run(ok_dir)
+            check("a task page's still in assets/img/still3d/ is packaged and passes the importer (GB: 651 findings, the module checks held back)",
+                  code == 0 or "Link outside the package" not in out, out[-600:])
 
         print("\n-- the importer copy is the classroom's own")
         if os.path.isfile(ORIGINAL):

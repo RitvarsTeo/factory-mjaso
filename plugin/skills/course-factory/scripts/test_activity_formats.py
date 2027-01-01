@@ -149,6 +149,13 @@ def main():
           e["team"] and "reads back" in e["prebrief"]["roles"] and e["prebrief"]["safety"] and e["prebrief"]["stop_word"] == "STOP"
           and 2 <= len(e["debrief"]["must_observe"]) <= 3 and e["prebrief"]["objective"].startswith("By the end, each trainee communicates")
           and total(e["cycle"]) == 45 and not w, (e, w))
+    e2, _ = af.practical(s, "closed-loop", "room", ["Electrical hazards and safe isolation - dangers near busbars, proving dead."])
+    check("a topic-list Sub-ILO (no verb) reads as what the trainee has practised, not 'each trainee electrical hazards'",
+          e2["prebrief"]["objective"] == "By the end, each trainee has practised electrical hazards and safe isolation.",
+          e2["prebrief"]["objective"])
+    e3, _ = af.practical(s, "closed-loop", "room", ["PLC and HMI - ladder logic, a DOL starter."])
+    check("an acronym keeps its capitals: 'has practised PLC and HMI', never 'pLC'",
+          e3["prebrief"]["objective"] == "By the end, each trainee has practised PLC and HMI.", e3["prebrief"]["objective"])
     own = dict(s, roles="Our own roles.", observe="Says the order back\nWaits for 'correct'", safety="Mind the cables")
     e, _ = af.practical(own, "closed-loop", "room", ["x"])
     check("the screen's own words come first: roles, what to observe, safety",
@@ -159,6 +166,31 @@ def main():
     check("a case or a map needs no practical; a project block, a drill and any simulator exercise do",
           not af.needs_practical("hazard-map", "room") and af.needs_practical("write-plan", "room")
           and af.needs_practical("closed-loop", "room") and af.needs_practical("hazard-map", "simulator"))
+
+    print("\n-- where a signed TLA is placed (formats \"placement\")")
+    import module_skeleton as ms
+    import task_plan
+    check("every TLA of the pool has its placement, and only those", set(af.PLACE) == set(af.FORMATS),
+          set(af.PLACE) ^ set(af.FORMATS))
+    check("every placement is one of the five, with at least one tablet mechanic the factory has",
+          all(p["place"] in ("tablet", "slide", "classroom", "equipment", "feature") and p["mechanics"]
+              and all(m in task_plan.LEVELS for m in p["mechanics"]) for p in af.PLACE.values()),
+          {k: p for k, p in af.PLACE.items() if not all(m in task_plan.LEVELS for m in p["mechanics"])})
+    check("a slide TLA is a case the skeleton writes, or a drill; a classroom or equipment one is an activity format",
+          all((k in ms.SLIDE_FORMATS or p.get("drill")) if p["place"] == "slide" else
+              af.FORMATS[k]["drafts"] in ("activity", "slide") if p["place"] in ("classroom", "equipment") else True
+              for k, p in af.PLACE.items()))
+    q = lambda m: {"kind": "self-check", "mechanic": m}
+    check("builds: a tablet TLA by a question in its mechanic, never by a slide; a classroom one by its activity, never by a "
+          "question; a feature by the activity that carries it",
+          af.builds("confusable-sort", q("categorise")) and not af.builds("confusable-sort", q("single_choice"))
+          and af.builds("hazard-map", {"kind": "activity", "format": "hazard-map"})
+          and not af.builds("hazard-map", q("spot_the_hazard"))
+          and af.builds("observer-role", {"kind": "activity", "format": "closed-loop", "features": ["observer-role"]})
+          and af.builds("retrieval-round", {"kind": "slide", "drill": "quick-fire"}))
+    check("a contrast-pair case the skeleton wrote (an explain-then-reveal slide) names its format and builds the TLA",
+          af.builds("contrast-pair", {"kind": "slide", "active": "explain-then-reveal", "format": "contrast-pair"})
+          and not af.builds("contrast-pair", {"kind": "slide", "active": "explain-then-reveal"}))
 
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     return 1 if FAIL else 0

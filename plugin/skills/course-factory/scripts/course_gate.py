@@ -43,6 +43,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import workspace  # noqa: E402
+import course_mode  # noqa: E402
 import ilo_map  # noqa: E402
 
 ANSWERS = ("yes", "built", "declined")
@@ -112,9 +113,40 @@ def kb_problem(course):
             "(nothing is asked; it records itself): " + build)
 
 
-def approval(arch):
+def approved_by_person(arch):
     a = (arch or {}).get("approved")
-    return a if isinstance(a, dict) and a.get("by") and a.get("ilo_map_hash") else None
+    return a if isinstance(a, dict) and course_mode.person(a.get("by")) and a.get("ilo_map_hash") else None
+
+
+def approval(arch):
+    """what lets the modules start: a person's approval of the Stage 2 page, or - in a course built in automatic mode - the
+    page's own checks passed ("checked"), its approval waiting for the end of the course (course_mode.py)"""
+    c = (arch or {}).get("checked")
+    c = dict(c, by=course_mode.WAITING) if isinstance(c, dict) and c.get("ilo_map_hash") else None
+    a = (arch or {}).get("approved")
+    a = a if isinstance(a, dict) and a.get("by") and a.get("ilo_map_hash") else None
+    return c if c and a and a["ilo_map_hash"] != c["ilo_map_hash"] else a or c
+
+
+def unanswered(rev):
+    """(rows, [module/topic not answered]) - every topic row of the experts' documents, and the ones the expert gave no
+    answer on: no OK, no note, no decision of their own"""
+    rows, left = 0, []
+    for n, m in sorted(((rev or {}).get("modules") or {}).items()):
+        for i, x in sorted(((m or {}).get("rows") or {}).items()):
+            rows += 1
+            if not (x.get("expert_review") or x.get("expert_notes") or ((x.get("proposed") or {}).get("expert"))):
+                left.append("%s/%s" % (n, i))
+    return rows, left
+
+
+def ready_signer(course):
+    """who pressed Ready on the plan in the training app's editor, "<name> (Ready in editor)" - "" when nobody did, or with
+    topic rows left unanswered: that is not a review (one course: Ready with 0 of 124 rows answered)"""
+    rev = _load(workspace.claude_path(course, "pedagogy_review.json")) or {}
+    by = str((rev.get("ready") or {}).get("by") or "").strip()
+    rows, left = unanswered(rev)
+    return "%s (Ready in editor)" % by if by and rows and not left else ""
 
 
 def current_hash(course):
@@ -140,7 +172,10 @@ def problems(course, module=None):
     if arch:
         ok = approval(arch)
         h, rows = current_hash(course)
-        if not ok:
+        if not course_mode.manual(course) and (not ok or ok["ilo_map_hash"] != h):
+            out.append("The course plan (Stage 2 page) has not passed its checks as it is now. Make it: %s - it records itself "
+                       "when nothing stops it, and the course waits for one approval at its end." % page)
+        elif not ok:
             out.append("The operator has not approved the Stage 2 page yet - the module split, the hours and the ILO map. "
                        "Show them to_review\\ARCHITECTURE_REVIEW.html; when they say \"next\", record it: "
                        "%s --approve --by \"<their name>\"" % page)
@@ -188,6 +223,34 @@ def settled_levels(course, module):
         lvl = (x.get("proposed") or {}).get("level")
         if isinstance(lvl, int) and not isinstance(lvl, bool) and 1 <= lvl <= 6:
             out[i] = lvl
+    return out
+
+
+def signed_review(course):
+    """pedagogy_review.json when the expert signed it at Stage 2 (its "ready": by and on), else None"""
+    rev = _load(workspace.claude_path(course, "pedagogy_review.json"))
+    r = (rev or {}).get("ready") if isinstance(rev, dict) else None
+    return rev if isinstance(r, dict) and r.get("by") and r.get("on") else None
+
+
+def signed_tlas(course, module):
+    """{Sub-ILO id: {"tla", "name", "how", "level", "place", "task_type"}} - the teaching-learning activity the expert
+    signed at Stage 2 for each Sub-ILO of the module (the row's "proposed": tla, how, level), where the review is signed and
+    the TLA is one of the pool's. {} with no signed review: the factory then picks the activities as before."""
+    if not signed_review(course):
+        return {}
+    import activity_formats as af
+    import ilo_elevation
+    out = {}
+    for i, x in review_rows(course, module).items():
+        p = x.get("proposed") or {}
+        t = ilo_elevation.tla(p.get("tla"))
+        if not t or not af.placement(t["key"]):
+            continue
+        lvl = p.get("level")
+        out[i] = {"tla": t["key"], "name": t["name"], "how": str(p.get("how") or "").strip(),
+                  "level": lvl if isinstance(lvl, int) and not isinstance(lvl, bool) and 1 <= lvl <= 6 else t["level"],
+                  "place": af.placement(t["key"])["place"], "task_type": t["task_type"]}
     return out
 
 
@@ -267,9 +330,11 @@ def main(argv=None):
     d = kb_decision(course)
     arch = ilo_map.course_files(course)[1]
     ok = approval(arch)
-    print("Open - the ILO map was approved by %s on %s; knowledge base: %s.%s" % (
-        ok["by"], ok.get("on", "?"), d["answer"] + ((" (" + d["reason"] + ")") if d.get("reason") else ""),
+    print("Open - the ILO map %s on %s; knowledge base: %s.%s" % (
+        "passed its checks (%s)" % ok["by"] if ok["by"] == course_mode.WAITING else "was approved by " + ok["by"], ok.get("on", "?"), d["answer"] + ((" (" + d["reason"] + ")") if d.get("reason") else ""),
         ("\n  Module %s's rows: ilo_map.py show <course> --module %s" % (a.module, a.module)) if a.module else ""))
+    print("Mode: %s.%s" % (course_mode.mode(course), " MODULE 1 IS NOT CHECKED YET - no other module is built before the "
+                           "expert's yes (course_mode.py --first-module-ok --by)." if course_mode.first_module_waits(course) else ""))
     note = sim_note(course)
     if note:
         print(note)

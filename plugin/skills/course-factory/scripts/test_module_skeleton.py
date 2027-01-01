@@ -14,7 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import bloom_map  # noqa: E402
 import content_script as cs  # noqa: E402
-import module_skeleton as ms  # noqa: E402
+import module_skeleton as ms
+import task_plan as task_plan_  # noqa: E402
 
 FAILS = []
 STRUCTURE = ("t_sc_small", "t_sc_mix", "t_mc_small", "m_mix", "m_too_much_choice", "m_no_hands_on", "t_overfull",
@@ -39,6 +40,16 @@ def course(tmp, name, subs, theory, practical, hour=45, module=3):
     cs.save(os.path.join(wc, "ilo_map.json"), {"rows": [{"module": "M%02d" % module, "main_ilo_ids": [str(module)],
                                                         "sub_ilo_id": i, "sub_ilo": t} for i, t in subs]})
     return c
+
+
+def put_review(c, module, rows, ready=True):
+    """a Stage 2 outcome review with a TLA for each row: rows [(sid, level, tla, how)]; ready = the expert signed it"""
+    rev = {"method": "elevation", "modules": {str(module): {"rows": {
+        sid: {"proposed": {"level": lv, "decision": "keep", "how": how, "tla": tla, "fit": "strong"}}
+        for sid, lv, tla, how in rows}}}}
+    if ready:
+        rev["ready"] = {"by": "Anna Liepa", "on": "2026-11-04"}
+    cs.save(os.path.join(c, "working_claude", "pedagogy_review.json"), rev)
 
 
 def words(n, seed):
@@ -146,6 +157,10 @@ def main():
               and max(cs.minutes(s) for s in sc if s["kind"] == "slide" and not s.get("active") and not s.get("recap"))
               <= ms.SK["plain_slide_max_minutes"], (doing, plain))
         mc_t = next(i for i, s in enumerate(sc) if s.get("opens") == "MC")
+        first = next(s for s in sc if s["kind"] == "slide")
+        check("the module's first slide is the section layout (every module starts the same way), no other slide is",
+              first.get("layout") == "section" and "opening slide" in first["to_write"]
+              and all(s.get("layout") != "section" for s in sc if s is not first), first.get("layout"))
         check("the recap straight before the module check's task slide, the module check last",
               sc[mc_t - 1].get("recap") and all(k == "module-check" for k in kinds[mc_t + 1:]))
         taught = {t for s in sc if s["kind"] in ("slide", "activity") for t in cs.sub_ilos_of(s)}
@@ -383,10 +398,229 @@ def main():
         check("no activity where nothing needs one and the programme gives no practical hours",
               not [s for s in s1["screens"] if s["kind"] == "activity"])
         try:
-            ms.build(course(tmp, "tiny", subs7, 0.25, 0, hour=40, module=5), 5)
-            check("too few minutes for the Sub-ILOs: refused with the numbers", False)
+            ms.build(course(tmp, "tiny", subs7, 0.15, 0, hour=40, module=5), 5)
+            check("too few minutes even for the module check and one slide: refused with the numbers", False)
         except ValueError as e:
-            check("too few minutes for the Sub-ILOs: refused with the numbers", "too few" in str(e), str(e))
+            check("too few minutes even for the module check and one slide: refused with the numbers", "too few" in str(e), str(e))
+
+        print("\n-- dense: 18 Sub-ILOs in 2 h of 40 min (IMO 1.04), and 7 in a quarter of an hour")
+        subs18 = [("1.%d" % i, t) for i, t in enumerate([
+            "States the five cargo categories of gas tanker", "Distinguishes fully pressurized from refrigerated ships",
+            "Examines an LPG ship layout", "Examines an LNG ship layout", "Examines an ethylene ship layout",
+            "Examines a chlorine ship layout", "Examines an LPG/chemical ship layout", "Identifies the IGC ship types",
+            "Distinguishes the cargo area as gas-dangerous", "Relates a gas-safe space to a gas-dangerous space",
+            "Evaluates an air lock arrangement", "Evaluates the accommodation openings", "Evaluates the cargo control room",
+            "Evaluates the motor room bulkhead", "Examines the cargo tank types", "Examines the hold space",
+            "Examines the secondary barrier", "Examines the interbarrier space"], 1)]
+        for name, sb, th, mod in (("dense", subs18, 2, 1), ("dense-tiny", subs7, 0.25, 5)):
+            dc = course(tmp, name, sb, th, 0, hour=40, module=mod)
+            sk = ms.build(dc, mod)
+            sc = sk["screens"]
+            ids = {i for i, _ in sb}
+            taught = {t for s in sc if s["kind"] == "slide" for t in cs.sub_ilos_of(s)}
+            asked = {t for s in sc if s["kind"] in ("self-check", "module-check") for t in cs.sub_ilos_of(s)}
+            shared = [s for s in sc if s["kind"] == "slide" and len(cs.sub_ilos_of(s)) > 1]
+            check("%s: the dense steps are recorded, the minutes add up to the programme's, every Sub-ILO is taught on a "
+                  "slide and checked by a question" % name, sk["skeleton"].get("dense") and
+                  sum(cs.minutes(s) for s in sc if s["kind"] in cs.INSTRUCTOR) == sk["minutes_allocated"]
+                  and taught == ids and asked == ids, (sk["skeleton"].get("dense"), taught ^ ids, asked ^ ids))
+            check("%s: shared slides say what they teach, plain slides of at least %d min" % (name, ms.DN["plain_slide_min_minutes"]),
+                  shared and all("on this one slide" in s["to_write"] for s in shared)
+                  and all(cs.minutes(s) >= ms.DN["plain_slide_min_minutes"] for s in sc if s["kind"] == "slide"),
+                  [(s["id"], cs.minutes(s)) for s in sc if s["kind"] == "slide"])
+            check("%s: the module check is there (L27)" % name, any(s.get("opens") == "MC" for s in sc))
+        sk = ms.build(c, 3)
+        check("a module whose minutes hold it takes no dense step", "dense" not in sk["skeleton"])
+
+        print("\n-- the TLAs the expert signed at Stage 2 lead (Gas Basic: 287 signed, 29 Sub-ILOs on any activity)")
+        subs6 = [("3.1", "Distinguishes LPG from LNG cargoes"), ("3.2", "Explains the hazards of a cargo leak"),
+                 ("3.3", "Decides whether to stop cargo transfer on a high-level alarm"),
+                 ("3.4", "Describes the start of the booster pump in series with the heater"),
+                 ("3.5", "States the flammable range of methane"), ("3.6", "Describes the reports of a cargo watch")]
+        signed6 = [("3.1", 2, "confusable-sort", "Sort eight cargoes into LPG and LNG."),
+                   ("3.2", 4, "hazard-map", "Pairs build the property -> hazard -> control chain of a leak."),
+                   ("3.3", 5, "case-dilemma", "High-level alarm at 98 %: stop, slow down or carry on."),
+                   ("3.4", 3, "desktop-sim", "Simulator: line up and run the booster pump in series with the heater."),
+                   ("3.5", 1, "retrieval-round", "Quick-fire round on the flammable ranges."),
+                   ("3.6", 4, "observer-role", "One team observes the other's cargo watch with the card.")]
+        ts = course(tmp, "signed", subs6, 3, 0)
+        put_review(ts, 3, signed6, ready=False)
+        sk0 = ms.build(ts, 3)
+        check("a review not signed yet changes nothing: no classroom activity, no signed TLA counted, nothing to check",
+              not [s for s in sk0["screens"] if s.get("time") == "theory"] and "signed_tlas" not in sk0["skeleton"]
+              and not cs.tla_findings(ts, sk0), [s["id"] for s in sk0["screens"] if s["kind"] == "activity"])
+        put_review(ts, 3, signed6)
+        sk = ms.build(ts, 3)
+        sc = sk["screens"]
+        on = lambda sid: [s for s in sc if sid in cs.sub_ilos_of(s)]
+        sc_m = [s["mechanic"] for s in on("3.1") if s["kind"] == "self-check"]
+        check("a tablet TLA: the self-check practises it in its mechanic (confusable-sort -> categorise / match)",
+              any(m in ("categorise", "match") for m in sc_m), sc_m)
+        hm = [s for s in on("3.2") if s["kind"] == "activity"]
+        check("a classroom TLA: an activity screen in its format in the theory time, written to the expert's brief",
+              [s["format"] for s in hm] == ["hazard-map"] and hm[0].get("time") == "theory"
+              and "property -> hazard -> control" in hm[0]["to_write"], [(s.get("format"), s.get("time")) for s in hm])
+        cd = [s for s in on("3.3") if s["kind"] == "slide" and s.get("active")]
+        check("a slide TLA: a case of its format (case-dilemma -> a scenario slide)", [s["active"] for s in cd] == ["scenario"],
+              [s.get("active") for s in on("3.3")])
+        ds = [s for s in on("3.4") if s["kind"] == "activity"]
+        check("an equipment TLA with no practical hours: a demonstration at the front, in the theory time",
+              [(s["format"], s.get("delivery"), s.get("time")) for s in ds] == [("desktop-sim", "demonstration", "theory")]
+              and "instrument" not in ds[0], ds)
+        rec = next(i for i, s in enumerate(sc) if s.get("recap"))
+        check("the retrieval rounds: one quick-fire drill straight before the recap",
+              sc[rec - 1].get("drill") == "quick-fire" and "3.5" in cs.sub_ilos_of(sc[rec - 1]), sc[rec - 1])
+        ob = [s for s in on("3.6") if s["kind"] == "activity"]
+        check("a feature TLA rides on a team activity (observer-role on a closed-loop drill)",
+              ob and ob[0]["format"] == "closed-loop" and ob[0].get("features") == ["observer-role"], ob)
+        check("the minutes add up to the programme's and the hours check finds nothing: the classroom activities are theory "
+              "time", sum(cs.minutes(s) for s in sc if s["kind"] in cs.INSTRUCTOR) == sk["minutes_allocated"] == 135
+              and not cs.hours_findings(ts, sk) and cs.summary(sk)["practice_min"] == 0, cs.hours_findings(ts, sk))
+        check("the check finds every signed TLA built", not cs.tla_findings(ts, sk), cs.tla_findings(ts, sk))
+        drill = sc[rec - 1]["id"]
+        hard = [f for f in cs.all_findings(sk, ts) if f["level"] == cs.FAIL and f["rule"] not in cs.WAIT_FOR_WORDS
+                and not (f["rule"] == "t_empty" and f["screen"] == drill)]          # the drill's lines are still to write
+        check("... and no other structural must-fix", not hard, [(f["rule"], f["detail"][:90]) for f in hard])
+        bad = json.loads(json.dumps(sk))
+        next(s for s in bad["screens"] if s.get("format") == "hazard-map")["format"] = "walkthrough"
+        for s in bad["screens"]:
+            if "3.1" in cs.sub_ilos_of(s) and s["kind"] == "self-check":
+                s["mechanic"] = "single_choice"
+        got = cs.tla_findings(ts, bad)
+        check("the writer changed two: a must-fix each, naming the signed TLA and what it has",
+              [(f["rule"], f["level"]) for f in got] == [("i_tla_unbuilt", cs.FAIL)] * 2
+              and "Hazard-chain map" in got[1]["detail"] and "walk-through" in got[1]["detail"], [f["detail"] for f in got])
+        bad["tla_why"] = {"3.2": "The class is one pair; the walkthrough covers the same chain."}
+        got = cs.tla_findings(ts, bad)
+        check("... a reason in \"tla_why\" keeps one as a note with the reason for the owner",
+              [(f["rule"], f["level"]) for f in got] == [("i_tla_unbuilt", cs.FAIL), ("i_tla_unbuilt", cs.NOTE)]
+              and "one pair" in got[1]["detail"], [(f["level"], f["detail"]) for f in got])
+
+        tp = course(tmp, "signed-prac", subs6, 3, 2)
+        put_review(tp, 3, signed6)
+        sk = ms.build(tp, 3)
+        ds = [s for s in sk["screens"] if s.get("format") == "desktop-sim"]
+        check("with practical hours the equipment TLA takes them, exactly the programme's 90 min; the classroom ones stay in "
+              "the theory time", len(ds) == 1 and "time" not in ds[0] and "delivery" not in ds[0]
+              and sum(cs.minutes(s) for s in sk["screens"] if cs.is_practical(s)) == 90
+              and any(s.get("format") == "hazard-map" and s.get("time") == "theory" for s in sk["screens"])
+              and not cs.hours_findings(tp, sk), [(s.get("format"), s.get("time"), s.get("minutes")) for s in sk["screens"]
+                                                   if s["kind"] == "activity"])
+        check("... and the check finds every signed TLA built", not cs.tla_findings(tp, sk), cs.tla_findings(tp, sk))
+
+        tt_ = course(tmp, "signed-tight", subs6, 0.5, 0)
+        put_review(tt_, 3, signed6)
+        sk = ms.build(tt_, 3)
+        why = sk.get("tla_why") or {}
+        check("a quarter of an hour cannot hold them: folded step by step, each one left out says why in \"tla_why\", the "
+              "tablet TLA keeps its question, the minutes still add up, no must-fix",
+              sk["skeleton"].get("tla_cut") != ms.TLA_CUTS[0] and why and "3.1" not in why
+              and all("theory minutes" in w for w in why.values())
+              and sum(cs.minutes(s) for s in sk["screens"] if s["kind"] in cs.INSTRUCTOR) == sk["minutes_allocated"]
+              and not [f for f in cs.tla_findings(tt_, sk) if f["level"] == cs.FAIL],
+              (sk["skeleton"], why, [f["detail"] for f in cs.tla_findings(tt_, sk)]))
+
+        many = [("3.1", 3, "walkthrough", "Walk the line-up with the checklist."), ("3.2", 4, "hazard-map", "Chain a leak."),
+                ("3.3", 5, "challenge-response", "Challenge an unsafe order."), ("3.4", 6, "write-plan", "Plan the purge."),
+                ("3.5", 6, "rewrite-procedure", "Rewrite the gassing-up steps."), ("3.6", 3, "closed-loop", "Read back orders.")]
+        tc = course(tmp, "signed-cap", subs6, 2, 0)
+        put_review(tc, 3, many)
+        sk = ms.build(tc, 3)
+        th_act = sum(s["minutes"] for s in sk["screens"] if s.get("time") == "theory")
+        check("six classroom TLAs in 90 min of theory: folded until they take at most a third of it, the rest with its reason",
+              0 < th_act <= ms.SK["signed_activity_share_max"] * 90 and len(sk.get("tla_why") or {}) >= 3
+              and not [f for f in cs.tla_findings(tc, sk) if f["level"] == cs.FAIL], (th_act, sk["skeleton"], sk.get("tla_why")))
+        tq = course(tmp, "signed-tight-prac", subs6, 0.5, 2)
+        put_review(tq, 3, signed6)
+        sk = ms.build(tq, 3)
+        ob = [s for s in sk["screens"] if s["kind"] == "activity" and "3.6" in cs.sub_ilos_of(s)]
+        check("a drill the theory time cannot hold joins the practical hours (observer-role on its closed-loop drill); a map, "
+              "which is no drill, goes to the tablet with its reason; the practical stays exactly 90 min",
+              ob and ob[0]["format"] == "closed-loop" and "time" not in ob[0] and "3.6" not in (sk.get("tla_why") or {})
+              and "3.2" in (sk.get("tla_why") or {})
+              and sum(cs.minutes(s) for s in sk["screens"] if cs.is_practical(s)) == 90 and not cs.hours_findings(tq, sk),
+              (ob, sk.get("tla_why")))
+
+        print("\n-- the module's title: English in an English course, the programme's own only in a Latvian one")
+        lv_t, en_t, plan_t = "Sašķidrinātās gāzes fizikālās īpašības", "Physical properties of liquefied gases", "Liquefied gas properties"
+        ct = course(tmp, "titles", [("2.1", "State the purpose of the muster list")], 1, 0, hour=45, module=2)
+        wt = os.path.join(ct, "working_claude")
+        arch_t = cs.load(os.path.join(wt, "architecture.json"))
+        prog_t = cs.load(os.path.join(wt, "programme.json"))
+        prog_t["topics"]["2"].update(title=lv_t, title_en=en_t)
+        cs.save(os.path.join(wt, "programme.json"), prog_t)
+        cs.save(os.path.join(wt, "architecture.json"), arch_t)
+        check("English course, Latvian title and title_en: the skeleton's title is title_en", ms.build(ct, 2)["title"] == en_t,
+              ms.build(ct, 2)["title"])
+        arch_t["modules"][0]["title"] = plan_t
+        cs.save(os.path.join(wt, "architecture.json"), arch_t)
+        check("... the architecture's module title comes before title_en", ms.build(ct, 2)["title"] == plan_t)
+        prog_t["topics"]["2"].pop("title_en")
+        cs.save(os.path.join(wt, "programme.json"), prog_t)
+        arch_t["modules"][0].pop("title")
+        cs.save(os.path.join(wt, "architecture.json"), arch_t)
+        check("... with neither, the programme's title", ms.build(ct, 2)["title"] == lv_t)
+        prog_t["topics"]["2"]["title_en"] = en_t
+        cs.save(os.path.join(wt, "programme.json"), prog_t)
+        arch_t["course"]["course_language"] = "Latvian"
+        arch_t["modules"][0]["title"] = plan_t
+        cs.save(os.path.join(wt, "architecture.json"), arch_t)
+        check("a Latvian course keeps the programme's own title", ms.build(ct, 2)["title"] == lv_t)
+
+        print("\n-- the photo shelf")
+        shelf_c = course(tmp, "shelf", [("1.1", "Pumps: starting the pump; stopping the pump; priming the pump")], 4, 0)
+        no = [s for s in ms.build(shelf_c, 3)["screens"] if s["kind"] == "slide" and s.get("sub_ilo") == "1.1" and not s.get("picture_from")
+              and not s.get("recap")]
+        os.makedirs(os.path.join(shelf_c, "working_claude", "visuals"))
+        cs.save(ms.photo_shelf.shelf_path(shelf_c, 3), {"photos": [
+            {"n": 4, "kept": True, "shows": "A cargo pump being stopped", "points": [["1.1", 1]]},
+            {"n": 5, "kept": False, "shows": "", "points": [["1.1", 0]]}]})
+        yes = [s for s in ms.build(shelf_c, 3)["screens"] if s["kind"] == "slide" and s.get("sub_ilo") == "1.1" and not s.get("picture_from")
+               and not s.get("recap")]
+        check("with no shelf the photo slots stand by position", [s["visual_kind"] for s in no].count("photo") >= 2, [s["visual_kind"] for s in no])
+        check("with a shelf only the point with a kept photograph is a photo slide, on what that photograph shows",
+              [(s["visual_kind"] == "photo", s["picture"].get("shelf"), s["picture"]["shows"]) for s in yes]
+              == [(False, None, ""), (True, 4, "A cargo pump being stopped"), (False, None, "")], [s["picture"] for s in yes])
+
+        print("\n-- the play mechanics: the signed activity leads, a course gets only its own course-made one, the engine limits hold")
+        sc_ = lambda sk_: [s for s in sk_["screens"] if s["kind"] in ("self-check", "module-check")]
+        sk_sig = ms.build(ts, 3)
+        sim = [s["mechanic"] for s in sc_(sk_sig) if s["kind"] == "self-check" and "3.4" in cs.sub_ilos_of(s)]
+        check("a signed desktop-sim: its self-check is operate_system or read_meter", sim and sim[0] in ("operate_system", "read_meter"), sim)
+        pl_subs = [("5.1", "Decides which vessel is at risk of collision from the radar traffic picture"),
+                   ("5.2", "Responds to a vessel not under command in the traffic area"),
+                   ("5.3", "Operates the radar to track a target and decides on the traffic watch"),
+                   ("5.4", "Explains the reports of a traffic watch"), ("5.5", "Determines the closest point of approach")]
+        gas_subs = [("5.1", "Decides whether the tank atmosphere is safe from the oxygen and flammable gas readings"),
+                    ("5.2", "Responds to a gas alarm in the enclosed space"),
+                    ("5.3", "Tests the atmosphere of a tank before entry"), ("5.4", "Explains the reports of a cargo watch"),
+                    ("5.5", "Determines the purge time of a tank")]
+        every = {}
+        for name, title, subs_ in (("vts-radar-watch", "VTS", pl_subs), ("gas-lng-tankers", "Gas", gas_subs),
+                                   ("vts-radar-gas", "VTS gas", gas_subs), ("fire-basic", "Fire", pl_subs)):
+            cc = course(tmp, name, subs_, 3, 2, module=5)
+            for mo in (5,):
+                every[name] = ms.build(cc, mo)
+        got = lambda n: {s["mechanic"] for s in sc_(every[n])}
+        made = lambda n: {m for m in got(n) if task_plan_.is_course_made(m)}
+        check("a VTS course gets radar_traffic in a module about traffic, once",
+              made("vts-radar-watch") == {"radar_traffic"} and [s["mechanic"] for s in sc_(every["vts-radar-watch"])].count("radar_traffic") == 1,
+              made("vts-radar-watch"))
+        check("a gas course gets tank_test where the module is about tank atmospheres, never radar_traffic",
+              made("gas-lng-tankers") == {"tank_test"}, made("gas-lng-tankers"))
+        check("a course that is not a gas or a VTS course gets no course-made mechanic",
+              not made("fire-basic"), made("fire-basic"))
+        check("a course with both words gets the one its module's own words fit, not both: tank_test for a tank module",
+              made("vts-radar-gas") == {"tank_test"}, made("vts-radar-gas"))
+        bad = {}
+        for n, sk_ in list(every.items()) + [("fire", ms.build(c, 3)), ("signed", sk_sig)]:
+            sets_ = {}
+            for s in sc_(sk_):
+                sets_.setdefault(s["set"], []).append(s["mechanic"])
+            f_ = task_plan_.engine_findings(list(sets_.values()))
+            if f_:
+                bad[n] = f_
+        check("over every module of these fixtures: no engine twice in a row, none over a third, ask at most a quarter", not bad, bad)
 
         print("\n-- the command")
         code, out = quiet(ms.main, ["make", c, "--module", "3"])

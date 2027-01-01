@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 THINGS = json.load(io.open(os.path.join(HERE, "..", "things.json"), encoding="utf-8"))
 LIMIT = {"name": 3, "chars": 24, "tag": 4, "act": 4, "read": 14, "words": 2}
 FORMS = ("path", "zones", "steps", "options", "amounts", "layers", "timeline", "cycle", "tree", "matrix", "gantt", "chart", "screen",
-         "map")
+         "map", "bars")
 MAPS = {"lng_ferry": ("bunker", "tank", "tcs", "prep", "gvu", "pipe", "engine", "vent"),
         "motor_ship": ("bridge", "emergency", "ecr", "steering", "engine", "purifier", "boiler", "gensets")}
 SCENES = {"pump_line": ("filter", "pump", "gauge", "valve"), "crossing": (),
@@ -44,9 +44,24 @@ def _name(P, where, s, most=LIMIT["name"]):
         P.append('%s: "%s" is too long for the back of the room' % (where, s))
 
 
+def nearest(word):
+    """-> the library thing whose name or alias is closest to this word, or None"""
+    import difflib
+    w = str(word or "").lower().strip()
+    pool = {k: k for k in THINGS["names"]}
+    pool.update({a: THINGS["alias"][a] for a in THINGS["alias"]})
+    for k in pool:
+        if w and (w in k.split() or k in w.split()):
+            return pool[k]
+    m = difflib.get_close_matches(w, list(pool), 1, 0.6)
+    return pool[m[0]] if m else None
+
+
 def _thing(P, where, thing):
     if not known(thing):
-        P.append('%s: no picture for "%s" - pick a thing from the library (n2d/things.json), or add this one to it' % (where, thing))
+        near = nearest(thing)
+        P.append('%s: no picture for "%s" - %s pick a thing from the library (n2d/things.json), or add this one to it'
+                 % (where, thing, 'the nearest is "%s";' % near if near else ""))
 
 
 def _tags(P, steps):
@@ -60,9 +75,19 @@ def _chain(s):
     return [x.strip() for x in str(s).split(">")]
 
 
+def go_chains(spec):
+    """the links of a path written without "links": the chains its steps send something along, each link once"""
+    out = []
+    for x in spec.get("steps") or []:
+        for c in ([x["go"]] if isinstance(x.get("go"), str) else x.get("go") or []):
+            ids = _chain(c)
+            out += ["%s>%s" % (a, b) for a, b in zip(ids, ids[1:]) if "%s>%s" % (a, b) not in out]
+    return out
+
+
 def links(spec):
     out = []
-    for s in spec.get("links") or []:
+    for s in spec.get("links") or go_chains(spec):
         s = str(s).split(":")[0]
         ids = _chain(s)
         out += [(a, b) for a, b in zip(ids, ids[1:])]
@@ -95,6 +120,9 @@ def check_path(spec):
     if cols > 5 and not chain:
         P.append("%d things in a row with branches; a path with branches is at most 5 long - show the part this slide teaches" % cols)
     for i, x in enumerate(spec.get("steps") or [], 1):
+        for c in ([x["go"]] if isinstance(x.get("go"), str) else x.get("go") or []) if spec.get("links") else []:
+            ids_c = _chain(c)
+            P += ['step %d go "%s>%s": no such link - add it to "links"' % (i, a, b) for a, b in zip(ids_c, ids_c[1:]) if (a, b) not in L]
         for key in ("go", "bug", "add", "fail", "mark"):
             for c in ([x[key]] if isinstance(x.get(key), str) else x.get(key) or []):
                 for tid in _chain(c):
@@ -167,6 +195,42 @@ def check_amounts(spec):
     bands = (spec.get("scale") or {}).get("bands") or []
     if len(bands) > 5:
         P.append("a scale has at most 5 bands")
+    return P
+
+
+def check_bars(spec):
+    P, B = [], spec.get("bars") or []
+    S = spec.get("series") or []
+    ns = len(S) or 1
+    if not 2 <= len(B) <= 12:
+        P.append("%d bars; a bar chart holds 2 to 12 - group the rest" % len(B))
+    if len(S) > 2:
+        P.append("%d series; one or two" % len(S))
+    seen = set()
+    for i, b in enumerate(B, 1):
+        if not isinstance(b, dict):
+            P.append("bar %d: a bar is {name, value}" % i)
+            continue
+        _name(P, "bar %d" % i, b.get("name"))
+        key = b.get("id") or b.get("name")
+        if key in seen:
+            P.append('two bars are called "%s" - give one an "id"' % key)
+        seen.add(key)
+        v = b.get("value")
+        vs = v if isinstance(v, list) else [v]
+        if len(vs) != ns or any(isinstance(x, bool) or not isinstance(x, (int, float)) or x < 0 for x in vs):
+            P.append('bar %d: "value" is %d number%s from zero up, one for each series' % (i, ns, "" if ns == 1 else "s"))
+    for q in S:
+        _name(P, "series", q.get("name") if isinstance(q, dict) else q)
+    if len(S) > 1 and any(not isinstance(q, dict) or not q.get("name") for q in S):
+        P.append("two series each need a name")
+    if spec.get("limit") is not None and not isinstance(spec["limit"].get("value"), (int, float)):
+        P.append('"limit": {"value": a number, "name": "..."}')
+    _ids(P, spec.get("steps"), ("mark",), seen)
+    _tag_ids(P, spec.get("steps"), seen)
+    for i, x in enumerate(spec.get("steps") or [], 1):
+        if x.get("show") is not None and not (isinstance(x["show"], int) and 1 <= x["show"] <= max(len(B), 1)):
+            P.append("step %d: show is how many bars, 1 to %d" % (i, len(B)))
     return P
 
 
@@ -624,7 +688,7 @@ ORDER_WORDS = {"path": "from the start of the path to its end", "zones": "left t
                "timeline": "in time order", "cycle": "stage by stage round the loop", "tree": "the whole, then each part left to right",
                "matrix": "row by row, top to bottom, left to right", "gantt": "task by task, top to bottom",
                "screen": "callout by callout", "map": "spot by spot, in number order", "chart": "left to right along time", "amounts": "left to right along time",
-               "options": "quality by quality", "scene": "in the scene's order"}
+               "options": "quality by quality", "bars": "left to right, bar by bar", "scene": "in the scene's order"}
 
 
 def _focus(spec):
@@ -701,6 +765,9 @@ def _focus(spec):
         return (lambda x: [((x["span"][0],), "the change from %s" % x["span"][0])] if isinstance(x.get("span"), list) else []), ("upto",)
     if form == "options":
         return (lambda x: []), ("show",)
+    if form == "bars":
+        idx = {(b.get("id") or b.get("name")): i for i, b in enumerate(spec.get("bars") or []) if isinstance(b, dict)}
+        return (lambda x: [((idx[i],), i) for i in keys(x, ("mark",)) + tags(x) if i in idx]), ("show",)
     if form == "scene" and spec.get("scene") == "crossing":
         ph = {"start": 0, "bearing": 1, "lights": 2, "alter": 3}
         return (lambda x: [((ph.get(x.get("show") or "start", 0),), x.get("show") or "start")]), ()
@@ -776,12 +843,49 @@ def check(spec, worlds=None, n_lines=None):
     P += {"path": check_path, "zones": check_zones, "steps": check_steps, "options": check_options,
           "amounts": check_amounts, "layers": check_layers, "timeline": check_timeline, "cycle": check_cycle,
           "tree": check_tree, "matrix": check_matrix, "gantt": check_gantt, "chart": check_chart,
-          "screen": check_screen, "map": check_map, "scene": check_scene}[form](spec)
+          "screen": check_screen, "map": check_map, "bars": check_bars, "scene": check_scene}[form](spec)
     if spec.get("order") is not None and not shuffled(spec):
         return P + ['"order": "shuffled" is the one order a figure declares - for a slide whose lines the trainees put in order']
     if shuffled(spec):
         return P
     return P + check_lines(steps) + check_order(spec)
+
+
+def _named_things(node, out):
+    """every {is, name} pair in a spec, with how it is written"""
+    if isinstance(node, dict):
+        if "name" in node or "is" in node:
+            out.append((node.get("is"), node.get("name") or node.get("do")))
+        for v in node.values():
+            _named_things(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _named_things(v, out)
+    return out
+
+
+def notes(spec, worlds=None):
+    """-> [note, ...]: what a figure could do better and still be drawn. A thing with no picture is drawn as its name set
+    large; one picture for two different names in one figure tells two ideas apart by their words only."""
+    if not isinstance(spec, dict) or spec.get("form") in (None, "scene", "chart", "amounts", "gantt", "matrix", "screen", "map", "bars"):
+        return []
+    spec, _ = resolve(spec, worlds)
+    out, N = [], []
+    _named_things({k: v for k, v in spec.items() if k != "steps" or spec.get("form") == "steps"}, N)
+    for is_, name in N:
+        if not name:
+            continue
+        if not is_:
+            near = nearest(name)
+            out.append('"%s" has no picture and is drawn as its name%s' % (name, ' - "%s" is the nearest thing in the library' % near if near else ""))
+    by = {}
+    for is_, name in N:
+        if is_ and name:
+            by.setdefault(THINGS["alias"].get(str(is_).lower(), str(is_).lower()), set()).add(str(name))
+    for k, names in by.items():
+        if len(names) > 1:
+            out.append('the "%s" picture stands for %d different things here (%s): one picture, one idea' % (k, len(names), ", ".join(sorted(names)[:3])))
+    return out
 
 
 STOP_WORDS = set("a an and are as at be by for from has have in into is it its of on or that the then this to was were which with "
@@ -939,6 +1043,8 @@ def main(argv):
     P = check(json.load(io.open(path, encoding="utf-8")), worlds, n_lines)
     for p in P:
         print("  - " + p)
+    for p in notes(json.load(io.open(path, encoding="utf-8")), worlds):
+        print("  note: " + p)
     print("PASS" if not P else "REFUSED: %d" % len(P))
     return 0 if not P else 1
 

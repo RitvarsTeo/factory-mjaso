@@ -208,6 +208,12 @@
     return box;
   }
 
+  /* a round element: as wide as it is high, its corners rounded to half of that */
+  function disc(b, st) {
+    var q = st.borderTopLeftRadius || "", v = parseFloat(q) || 0;
+    return Math.abs(b.width - b.height) <= 1 && (/%$/.test(q) ? v >= 50 : v >= b.width / 2 - 1);
+  }
+
   function clipRect(b, box) {
     var left = Math.max(b.left, box.left), top = Math.max(b.top, box.top);
     var right = Math.min(b.right, box.right), bottom = Math.min(b.bottom, box.bottom);
@@ -333,7 +339,7 @@
       if (paintsBox(st) && s.contains(el)) {
         var b = el.getBoundingClientRect();
         if (b.width > CONFIG.minBoxPx && b.height > CONFIG.minBoxPx) {
-          boxes.push({ el: el, r: b, sel: label(el) });
+          boxes.push({ el: el, r: b, sel: label(el), disc: disc(b, st) });
         }
       }
     });
@@ -397,6 +403,9 @@
         var o2 = ov(C2.r, D.r);
         if (o2.x <= CONFIG.tolPx || o2.y <= CONFIG.tolPx) { continue; }
         if (inside(C2.r, D.r) || inside(D.r, C2.r)) { continue; }
+        /* two discs meet by the distance of their centres: their boxes' corners are empty */
+        if (C2.disc && D.disc && Math.hypot((C2.r.left + C2.r.right - D.r.left - D.r.right) / 2, (C2.r.top + C2.r.bottom - D.r.top - D.r.bottom) / 2) >=
+            (C2.r.width + D.r.width) / 2 - CONFIG.tolPx) { continue; }
         box.push({ a: C2.sel, b: D.sel,
                    ox: Math.round(o2.x), oy: Math.round(o2.y) });
       }

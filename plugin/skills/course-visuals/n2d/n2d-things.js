@@ -226,6 +226,41 @@
     tank: function (t, p) {
       return rect(20, 10, 60, 82, W, 6, ' stroke="' + N + '" stroke-width="4"') + rect(22, 46, 56, 44, t, 3) + line('M22 46 h56', N, 2, ' opacity=".4"');
     },
+    /* a reciprocating cargo compressor on its skid: two finned cylinders standing on the crankcase, the motor beside it
+       through a coupling, the suction header over the cylinder heads and the discharge line out to the right */
+    compressor: function (t, p) {
+      var s = rect(2, 84, 96, 10, N, 5) + rect(70, 46, 28, 38, S, 6) + rect(78, 38, 12, 8, N, 2);
+      for (var i = 0; i < 4; i++) s += rect(75 + i * 6, 52, 2.5, 26, N, 1, ' opacity=".3"');
+      s += rect(58, 68, 12, 7, N, 1) + rect(8, 58, 52, 26, t, 4) + rect(15, 68, 38, 10, p, 3) +
+        rect(3, 68, 6, 8, S) + rect(1, 64, 3, 16, N, 1);
+      [12, 28, 44].forEach(function (x) {
+        s += rect(x, 28, 11, 31, t, 1) + rect(x - 1.5, 23, 14, 6, N, 2);
+        [36, 42, 48].forEach(function (y) { s += rect(x, y, 11, 2.5, N, 1, ' opacity=".35"'); });
+        s += line('M' + (x + 5.5) + ' 23 V15', S, 4);
+      });
+      return s + line('M17.5 15 H66', S, 4) + rect(64, 9, 4, 12, N, 1);
+    },
+    /* a marine loading arm: the riser on its base, the inboard arm up to the swivel, the outboard arm hanging down to the
+       coupler on the ship's manifold flange, the counterweight behind the riser head */
+    loading_arm: function (t, p) {
+      var s = rect(4, 90, 34, 6, N, 2) + rect(14, 26, 10, 64, S, 2) + rect(11, 58, 16, 5, N, 2) +
+        line('M17 26 L8 32', N, 6) + rect(0, 28, 13, 26, N, 3) +
+        line('M17 26 L72 12', t, 10) + circ(17, 26, 8, N) + circ(17, 26, 3, W) + circ(72, 12, 7, N) +
+        line('M72 12 L76 62', t, 9) + circ(76, 64, 5.5, N) + rect(72, 68, 8, 22, S) + rect(68, 67, 16, 6, N, 2);
+      [70.5, 76, 81.5].forEach(function (x) { s += circ(x, 70, 1.2, W); });
+      return s;
+    },
+    /* a pipe header on deck: a lagged run with bolted flanges, a branch up to a valve with its handwheel and a branch down */
+    pipe: function (t, p) {
+      var s = rect(2, 42, 96, 20, t, 3) + rect(30, 26, 10, 18, t) + rect(44, 60, 10, 20, t) + rect(80, 28, 10, 16, t);
+      [[27, 22, 16], [41, 80, 16]].forEach(function (b) { s += rect(b[0], b[1], b[2], 4, N, 2); });
+      s += rect(78, 16, 14, 12, S, 3) + line('M85 16 V9', N, 3) + rect(77, 5, 16, 3.5, N, 2);
+      [20, 66].forEach(function (x) {
+        s += rect(x, 36, 4, 32, N, 1);
+        [40, 46, 52, 58, 64].forEach(function (y) { s += circ(x + 2, y, 1, W); });
+      });
+      return s;
+    },
     ship: function (t, p) {
       return path('M50 6 C64 22 68 40 68 60 V92 H32 V60 C32 40 36 22 50 6 Z', t) + rect(38, 62, 24, 20, W, 3) + rect(40, 64, 20, 5, N, 1, ' opacity=".5"');
     },
@@ -234,7 +269,130 @@
       for (var a = -120; a <= 120; a += 20) { var r = a * Math.PI / 180; s += line('M' + (50 + 28 * Math.sin(r)).toFixed(1) + ' ' + (50 - 28 * Math.cos(r)).toFixed(1) + ' L' + (50 + 34 * Math.sin(r)).toFixed(1) + ' ' + (50 - 34 * Math.cos(r)).toFixed(1), N, 2); }
       return s + line('M50 50 L30 34', t, 4) + circ(50, 50, 4, N);
     },
+    /* a bank of cells in a case, its + post on the left and its - post on the right, each marked in white on the post */
+    battery: function (t, p) {
+      return rect(8, 34, 84, 54, N, 6) + [0, 1, 2].map(function (i) { return rect(14 + i * 26, 42, 22, 38, t, 3) + rect(14 + i * 26, 42, 22, 9, p, 3); }).join('') +
+        rect(12, 14, 26, 22, S, 3) + rect(62, 14, 26, 22, S, 3) +
+        line('M19 25 h12 M25 19 v12', W, 4) + line('M69 25 h12', W, 4);
+    },
+    /* a round gauge: a navy rim, a scale from lower left to lower right with a green run and a red end, a needle */
+    dial_gauge: function (t, p) {
+      var s = circ(50, 50, 44, N) + circ(50, 50, 37, W);
+      for (var a = 135; a <= 405; a += 45) { var r = a * Math.PI / 180; s += line('M' + (50 + 31 * Math.cos(r)).toFixed(1) + ' ' + (50 + 31 * Math.sin(r)).toFixed(1) + ' L' + (50 + 36 * Math.cos(r)).toFixed(1) + ' ' + (50 + 36 * Math.sin(r)).toFixed(1), N, 2.5); }
+      return s + arcs(50, 50, [24], 140, 265, GOOD, 6) + arcs(50, 50, [24], 330, 400, RED, 6) + line('M50 50 L68 30', t, 5) + circ(50, 50, 5, N) + rect(38, 66, 24, 8, p, 2);
+    },
+    /* an enclosure with its lid off: a strip of screw terminals, a wire to each from above and below */
+    terminal_box: function (t, p) {
+      var s = rect(6, 10, 88, 80, N, 7) + rect(12, 16, 76, 68, p, 3);
+      for (var i = 0; i < 5; i++) {
+        var x = 18 + i * 14;
+        s += line('M' + (x + 4) + ' 16 V42 M' + (x + 4) + ' 84 V58', i % 2 ? S : A, 3) + rect(x - 1, 42, 10, 16, t, 2) + circ(x + 4, 50, 3, N);
+      }
+      return s;
+    },
+    /* a machine's rating plate: a screwed-on steel plate, a heading line and rows of data in two columns */
+    type_plate: function (t, p) {
+      return rect(6, 20, 88, 60, N, 6) + rect(10, 24, 80, 52, '#C9D1DC', 4) + circ(17, 31, 3, S) + circ(83, 31, 3, S) + circ(17, 69, 3, S) + circ(83, 69, 3, S) +
+        line('M28 34 h44', t, 5) + line('M18 46 h22 M46 46 h34 M18 56 h22 M46 56 h28 M18 66 h22 M46 66 h34', N, 3.5, ' opacity=".75"');
+    },
+    /* a red mushroom-head stop and a green flat-cap start on their bases: two buttons never drawn alike */
+    stop_button: function (t, p) {
+      return rect(20, 66, 60, 24, N, 4) + rect(40, 52, 20, 16, S) + path('M18 54 a32 28 0 0 1 64 0 Z', RED) + line('M30 46 a22 20 0 0 1 20 -12', W, 4, ' opacity=".7"');
+    },
+    start_button: function (t, p) {
+      return rect(20, 66, 60, 24, N, 4) + rect(30, 38, 40, 28, GOOD, 8) + rect(26, 62, 48, 6, S, 2) + line('M40 46 h20', W, 4, ' opacity=".7"');
+    },
     wind: function (t, p) { return line('M8 36 H62 a12 12 0 1 0 -12 -12 M8 54 H80 a12 12 0 1 1 -12 12 M8 72 H50', t, 7); },
+    /* electronics: one view (front or side), the body in its tone, steel leads and fixings, navy for shade and fixings, white for marks */
+    resistor: function (t, p) {
+      return line('M3 50 H26 M74 50 H97', S, 5) + path('M24 36 q0 -8 10 -8 h32 q10 0 10 8 v28 q0 8 -10 8 h-32 q-10 0 -10 -8 z', p, ' stroke="' + N + '" stroke-width="4"') +
+        rect(34, 29, 7, 42, N, 1) + rect(46, 29, 7, 42, A, 1) + rect(58, 29, 7, 42, RED, 1) + rect(70, 33, 3, 34, t, 1);
+    },
+    circuit_board: function (t, p) {
+      return rect(8, 14, 84, 72, t, 7) + rect(8, 14, 84, 10, N, 6, ' opacity=".2"') + rect(34, 34, 28, 28, N, 3) + rect(40, 40, 16, 16, S, 2) +
+        [0, 1, 2, 3].map(function (i) { return rect(37 + i * 7, 29, 3, 6, W, 1) + rect(37 + i * 7, 62, 3, 6, W, 1) + rect(29, 37 + i * 7, 6, 3, W, 1) + rect(62, 37 + i * 7, 6, 3, W, 1); }).join('') +
+        line('M14 30 H28 V44 H20 M14 70 H34 M72 30 H86 M66 54 H80 V74 H58 M72 44 H86', W, 3, ' opacity=".85"') +
+        circ(16, 22, 3, A) + circ(84, 78, 3, A) + circ(14, 78, 3, A) + rect(72, 58, 12, 8, A, 2);
+    },
+    motor: function (t, p) {
+      var s = rect(8, 74, 70, 8, N, 2) + rect(30, 16, 18, 10, N, 2) + rect(14, 24, 58, 52, t, 8) + rect(70, 30, 8, 40, N, 3) + rect(78, 45, 16, 10, S, 2) + rect(14, 24, 8, 52, N, 4, ' opacity=".28"');
+      for (var i = 0; i < 4; i++) s += rect(28 + i * 10, 30, 4, 40, N, 2, ' opacity=".3"');
+      return s;
+    },
+    generator: function (t, p) {
+      return T.motor(t, p).replace('<rect x="78"', '<rect x="80"') + path('M52 36 L42 52 H50 L46 66 L60 48 H52 Z', A);
+    },
+    transformer: function (t, p) {
+      return rect(14, 12, 72, 14, N, 3) + rect(14, 74, 72, 14, N, 3) + rect(40, 24, 20, 52, S) +
+        rect(14, 26, 26, 48, t, 7) + rect(60, 26, 26, 48, t, 7) +
+        [0, 1, 2, 3, 4].map(function (i) { return line('M16 ' + (33 + i * 9) + ' H38 M62 ' + (33 + i * 9) + ' H84', W, 2.6, ' opacity=".75"'); }).join('') +
+        line('M27 12 V3 M73 12 V3', S, 4);
+    },
+    switchgear: function (t, p) {
+      return rect(18, 6, 64, 88, t, 5) + rect(18, 6, 64, 10, N, 5, ' opacity=".25"') + rect(26, 22, 48, 20, W, 3) + line('M32 36 l8 -8 l6 5 l12 -9', t, 3) +
+        circ(34, 54, 4.5, LED) + circ(50, 54, 4.5, A) + circ(66, 54, 4.5, RED) +
+        rect(30, 64, 40, 22, N, 4) + rect(46, 68, 8, 14, S, 2) + line('M50 70 V62', W, 4);
+    },
+    lamp: function (t, p) {
+      return line('M50 4 V10 M14 22 l5 5 M86 22 l-5 5 M6 50 h6 M88 50 h6', A, 4) + path('M50 14 a26 26 0 0 1 14 48 v6 h-28 v-6 a26 26 0 0 1 14 -48 z', '#FFF1BF', ' stroke="' + N + '" stroke-width="4" stroke-linejoin="round"') +
+        line('M43 62 V48 Q50 34 57 48 V62', A, 3.5) + rect(36, 70, 28, 8, S, 2) + rect(38, 78, 24, 7, N, 2) + rect(44, 85, 12, 7, N, 3);
+    },
+    /* office and project: the same flat view, a panel or a sheet in the tone with white marks */
+    chart: function (t, p) {
+      return line('M14 10 V86 H92', N, 4) + rect(24, 52, 14, 34, t, 2) + rect(44, 36, 14, 50, t, 2) + rect(64, 22, 14, 64, t, 2) +
+        line('M20 44 L40 30 L58 38 L86 12', A, 4) + circ(86, 12, 4.5, A);
+    },
+    money: function (t, p) {
+      return rect(6, 12, 72, 44, t, 6) + rect(6, 12, 72, 8, N, 5, ' opacity=".25"') + line('M18 34 h12 M54 34 h12', W, 4, ' opacity=".85"') + circ(42, 34, 10, W) +
+        [0, 1, 2].map(function (k) { var y = 86 - k * 11; return '<ellipse cx="66" cy="' + y + '" rx="28" ry="9" fill="' + A + '" stroke="' + N + '" stroke-width="3"/>'; }).join('') +
+        line('M44 74 q22 6 44 0', N, 3, ' opacity=".55"');
+    },
+    team: function (t, p) {
+      return circ(22, 34, 11, S) + path('M6 72 V62 a16 16 0 0 1 32 0 V72 Z', S) + circ(78, 34, 11, S) + path('M62 72 V62 a16 16 0 0 1 32 0 V72 Z', S) +
+        circ(50, 30, 14, N) + path('M26 90 V72 a24 22 0 0 1 48 0 V90 Z', t) + path('M42 56 l8 10 l8 -10', 'none', ' stroke="' + W + '" stroke-width="3" opacity=".7"');
+    },
+    meeting: function (t, p) {
+      return path('M8 14 h50 a6 6 0 0 1 6 6 v28 a6 6 0 0 1 -6 6 h-30 l-12 12 v-12 h-8 a6 6 0 0 1 -6 -6 v-28 a6 6 0 0 1 6 -6 z', t) + line('M18 26 h30 M18 38 h20', W, 4, ' opacity=".85"') +
+        path('M44 46 h40 a6 6 0 0 1 6 6 v24 a6 6 0 0 1 -6 6 h-4 v12 l-12 -12 h-24 a6 6 0 0 1 -6 -6 v-24 a6 6 0 0 1 6 -6 z', N, ' opacity=".9"') + circ(54, 64, 3.5, W) + circ(66, 64, 3.5, W) + circ(78, 64, 3.5, W);
+    },
+    clock: function (t, p) {
+      var s = circ(50, 50, 44, N) + circ(50, 50, 36, W);
+      for (var i = 0; i < 12; i++) { var a = i * Math.PI / 6, r1 = i % 3 ? 30 : 27; s += line('M' + (50 + r1 * Math.sin(a)).toFixed(1) + ' ' + (50 - r1 * Math.cos(a)).toFixed(1) + ' L' + (50 + 33 * Math.sin(a)).toFixed(1) + ' ' + (50 - 33 * Math.cos(a)).toFixed(1), t, i % 3 ? 2.5 : 4); }
+      return s + line('M50 50 V26', N, 5) + line('M50 50 L68 60', t, 5) + circ(50, 50, 4.5, N);
+    },
+    email: function (t, p) {
+      return rect(6, 22, 88, 60, t, 7) + path('M8 28 L50 58 L92 28', 'none', ' stroke="' + W + '" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"') + line('M10 78 L38 52 M90 78 L62 52', W, 3, ' opacity=".5"') + circ(84, 24, 10, A, ' stroke="' + W + '" stroke-width="3.5"');
+    },
+    folder: function (t, p) {
+      return path('M8 24 a6 6 0 0 1 6 -6 h24 l8 9 h40 a6 6 0 0 1 6 6 v46 a6 6 0 0 1 -6 6 h-72 a6 6 0 0 1 -6 -6 z', N, ' opacity=".35"') + rect(18, 30, 62, 40, W, 3, ' stroke="' + N + '" stroke-width="3"') + line('M26 42 h38 M26 52 h30', t, 3.5) +
+        path('M6 44 a6 6 0 0 1 6 -6 h76 a6 6 0 0 1 6 7 l-5 38 a6 6 0 0 1 -6 5 h-66 a6 6 0 0 1 -6 -5 z', t);
+    },
+    contract: function (t, p) {
+      return path('M16 6 h46 l18 18 v70 h-64 z', W, ' stroke="' + N + '" stroke-width="4" stroke-linejoin="round"') + path('M62 6 v18 h18', 'none', ' stroke="' + N + '" stroke-width="4"') +
+        line('M26 36 h38 M26 47 h42', t, 4) + path('M26 74 q8 -14 12 -2 t10 -4 t10 0', 'none', ' stroke="' + N + '" stroke-width="3.5" stroke-linecap="round"') + circ(68, 76, 11, A, ' stroke="' + N + '" stroke-width="3"') + path('M62 85 l-4 12 l10 -5 l10 5 l-4 -12', RED);
+    },
+    /* the ship, in side view: its hull, a boat to leave it by, what burns, what floats */
+    hull: function (t, p) {
+      return path('M4 44 H96 L84 80 Q82 86 76 86 H20 Q14 86 12 80 Z', N) + path('M7 56 H93 L89 68 H11 Z', t) + rect(16, 26, 46, 18, S, 2) + rect(24, 14, 22, 12, S, 2) +
+        rect(20, 31, 6, 6, W, 1) + rect(30, 31, 6, 6, W, 1) + rect(40, 31, 6, 6, W, 1) + rect(52, 31, 6, 6, W, 1) + rect(28, 17, 14, 5, W, 1) + path('M2 90 q12 -8 24 0 t24 0 t24 0 t24 0', 'none', ' stroke="' + t + '" stroke-width="4" stroke-linecap="round"');
+    },
+    lifeboat: function (t, p) {
+      return circ(50, 10, 5, 'none', ' stroke="' + A + '" stroke-width="4"') + line('M50 15 V28', N, 4) + path('M4 54 H96 L88 72 Q84 80 74 80 H26 Q16 80 10 70 Z', t) +
+        path('M18 54 Q20 30 42 28 H68 Q84 30 88 54 Z', p, ' stroke="' + N + '" stroke-width="4" stroke-linejoin="round"') +
+        rect(28, 36, 12, 10, N, 2) + rect(46, 36, 12, 10, N, 2) + rect(64, 36, 12, 10, N, 2) + line('M12 64 H90', W, 3, ' opacity=".8"') + rect(90, 60, 6, 12, S, 2);
+    },
+    fire: function (t, p) {
+      return path('M50 4 C56 22 80 34 80 62 C80 82 66 94 50 94 C34 94 20 82 20 62 C20 48 28 42 32 32 C36 42 40 44 44 40 C46 28 44 16 50 4 Z', RED) +
+        path('M50 40 C56 52 68 58 68 72 C68 84 60 90 50 90 C40 90 32 84 32 72 C32 62 42 58 44 50 C46 54 48 54 50 40 Z', A) + path('M50 66 C54 72 58 74 58 80 C58 86 54 88 50 88 C46 88 42 86 42 80 C42 74 48 72 50 66 Z', W, ' opacity=".9"');
+    },
+    lifebuoy: function (t, p) {
+      var s = circ(50, 50, 44, t) + circ(50, 50, 20, W, ' stroke="' + N + '" stroke-width="3"');
+      [0, 90, 180, 270].forEach(function (a) { s += '<path transform="rotate(' + a + ' 50 50)" d="M40 8 a44 44 0 0 1 20 0 l-3 18 a24 24 0 0 0 -14 0 z" fill="' + W + '"/>'; });
+      return s + circ(50, 50, 44, 'none', ' stroke="' + N + '" stroke-width="3.5"');
+    },
+    wrench: function (t, p) {
+      return path('M70 6 a22 22 0 0 0 -22 30 L8 76 a9 9 0 0 0 16 16 L64 52 a22 22 0 0 0 30 -22 l-14 14 l-14 -4 l-4 -14 l14 -14 z', t) + circ(16, 84, 3.5, W);
+    },
     question: function (t, p) { return circ(50, 50, 42, t) + '<text x="50" y="66" text-anchor="middle" font-size="48" font-weight="800" fill="' + W + '">?</text>'; }
   };
 
@@ -244,13 +402,84 @@
     'access point': 'wifi', 'wi-fi': 'wifi', 'crew wifi': 'wifi', dome: 'vsat', antenna: 'vsat', 'sat dish': 'vsat',
     geo: 'satellite', leo: 'constellation', 'mobile mast': 'mast', 'cell tower': 'mast', shore: 'office', company: 'office', maker: 'office',
     internet: 'globe', virus: 'malware', ransomware: 'malware', 'main engine': 'engine', gps: 'gnss', 'gyro compass': 'gyro', arpa: 'radar',
-    chart: 'ecdis', 'wall socket': 'socket', crew: 'person', officer: 'person', pm: 'manager', 'project manager': 'manager',
+    'wall socket': 'socket', crew: 'person', officer: 'person', pm: 'manager', 'project manager': 'manager',
     lock: 'padlock', lockout: 'padlock', isolate: 'padlock', ventilation: 'fan', blower: 'fan', 'gas detector': 'detector', 'gas meter': 'detector',
     entry: 'manhole', hatch: 'manhole', report: 'document', paper: 'document', 'change request': 'change', schedule: 'plan',
     'cable tester': 'tester', 'patch cable': 'cable', 'hand radio': 'attendant', standby: 'attendant',
     'three-way valve': 'three_way', '3-way valve': 'three_way', 'thermostatic valve': 'three_way', 'mixing valve': 'three_way',
     'heat exchanger': 'cooler', 'ht cooler': 'cooler', 'lt cooler': 'cooler', 'central cooler': 'cooler', 'plate cooler': 'cooler',
-    'oil cooler': 'cooler', 'diesel engine': 'engine', 'expansion tank': 'tank', 'cooling pump': 'pump'
+    'oil cooler': 'cooler', 'diesel engine': 'engine', 'expansion tank': 'tank', 'cooling pump': 'pump',
+    'battery bank': 'battery', cell: 'battery', cells: 'battery', accumulator: 'battery', ups: 'battery', 'pressure gauge': 'dial_gauge',
+    gauge: 'dial_gauge', meter: 'dial_gauge', 'junction box': 'terminal_box', terminals: 'terminal_box', 'terminal strip': 'terminal_box',
+    nameplate: 'type_plate', 'name plate': 'type_plate', 'rating plate': 'type_plate', 'motor plate': 'type_plate',
+    stop: 'stop_button', 'stop button': 'stop_button', 'emergency stop': 'stop_button', start: 'start_button', 'start button': 'start_button',
+    'cargo compressor': 'compressor', 'bog compressor': 'compressor', 'boil-off gas compressor': 'compressor', 'gas compressor': 'compressor',
+    'vapour compressor': 'compressor', 'vapor compressor': 'compressor', 'reliquefaction compressor': 'compressor',
+    'loading arm': 'loading_arm', 'marine loading arm': 'loading_arm', 'cargo arm': 'loading_arm', 'hard arm': 'loading_arm',
+    pipeline: 'pipe', header: 'pipe', 'liquid header': 'pipe', 'vapour header': 'pipe', 'vapor header': 'pipe', 'liquid line': 'pipe',
+    'vapour line': 'pipe', 'vapor line': 'pipe', 'cargo line': 'pipe', crossover: 'pipe', 'spray line': 'pipe', 'condensate line': 'pipe',
+    pcb: 'circuit_board',
+    'circuit board': 'circuit_board',
+    board: 'circuit_board',
+    'electric motor': 'motor',
+    'pump motor': 'motor',
+    drive: 'motor',
+    genset: 'generator',
+    alternator: 'generator',
+    'emergency generator': 'generator',
+    trafo: 'transformer',
+    switchboard: 'switchgear',
+    'main switchboard': 'switchgear',
+    'breaker panel': 'switchgear',
+    'distribution board': 'switchgear',
+    light: 'lamp',
+    bulb: 'lamp',
+    'light bulb': 'lamp',
+    resistance: 'resistor',
+    graph: 'chart',
+    'report chart': 'chart',
+    budget: 'money',
+    cost: 'money',
+    costs: 'money',
+    cash: 'money',
+    funding: 'money',
+    price: 'money',
+    staff: 'team',
+    group: 'team',
+    people: 'team',
+    'crew team': 'team',
+    workshop: 'meeting',
+    'review meeting': 'meeting',
+    discussion: 'meeting',
+    call: 'meeting',
+    time: 'clock',
+    deadline: 'clock',
+    duration: 'clock',
+    timer: 'clock',
+    mail: 'email',
+    'e-mail': 'email',
+    message: 'email',
+    files: 'folder',
+    archive: 'folder',
+    records: 'folder',
+    agreement: 'contract',
+    order: 'contract',
+    'purchase order': 'contract',
+    'vessel hull': 'hull',
+    'ship hull': 'hull',
+    'dry dock': 'hull',
+    'life boat': 'lifeboat',
+    'survival craft': 'lifeboat',
+    flame: 'fire',
+    'fire in the room': 'fire',
+    'life buoy': 'lifebuoy',
+    lifering: 'lifebuoy',
+    spanner: 'wrench',
+    tool: 'wrench',
+    repair: 'wrench',
+    maintenance: 'wrench',
+    'nautical chart': 'ecdis',
+    condenser: 'cooler', 'cargo condenser': 'cooler', vaporizer: 'cooler', vaporiser: 'cooler', 'cargo heater': 'cooler'
   };
 
   function find(is) {

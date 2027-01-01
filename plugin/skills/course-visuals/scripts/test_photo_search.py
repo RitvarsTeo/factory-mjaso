@@ -82,6 +82,12 @@ def test_parse():
 
 def test_helpers():
     check("strip_html", P.strip_html('<a href="x">Tambo</a> &amp; <b>co</b>') == "Tambo & co")
+    check("strip_html leaves a page's scripts and styles out", P.strip_html('<style>.a{x:1}</style>Navy<script>var a = 1;</script> photo') == "Navy photo")
+    dirty = ("Petty Officer Williams, U.S. Coast Guard, via DVIDS (https://www.dvidshub.net/image/1).';\r\n   "
+             "navigator.clipboard.writeText(`${attribution}`);\r\n return false;\r\n }; via DVIDS")
+    check("a credit taken from a page's copy button is cut before the script",
+          P.clean_credit(dirty) == "Petty Officer Williams, U.S. Coast Guard, via DVIDS (https://www.dvidshub.net/image/1)", P.clean_credit(dirty))
+    check("... an ordinary credit is left whole", P.clean_credit("Joe Perez (U.S. Coast Guard); Ship's crew") == "Joe Perez (U.S. Coast Guard); Ship's crew")
     check("shape_of", (P.shape_of(4000, 3000), P.shape_of(3000, 4000), P.shape_of(1000, 1050)) ==
           ("landscape", "portrait", "square"))
     keys = {P.url_key("https://commons.wikimedia.org/wiki/File:DIP_current_transformer.jpg"),
@@ -104,6 +110,7 @@ def test_helpers():
     check("api_url: files namespace, bitmaps, size and licence asked",
           "gsrnamespace=6" in u and "filetype%3Abitmap" in u and "extmetadata" in u and "iiurlwidth=500" in u, u)
     check("User-Agent names no person", "@" not in P.USER_AGENT and "Novikontas" in P.USER_AGENT)
+    check("User-Agent carries a contact URL (Wikimedia's User-Agent policy)", "https://" in P.USER_AGENT, P.USER_AGENT)
     check("a web call gives up well within 60 s", P.REQUEST_TIMEOUT <= 30)
 
 
@@ -154,6 +161,48 @@ def test_fetch_retry():
     finally:
         P.urllib.request.urlopen, P.time.sleep, P._pace = real_open, real_sleep, real_pace
         P._hold_off = real_hold
+
+
+BUSY_JSON = json.dumps({"error": {"code": "cirrussearch-too-busy-error",
+                                  "info": "Search is currently too busy. Please try again later."}}).encode()
+
+
+def test_api_busy(tmp):
+    """the IGF Basic run (2026-12-18): Commons answered 'too busy' as HTTP 200 all night and every search came back empty"""
+    answers, held = [], []
+    real_fetch, real_sleep, real_hold = P.fetch, P.time.sleep, P._hold_off
+    P.fetch = lambda url, deadline=None: answers.pop(0)
+    P.time.sleep, P._hold_off = (lambda s: None), held.append
+    try:
+        answers[:] = [BUSY_JSON, b'{"query": {"pages": []}}']
+        got = P.api_get("https://example.invalid/api")
+        check("api_get: a 'too busy' answer (HTTP 200) is asked again", got == {"query": {"pages": []}} and not answers)
+        check("api_get: a 'too busy' answer holds back every process", len(held) == 1 and held[0] > 0, held)
+
+        answers[:] = [BUSY_JSON] * P.RETRIES
+        try:
+            P.api_get("https://example.invalid/api")
+            check("api_get: busy every time ends as CommonsBusy", False, "no error")
+        except P.CommonsBusy:
+            check("api_get: busy every time ends as CommonsBusy", not answers)
+
+        answers[:] = [json.dumps({"error": {"code": "badvalue", "info": "x"}}).encode(), b"{}"]
+        try:
+            P.api_get("https://example.invalid/api")
+            check("api_get: any other API error stops at once", False, "no error")
+        except P.CommonsBusy:
+            check("api_get: any other API error stops at once", False, "read as busy")
+        except RuntimeError:
+            check("api_get: any other API error stops at once", len(answers) == 1, answers)
+
+        answers[:] = [BUSY_JSON] * (P.RETRIES * 8)
+        try:
+            r = P.search("lng bunkering station", n=3, out=os.path.join(tmp, "busy"), budget=600)
+            check("search: a busy Commons is not 'nothing found'", False, r.get("candidates"))
+        except P.CommonsBusy:
+            check("search: a busy Commons is not 'nothing found'", True)
+    finally:
+        P.fetch, P.time.sleep, P._hold_off = real_fetch, real_sleep, real_hold
 
 
 class _Clock:
@@ -285,7 +334,7 @@ def test_take(tmp, cands_path):
     m2 = json.load(open(os.path.join(os.path.dirname(dest), "_photo_meta.json"), encoding="utf-8"))["m02_s09_board.jpg"]
     check("take: the stored size is the file's own", m2["px"] == "1800x1200" and m2["width"] == 1800, m2)
     check("default_library: the course's photo_library when the Drive is missing",
-          P.default_library(course) in (P.SHARED_LIBRARY, os.path.join(os.path.dirname(course), "photo_library")))
+          P.default_library(course) in (P.COMMON_LIBRARY, P.SHARED_LIBRARY, os.path.join(os.path.dirname(course), "photo_library")))
 
 
 def test_library(tmp):
@@ -303,6 +352,9 @@ def test_library(tmp):
           [h["id"] for h in hits] == ["msb_front"], hits)
     check("library: the path is the file on disk",
           hits and hits[0]["path"] == os.path.normpath(os.path.join(root, "assets", "photos", "msb_front.jpg")))
+    both = sorted(P.library_find("main switchboards", idx, "any"), key=lambda h: -h["score"])
+    check("library --place any: aboard or ashore does not order them, the best match does",
+          [h["score"] for h in P.library_find("main switchboards", idx, "any")] == [h["score"] for h in both] and len(both) == len(hits))
     check("library: one shared word of two is no match", P.library_find("switchboard pump", idx) == [])
     check("library: a shows string is read too", [h["id"] for h in P.library_find("cooling pump", idx)] == ["pump"])
 
@@ -467,6 +519,7 @@ def main():
         test_parse()
         test_helpers()
         test_fetch_retry()
+        test_api_busy(tmp)
         test_pace(tmp)
         cands = test_search(tmp)
         test_take(tmp, cands)

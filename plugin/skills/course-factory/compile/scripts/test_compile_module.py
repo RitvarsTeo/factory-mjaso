@@ -326,6 +326,11 @@ def task_link_part(tmp):
     """a task page no slide opens fails the compile; an activity with its own figure keeps its simulator link"""
     print("\n-- every task page is opened by a slide")
     import compile_module as cm
+    bl = cm._BuiltLines()
+    bl.feed('<ol><li data-script-field="text" data-i="1">Set the gap</li><li data-script-field="text" data-i="2">Read it</li></ol>'
+            '<p class="fails"><span data-script-field="criteria" data-i="0">Supply within limits</span></p>')
+    check("a task slide's 'Fails if missed' names are not lines a figure step must light (College M03 a01: 'line 0 lit by no step')",
+          sorted(bl.lines) == [1, 2], bl.lines)
     cue = cm.cue_with_text({"notes": "Ask first.", "choices": "Stands\nWithdraw\nPatch", "right": "B",
                              "why": "Faults stay.\nCancel, never patch.\nOne fault answered."})
     check("a case's reasons for the wrong choices go to the instructor's notes, lettered; the right one stays on the slide",
@@ -335,6 +340,10 @@ def task_link_part(tmp):
           cm.landing_photo(two, {"screens": {"s01": {"figure": "figures/a.html"}, "s02": {"figure": "assets\\img\\b.jpg"}}}) == "assets/img/b.jpg"
           and cm.landing_photo(two, {"landing_photo": "assets/img/c.png", "screens": {"s02": {"figure": "assets/img/b.jpg"}}}) == "assets/img/c.png"
           and cm.landing_photo(two, {"screens": {"s01": {"figure": "figures/a.html"}}}) == "")
+    check("the module's code on the start page and the kicker is its programme number (the title's), not the build folder's",
+          cm.programme_code({"title": "M4. Sensors, transmitters"}, "M03") == "M04"
+          and cm.programme_code({"title": "M11. Generation"}, "M09") == "M11"
+          and cm.programme_code({"title": "Gas as fuel"}, "M03") == "M03" and cm.programme_code({"title": "M4 sensors"}, "M03") == "M03")
     sc = {"module": 1, "title": "T", "screens": [{"id": "a01", "kind": "activity", "title": "Simulator run", "simulator": {"simulator": "LNG"},
                                                  "text": "Run it.\nReport.", "minutes": 10}]}
     import task_pages as tp
@@ -689,6 +698,67 @@ IN_LANGUAGE = {
 }
 
 
+def final_part(tmp):
+    """the final assessment says it is one: on its pages, its slides, the start page, the instructor's key; the second
+    variant has the same time, counted in the hours once"""
+    print("\n-- the final assessment")
+    sc = final_script()
+    for s in sc["screens"]:
+        if s["id"] == "t01":
+            s.update(title="Final assessment - variant A", text="Final assessment on your tablet.\n2 questions, 80 minutes, answered alone.\nTo pass you need 70 %: 2 of 2.", minutes=80)
+        if s["id"] == "t02":
+            s.update(title="Final assessment - variant B", text="Final assessment on your tablet.\nFor the second group. To pass you need 70 %: 2 of 2.", minutes=0)
+        if s["id"] == "fb01":
+            s.update(mechanic="categorise", answer="Cold: LNG; Liquid nitrogen\nWarm: Steam", question="Sort each by its temperature.")
+            [s.pop(k) for k in ("options", "correct")]
+        if s["id"] == "fb02":
+            s.update(mechanic="true_false", answer="Steam is hot => true. Water boiled.\nLNG is warm => false. It is about -162 °C.", question="Is each statement true?")
+            [s.pop(k) for k in ("options", "correct")]
+    sc.update(approved_hash=cs.content_hash(sc))
+    c = final_course(tmp, "final", sc)
+    code, out = run(COMPILE, c, "--module", "final")
+    md = os.path.join(c, "modules", "module03")
+    read = lambda *p: io.open(os.path.join(md, *p), encoding="utf-8").read() if os.path.isfile(os.path.join(md, *p)) else ""  # noqa: E731
+    fa, fb, page, key = read("assessment", "final_a.html"), read("assessment", "final_b.html"), deck(md), read("assessment", "check_answer_key.html")
+    check("a final's page is named as the final, says that it counts, and starts as one",
+          all('data-title="Final assessment – variant %s"' % v in p and "Your result counts" in p and ">Start the final assessment</button>" in p
+              and 'data-part="Final assessment" data-go="Start the final assessment"' in p for v, p in (("A", fa), ("B", fb))), fb[:1800])
+    check("... its pass mark once, its time on both variants", [p.split('<div class="intro">')[1].split("</div>")[0].count("70 %") for p in (fa, fb)] == [1, 1]
+          and "80 minutes" in fa and "80 minutes" in fb and "For the second group." in fb, fb.split('<div class="intro">')[1][:500])
+    words = re.compile(r"(?i)module check|start the check|not a grade|\bdrag|\bflick|for you only")
+    check("... and no word of a module check, nothing to drag: every card is tapped", not words.search(fa + fb) and "Tap a card, then tap the box" in fb and "Tap a side" in fb,
+          words.findall(fa + fb))
+    eng = io.open(os.path.join(SKILLS, "course-task-ux", "assets", "gb_task.js"), encoding="utf-8").read()
+    check("... the engine's own words follow: the result counts, a card is shown a tap", "say(BLIND ? 'finalNote' : 'passNote'" in eng and "api.blind ? 'tapSide' : 'flick'" in eng
+          and "if (BLIND) { demoTap(centre(a)); }" in eng)
+    t1, t2 = section(page, "t01"), section(page, "t02")
+    check("the second variant's slide gives the classroom's clock the same 80 minutes, and the hours count them once",
+          'data-minutes="80"' in t2 and ">80 min<" in t2.replace('<span class="nb">', "").replace("</span>", "") and not re.search(r'data-mins="[1-9]', t2)
+          and 'data-mins="80"' in t1, t2[:900])
+    check("the deck never says \"module final\"", not re.search(r"(?i)module final|final · final", page + read("instructor", "FINAL_PLAN.html"))
+          and "<b>Final assessment</b>" in t1, re.findall(r"(?i).{30}module final.{20}", page))
+    check("the answer key says that a final shows no answer", "shows no answer" in key and "Feedback shown after the answer" not in key and "The right answer is not shown on the tablet" not in key, key[1500:3000])
+
+
+def task_fit_part(tmp):
+    print("\n-- a task slide's picture shown whole")
+    act = {"id": "a01", "kind": "activity", "title": "Read the panel", "text": "1 Find the pump.\n2 Read it.", "minutes": 10, "visual_kind": "photo", "visual": "The panel.",
+           "sub_ilo": "1.1", "notes": "- Watch the pairs."}
+    from PIL import Image
+    md = os.path.join(tmp, "fit")
+    os.makedirs(os.path.join(md, "assets", "img"))
+    Image.new("RGB", (1600, 900), "grey").save(os.path.join(md, "assets", "img", "p.jpg"))
+    import compile_module as cm
+    got = {}
+    for fit in (None, "contain", "all"):
+        probs = []
+        out = cm.task_html({"module": 1, "screens": [act]}, act, dict({"photo": "assets/img/p.jpg"}, **({"fit": fit} if fit else {})), {"id": "a01"}, "M01", md, probs, "a01", None)
+        got[fit] = (out[0], [x for x in probs if '"fit"' in x])
+    check("\"fit\": \"contain\" on an activity shows its photograph whole; without it the photograph fills its half",
+          '<div class="pic photo contain"' in got["contain"][0] and '<div class="pic photo keep"' in got[None][0], got["contain"][0][:700])
+    check("... and another word there is a problem", got["all"][1] and not got["contain"][1], got["all"][1])
+
+
 def language_part(tmp):
     """L19 COURSE_LANGUAGE: the task screen's own words in the course language - lv and ru, flagged PROVISIONAL"""
     print("\n-- the task screens in Latvian and Russian")
@@ -739,6 +809,30 @@ def language_part(tmp):
           code == 1 and "the course is in Norwegian" in out and "not in the factory in that language" in out, out)
     check("'Latvian' is lv everywhere, never 'la'", task_pages.cm.lang_code("Latvian") == "lv" and task_pages.cm.lang_code("Latviešu") == "lv"
           and task_pages.cm.lang_code("ru") == "ru" and task_pages.cm.lang_code("Klingon") is None)
+
+
+def foot_part(tmp):
+    """a build sheet's "foot" overrides the deck footer: Latvian letters in it, or in the title, stop a course not taught in Latvian"""
+    print("\n-- the deck footer and title in a course not taught in Latvian")
+    lv_title, lv_foot = "Sašķidrinātās gāzes", "SAŠĶIDRINĀTĀS GĀZES"
+    cases = (("English course, Latvian foot", "English", "IGF ships", lv_foot, True),
+             ("English course, Latvian title", "English", lv_title, "", True),
+             ("English course, English foot", "English", "IGF ships", "IGF SHIPS", False),
+             ("Latvian course, Latvian title and foot", "Latvian", lv_title, lv_foot, False))
+    for n, (tag, lang, title, foot, stop) in enumerate(cases):
+        d = os.path.join(tmp, "foot%d" % n)
+        os.makedirs(d)
+        sc = script()
+        sc.update(title=title, course_language=lang)
+        sc["approved_hash"] = cs.content_hash(sc)
+        c, md = new_course(d, sc)
+        if foot:
+            build_of(c, lambda sheet: sheet.update(foot=foot))
+        code, out = run(COMPILE, c, "--module", "1", "--only", "deck")
+        check("%s: %s" % (tag, "the build stops and names the fix" if stop else "no Latvian-letters problem"),
+              ("has Latvian letters" in out and "english_titles.py" in out and code == 1) if stop else "has Latvian letters" not in out, out)
+        if foot and not stop:
+            check("... the footer is the sheet's own", foot in deck(md), deck(md)[:300])
 
 
 LAYOUTS = cs.load(os.path.join(SKILLS, "course-module-ui", "knowledge", "layout-templates.json"))
@@ -908,6 +1002,27 @@ def v2520_part(tmp):
                        2, 2, {"figure": "assets/fig/scale.svg", "layout": "steps"}, md, None, "F", [])
     check("5: a slide that shows points gives its full text to the instructor's cue (the words check reads it there)",
           'data-cue="Say: The whole sentence for the instructor.' in pt and "Ask: why?" in pt, pt[:400])
+    # the words on screen are everything the trainee sees at the last stop: a table slide of 31 words by its lines and its
+    # question (the old count) is 44 with its title and the reveal, and says so
+    said = []
+    keep, cm.note_once = cm.note_once, said.append
+    try:
+        tb = {"id": "s08", "kind": "slide", "title": "Tank limits", "minutes": 2,
+              "text": "Item one here | value goes here\nItem two here | value goes here\nItem three here | value goes here\n"
+                      "Item four here | value goes here",
+              "ask": "Which limit applies when loading starts today?", "reveal": "The lower limit applies; the higher one is for stripping only."}
+        cm.slide_html(script(), tb, 3, 3, {"layout": "table"}, md, None, "F", [])
+        said_body = list(said)
+        del said[:]
+        lt = dict(tb, id="s09", title="One two three four five six seven eight nine ten eleven")
+        cm.slide_html(script(), lt, 3, 3, {"layout": "table"}, md, None, "F", [])
+    finally:
+        cm.note_once = keep
+    check("5: a table slide counts both columns, the question and the reveal against the 35 words on screen, not its title",
+          any("42 words on screen" in x for x in said_body) and cm.cs.screen_words(tb) == 42
+          and cm.cs.wc(tb["text"]) + cm.cs.wc(tb["ask"]) == 31, said_body)
+    check("5: a title of more than 10 words is a note",
+          any("the title is 11 words" in x for x in said) and not any("the title is" in x for x in said_body), (said, said_body))
     pr = []
     mg = cm.slide_html(script(), {"id": "s07", "kind": "slide", "title": "T", "text": "One.\nTwo.", "minutes": 2,
                                   "layer": "management"}, 2, 2, {"figure": "assets/fig/scale.svg", "layout": "steps"}, md, None, "F", pr)
@@ -1328,7 +1443,7 @@ def layouts_part(tmp):
     h = cm.slide_html({"module": 1, "title": "T", "screens": [cmp_]}, cmp_, 5, 9, {"items": items}, md, None, "f", [])
     check("compare: the build sheet's \"items\" - each a photo in its own shape, its name and one line",
           'data-layout="compare"' in h and h.count('class="col"') == 3 and "<h3 data-script-ignore>Radar</h3>" in h
-          and h.count('class="pic photo keep"') == 3, h[:1200])
+          and h.count('class="pic photo keep') == 3 and h.count('class="pic photo keep fit"') == 1, h[:1200])      # the tall one (600 x 800) is fitted whole
 
 
 def credit_part(tmp):
@@ -1344,6 +1459,14 @@ def credit_part(tmp):
     check("... an explicit owner wins", cm.credit_line({"owner": "Acme", "source": "acme.example"}) == "Photo: acme.example · © Acme",
           cm.credit_line({"owner": "Acme", "source": "acme.example"}))
     check("a record with nothing to credit gives none", cm.credit_line({"description": "a pump"}) == "")
+    raw = {"title": "File:Pipe gauges.JPG", "author": "Jane Doe", "source": "https://commons.wikimedia.org/wiki/File:Pipe_gauges.JPG", "licence": "CC BY-SA 4.0", "modification": "none"}
+    check("a link, a file name and \"none\" never reach the page", cm.credit_line(raw) == "Photo: Pipe gauges · Jane Doe · Wikimedia Commons · CC BY-SA 4.0", cm.credit_line(raw))
+    doc = {"title": "Hold", "author": "TechSim", "source": "TechSim_Tanker_v.1.0_Manual.pdf, page 6 (knowledge base)"}
+    check("a document is named as a reader would name it", cm.credit_line(doc) == "Photo: Hold · TechSim · TechSim Tanker v.1.0 Manual, page 6 · © TechSim", cm.credit_line(doc))
+    check("... a bracket in the file name and a clearance code too", cm.credit_line({"title": "Ship (12).jpg", "author": "EMSA", "licence": "OWNER_CLEARED (course knowledge base)"}) == "Photo: Ship (12) · EMSA", cm.credit_line({"title": "Ship (12).jpg", "author": "EMSA", "licence": "OWNER_CLEARED (course knowledge base)"}))
+    check("a credit on the build sheet is cleaned the same way", cm.credit_text("Photo: Jane Doe · https://www.flickr.com/photos/x/1 · none · CC BY 2.0") == "Photo: Jane Doe · flickr.com · CC BY 2.0", cm.credit_text("Photo: Jane Doe · https://www.flickr.com/photos/x/1 · none · CC BY 2.0"))
+    own = {"author": "NOVIKONTAS course factory", "source": "3D kit render (course-visuals/kit3d), authored for this course", "licence": "Project owned"}
+    check("a picture made for the course says so in plain words", cm.credit_line(own) == "Photo: NOVIKONTAS · 3D picture made for this course · Project owned", cm.credit_line(own))
     gen = {"generated": True, "source": "GENERATED", "author": "nano-banana"}
     check("a generated picture shows no credit", cm.credit_line(gen) == "")
     wc = {"rights_state": "WEB_CREDITED", "owner": "Acme Marine Ltd", "source": "acme.example/gvu", "title": "Gas valve unit"}
@@ -1366,6 +1489,8 @@ def main():
     tmp = tempfile.mkdtemp(prefix="compile_")
     try:
         credit_part(tmp)
+        final_part(tmp)
+        task_fit_part(tmp)
         layouts_part(tmp)
         # ---- a clean build
         os.makedirs(os.path.join(tmp, "a"))
@@ -1381,7 +1506,7 @@ def main():
               and page.count("<script src=\"../assets/gb_") == 1 and '<script src="../assets/gb_deck.js"></script>' in page
               and not re.search(r"gb_(shell|compose|layouts|tokens|zoom|steps|fit|run)\.", page), page[:1500])
         check("design_system.py ships them with the module",
-              all(os.path.isfile(os.path.join(md, "assets", x)) for x in ("tokens.css", "deck.css", "gb_deck.js", "raleway-variable.ttf")))
+              all(os.path.isfile(os.path.join(md, "assets", x)) for x in ("tokens.css", "deck.css", "gb_deck.js", "inter-variable.ttf")))
         check("the deck's controls are there: next, back, overview, cue, fullscreen",
               all('id="%s"' % x in page for x in ("btnNext", "btnPrev", "btnGrid", "btnCue", "btnFull", "ovGrid", "cue", "startBtn")))
         check("the landing shows no keyboard-hint line (the owner: no \"→ / Space next · ← back ...\" under Start)",
@@ -1436,6 +1561,7 @@ def main():
         team_part(tmp)
         groups_part(tmp)
         language_part(tmp)
+        foot_part(tmp)
         v2520_part(tmp)
         idea_starter_part(tmp)
         case_n2d_part(tmp)

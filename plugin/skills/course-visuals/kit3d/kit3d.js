@@ -45,6 +45,10 @@
   var GOOD = tok('--good', '#12805A'), HAZARD = tok('--fig-hazard', tok('--warn', '#B4453A'));
   var DEG = Math.PI / 180;
   var PIXEL_BUDGET = 2.4e6;           /* 2.70.0 - the most pixels a frame draws (P.size) */
+  /* the camera is the kit's: it fits the box to the panel it is in. The builder's "fill" is only a margin hint, kept inside
+     these limits; FRAMING_MIN_SHARE is the least a model may fill of the panel (its longer side against the panel's side),
+     the one number the build's framing check (audit_framing3d.js, P.framing) judges by */
+  var FILL_MIN = 0.6, FILL_MAX = 0.96, FRAMING_MIN_SHARE = 0.45;
   /* lite light: a device a scene juddered on is remembered, and every scene after builds lite there (P.goLite) */
   var LITE_KEY = 'kit3d.lite';
   function slowDevice(set) {
@@ -304,6 +308,121 @@
     this.S.disposeLater.push(im);
     return im;
   };
+  /* A profile turned round an axis. runs: smooth pieces of the profile, each point [along, radius, normal along, normal out];
+     the angles a0..a1 (radians, 0..2pi turns it fully). With a sector (less than a full turn) the profile's own area is
+     the cut face at each end of the sector. Returns {surface, ends: [geometry, geometry]}; the axis is x, y = r cos a, z = r sin a. */
+  function revolve(runs, a0, a1, seg) {
+    var Pp = [], Nn = [], Ii = [];
+    function tri(a, b, c, Q, M, I) {
+      var A = [Q[a * 3], Q[a * 3 + 1], Q[a * 3 + 2]], B2 = [Q[b * 3], Q[b * 3 + 1], Q[b * 3 + 2]], C = [Q[c * 3], Q[c * 3 + 1], Q[c * 3 + 2]];
+      var e = [B2[0] - A[0], B2[1] - A[1], B2[2] - A[2]], f = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      var nx = e[1] * f[2] - e[2] * f[1], ny = e[2] * f[0] - e[0] * f[2], nz = e[0] * f[1] - e[1] * f[0], d = 0, q;
+      if (Math.sqrt(nx * nx + ny * ny + nz * nz) < 1e-10) { return; }
+      for (q = 0; q < 3; q++) { var vi = [a, b, c][q]; d += nx * M[vi * 3] + ny * M[vi * 3 + 1] + nz * M[vi * 3 + 2]; }
+      if (d >= 0) { I.push(a, b, c); } else { I.push(a, c, b); }
+    }
+    function geo(Q, M, I) {
+      var g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(Q, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(M, 3)); g.setIndex(I);
+      return g;
+    }
+    runs.forEach(function (run) {
+      var base = Pp.length / 3, i, j, a, q;
+      for (i = 0; i < run.length; i++) {
+        q = run[i];
+        for (j = 0; j <= seg; j++) {
+          a = a0 + (a1 - a0) * j / seg;
+          Pp.push(q[0], q[1] * Math.cos(a), q[1] * Math.sin(a)); Nn.push(q[2], q[3] * Math.cos(a), q[3] * Math.sin(a));
+        }
+      }
+      for (i = 0; i < run.length - 1; i++) {
+        for (j = 0; j < seg; j++) { a = base + i * (seg + 1) + j; tri(a, a + seg + 1, a + 1, Pp, Nn, Ii); tri(a + 1, a + seg + 1, a + seg + 2, Pp, Nn, Ii); }
+      }
+    });
+    var out = { surface: geo(Pp, Nn, Ii), ends: [] };
+    if (a1 - a0 < Math.PI * 2 - 1e-6) {
+      var pts = [], faces, s, r2, l, i2;
+      runs.forEach(function (run) { run.forEach(function (q) { l = pts[pts.length - 1]; if (!l || Math.hypot(l.x - q[0], l.y - q[1]) > 1e-5) { pts.push(new T.Vector2(q[0], q[1])); } }); });
+      if (pts.length > 2 && pts[0].distanceTo(pts[pts.length - 1]) < 1e-5) { pts.pop(); }
+      faces = T.ShapeUtils.triangulateShape(pts, []);
+      [[a0, -1], [a1, 1]].forEach(function (e2) {
+        var Q = [], M = [], I = [], a = e2[0], d = [0, -Math.sin(a) * e2[1], Math.cos(a) * e2[1]];
+        for (i2 = 0; i2 < pts.length; i2++) { Q.push(pts[i2].x, pts[i2].y * Math.cos(a), pts[i2].y * Math.sin(a)); M.push(d[0], d[1], d[2]); }
+        faces.forEach(function (f2) { tri(f2[0], f2[1], f2[2], Q, M, I); });
+        out.ends.push(geo(Q, M, I));
+      });
+    }
+    return out;
+  }
+  /* A wall made of layers, turned round an axis: a tank wall (shell, insulation, cladding), a pipe, a cable, a cell.
+     o: axis 'x' | 'y' | 'z', from / to (the body along the axis), r (the inside radius), head (0 flat ends, 1 round ends,
+     between: flatter), layers [{mat, t, cut, from, to, peel}] from the inside out, section [from, to] degrees (the sector
+     that stays beyond a layer's peel), seg. A layer with "peel" is a whole ring up to that point and the sector beyond it,
+     its cut faces drawn in its "cut" colour; "from" / "to" end a layer short of the body (a stripped cable). */
+  B.layers = function (o) {
+    var k = this, ax = o.axis || 'x', seg = o.seg || 48, h = o.head == null ? 0 : o.head, ri = o.r || 1, n = 22, TAU = Math.PI * 2;
+    var sec = o.section || [180, 360], s0 = sec[0] * Math.PI / 180, s1 = sec[1] * Math.PI / 180;
+    function spin(g) { if (ax === 'y') { g.rotateZ(Math.PI / 2); } else if (ax === 'z') { g.rotateY(-Math.PI / 2); } return g; }
+    function line(r, flip, ua, ub, hA, hB) {                /* one wall of a piece, a -> b; a round end is a quarter turn of an ellipse */
+      var out = [], i, t, c, sn, l;
+      if (hA) { for (i = 0; i <= n; i++) { t = i / n * Math.PI / 2; c = Math.cos(t); sn = Math.sin(t); l = Math.hypot(c / h, sn) || 1; out.push([ua - h * r * c, r * sn, -c / h / l * flip, sn / l * flip]); } }
+      else { out.push([ua, r, 0, flip]); }
+      if (hB) { for (i = n; i >= 0; i--) { t = i / n * Math.PI / 2; c = Math.cos(t); sn = Math.sin(t); l = Math.hypot(c / h, sn) || 1; out.push([ub + h * r * c, r * sn, c / h / l * flip, sn / l * flip]); } }
+      else { out.push([ub, r, 0, flip]); }
+      return out;
+    }
+    function piece(r0, r1, ua, ub, hA, hB, mat, cutMat, a0, a1, cutA, cutB) {
+      var runs = [line(r1, 1, ua, ub, hA, hB)], rv = line(r0, -1, ua, ub, hA, hB).reverse();
+      if (!hB && !cutB) { runs.push([[ub, r1, 1, 0], [ub, r0, 1, 0]]); }
+      runs.push(rv);
+      if (!hA && !cutA) { runs.push([[ua, r0, -1, 0], [ua, r1, -1, 0]]); }
+      var rev = revolve(runs, a0, a1, seg);
+      k.add(spin(rev.surface), mat, 0, 0, 0);
+      rev.ends.forEach(function (g) { k.add(spin(g), cutMat, 0, 0, 0, { cast: false }); edges(g); });
+      if (cutB) { k.add(spin(revolve([[[ub, r1, 1, 0], [ub, r0, 1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); ring(ub, r0, r1, a0, a1); }
+      if (cutA) { k.add(spin(revolve([[[ua, r0, -1, 0], [ua, r1, -1, 0]]], a0, a1, seg).surface), cutMat, 0, 0, 0, { cast: false }); ring(ua, r0, r1, a0, a1); }
+    }
+    /* a thin dark edge round every cut face: the section reads as a cut, as in a drawing (a line a hair off the face) */
+    var EDGE = '#0A182E', lift = Math.max(0.0015, ri * 0.002);
+    function lineSet(seg2) {
+      var g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(seg2, 3));
+      spin(g);
+      k.g.updateMatrixWorld(true); g.applyMatrix4(k.g.matrixWorld);
+      (k.S.edgeBin = k.S.edgeBin || []).push.apply(k.S.edgeBin, Array.prototype.slice.call(g.attributes.position.array));        /* one set of lines for the whole scene */
+      g.dispose();
+    }
+    function edges(g) {
+      var P2 = g.attributes.position.array, N2 = g.attributes.normal.array, n2 = P2.length / 3, i, j, s2 = [];
+      for (i = 0; i < n2; i++) {
+        j = (i + 1) % n2;
+        s2.push(P2[i * 3] + N2[i * 3] * lift, P2[i * 3 + 1] + N2[i * 3 + 1] * lift, P2[i * 3 + 2] + N2[i * 3 + 2] * lift,
+                P2[j * 3] + N2[j * 3] * lift, P2[j * 3 + 1] + N2[j * 3 + 1] * lift, P2[j * 3 + 2] + N2[j * 3 + 2] * lift);
+      }
+      lineSet(s2);
+    }
+    function ring(x, rA, rB, a0, a1) {
+      var s2 = [], i, a, b, step = Math.max(8, Math.round(seg / 2));
+      [rA, rB].forEach(function (rr) {
+        for (i = 0; i < step; i++) {
+          a = a0 + (a1 - a0) * i / step; b = a0 + (a1 - a0) * (i + 1) / step;
+          s2.push(x, rr * Math.cos(a), rr * Math.sin(a), x, rr * Math.cos(b), rr * Math.sin(b));
+        }
+      });
+      lineSet(s2);
+    }
+    var r = ri;
+    (o.layers || []).forEach(function (L) {
+      var r0 = r, r1 = r + (L.t || 0.05), ua = L.from != null ? L.from : o.from, ub = L.to != null ? L.to : o.to;
+      var hA = h > 0 && L.from == null, hB = h > 0 && L.to == null, mat = k.mat(L.mat || 'steel'), cutMat = L.cut ? k.mat(L.cut) : mat;
+      r = r1;
+      if (L.sector) { piece(r0, r1, ua, ub, hA, hB, mat, cutMat, s0, s1, false, false); return; }      /* only the sector, end to end */
+      if (L.peel == null || L.peel <= ua || L.peel >= ub) { piece(r0, r1, ua, ub, hA, hB, mat, cutMat, 0, TAU, false, false); return; }
+      piece(r0, r1, ua, L.peel, hA, false, mat, cutMat, 0, TAU, false, true);      /* the ring, up to where it is peeled back */
+      piece(r0, r1, L.peel, ub, false, hB, mat, cutMat, s0, s1, true, false);      /* beyond it, the sector that stays */
+    });
+    return r;
+  };
   /* a clipping plane: what lies on the side the normal points AWAY from is cut off. Given in the part's own
      coordinates; c.set(constant) moves it (a state can open a cut). */
   B.clip = function (normal, constant) {
@@ -370,7 +489,7 @@
     S.labelLayer = el('div', 'k3-labels', S.wrap);
     S.labelLayer.style.visibility = 'hidden';
     if (spec.pill_max) { S.wrap.style.setProperty('--k3-pill-max', spec.pill_max + 'px'); }   /* the widest a pill wraps at */
-    S.ctl = el('div', 'k3-ctl' + (spec.controls_at === 'right' ? ' k3-ctl-col' : ''), S.wrap);
+    S.ctl = el('div', 'k3-ctl', st);          /* a strip along the picture's upper edge: beside the picture, never over it */
     /* captions: one line of words top left for the state the scene is in (IGF M04 "Warm natural gas: rises to the
        deckhead") - {"text", "when"}, the first whose state holds */
     if (spec.captions && spec.captions.length) { S.cap = el('div', 'k3-cap', S.wrap); S.cap.setAttribute('aria-live', 'polite'); }
@@ -386,7 +505,7 @@
     r.setPixelRatio(Math.min(w.devicePixelRatio || 1, 2));
     r.outputEncoding = T.sRGBEncoding;
     r.toneMapping = T.ACESFilmicToneMapping;
-    r.toneMappingExposure = num(S.spec.exposure, 1.05);
+    r.toneMappingExposure = num(S.spec.exposure, 1.0);
     r.localClippingEnabled = true;
     r.shadowMap.enabled = S.shadows;
     r.shadowMap.type = T.PCFSoftShadowMap;
@@ -395,32 +514,21 @@
     return r;
   };
 
-  /* a soft studio light, made once from a gradient sphere and three bright panels (the hand-made scenes' makeEnv) */
+  /* a soft studio light, made once: a dim room and a few bright soft boxes, so a metal shows light and dark bands where
+     it turns (a flat sky made every curved part one grey) */
   P.env = function () {
-    var S = this, pm = new T.PMREMGenerator(S.r), es = new T.Scene(), R = 40;
-    var sg = new T.SphereGeometry(R, 24, 12), pos = sg.attributes.position, cols = [], i, y, k;
-    for (i = 0; i < pos.count; i++) {
-      y = pos.getY(i) / R;
-      if (y >= 0) { cols.push(0.88 - 0.30 * y, 0.92 - 0.20 * y, 0.95 - 0.02 * y); }
-      else { k = 1 + y; cols.push(0.22 + 0.66 * k, 0.24 + 0.68 * k, 0.27 + 0.68 * k); }
-    }
-    sg.setAttribute('color', new T.Float32BufferAttribute(cols, 3));
-    var sm = new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide });
-    es.add(new T.Mesh(sg, sm));
-    var pg = new T.PlaneGeometry(26, 12), specs = [[-22, 24, 18, 5.0], [26, 14, -8, 2.6], [0, 8, 30, 2.0]], pms = [];
-    for (i = 0; i < specs.length; i++) {
-      var pmat = new T.MeshBasicMaterial({ side: T.DoubleSide });
-      pmat.color.setRGB(specs[i][3], specs[i][3], specs[i][3] * 1.04);
-      var pmesh = new T.Mesh(pg, pmat);
-      pmesh.position.set(specs[i][0], specs[i][1], specs[i][2]);
-      pmesh.lookAt(0, 0, 0);
-      es.add(pmesh);
-      pms.push(pmat);
-    }
+    var S = this, pm = new T.PMREMGenerator(S.r), es = new T.Scene(), made = [];
+    /* [grey, w, h, d, x, y, z]: the room, its floor, then the boxes - one overhead, two to the sides, one in front */
+    [[0.27, 40, 24, 40, 0, 6, 0], [0.16, 39, 0.2, 39, 0, -5, 0], [7, 16, 0.2, 5, -4, 17, 4], [5, 0.2, 9, 12, 19, 7, 6],
+     [3, 0.2, 10, 8, -19, 6, 8], [4, 14, 5, 0.2, 3, 9, 19]].forEach(function (b) {
+      var m = new T.Mesh(new T.BoxGeometry(b[1], b[2], b[3]), new T.MeshBasicMaterial({ color: new T.Color(b[0], b[0], b[0] * 1.04), side: T.DoubleSide }));
+      m.position.set(b[4], b[5], b[6]);
+      es.add(m); made.push(m);
+    });
     S.envRT = pm.fromScene(es, 0.03);
     S.scene.environment = S.envRT.texture;
-    pm.dispose(); sg.dispose(); sm.dispose(); pg.dispose();
-    for (i = 0; i < pms.length; i++) { pms[i].dispose(); }
+    pm.dispose();
+    made.forEach(function (m) { m.geometry.dispose(); m.material.dispose(); });
   };
 
   /* ---- build: renderer, light, every part, labels, controls ---- */
@@ -439,9 +547,9 @@
     S.scene.add(S.root);
     var envOk = !S.lite;
     if (envOk) { try { S.env(); } catch (e2) { envOk = false; S.scene.environment = null; } }
-    S.hemi = new T.HemisphereLight(0xf2f7ff, 0x5a6672, envOk ? 0.30 : 0.95);
+    S.hemi = new T.HemisphereLight(0xffffff, 0x8a94a0, envOk ? 0.20 : 0.95);
     S.scene.add(S.hemi);
-    S.sun = new T.DirectionalLight(0xfff6e8, envOk ? 0.85 : 1.0);
+    S.sun = new T.DirectionalLight(0xfff4e6, envOk ? 2.2 : 1.0);
     S.sun.castShadow = S.shadows;
     S.sun.shadow.mapSize.set(2048, 2048);
     S.sun.shadow.bias = -0.0006;
@@ -483,6 +591,7 @@
       });
       k.cur = null;
     });
+    if (S.edgeBin && S.edgeBin.length) { k.cur = null; k.g = S.root; k.lines(S.edgeBin, '#0A182E', { opacity: 0.7 }); }       /* the cut faces' thin edges: one draw */
     S.scene.updateMatrixWorld(true);
     S.measure();
     S.light();
@@ -505,7 +614,7 @@
       var m = el('div', 'k3-msg', S.stage);
       m.appendChild(d.createTextNode(S.spec.unavailable || 'The 3D view is not available on this device.'));
     }
-    if (S.wrap && S.r === null && S.wrap.parentNode) { S.wrap.parentNode.removeChild(S.wrap); }
+    if (S.wrap && S.r === null && S.wrap.parentNode) { S.wrap.parentNode.removeChild(S.wrap); S.stripOff(); }
   };
   P.warn = function (m) { (this.warnings = this.warnings || []).push(m); if (w.console && w.console.warn) { w.console.warn('KIT3D: ' + m); } };
 
@@ -514,6 +623,7 @@
     var S = this, bx = new T.Box3(), tmp = new T.Box3(), im = new T.Matrix4();
     each(S.parts, function (p) {
       p.box = new T.Box3();
+      p.ibx = [];                                 /* each piece's own box, before the merge: what placement() tests touch with */
       p.items.forEach(function (m) {
         if (m.isLine || m.isLineSegments || m.userData.noFrame) { return; }
         if (m.isInstancedMesh) {                  /* r128 boxes an instanced mesh by its one shape: each copy instead */
@@ -522,11 +632,12 @@
             m.getMatrixAt(i, im);
             tmp.copy(m.geometry.boundingBox).applyMatrix4(im).applyMatrix4(m.matrixWorld);
             p.box.union(tmp);
+            p.ibx.push(tmp.clone());
           }
           return;
         }
         tmp.setFromObject(m);
-        if (!tmp.isEmpty()) { p.box.union(tmp); }
+        if (!tmp.isEmpty()) { p.box.union(tmp); p.ibx.push(tmp.clone()); }
       });
       if (!p.box.isEmpty() && !p.noFrame) { bx.union(p.box); }
     });
@@ -539,13 +650,27 @@
     }
     if (bx.isEmpty()) { bx.set(new T.Vector3(-1, -1, -1), new T.Vector3(1, 1, 1)); }
     S.box = bx;
+    if (!(S.spec.box && S.spec.box.length === 6)) { bx.__pts = S.piecePts(Object.keys(S.parts)); }
+  };
+  /* the corners of every piece's own box: the picture is fitted to what is drawn, not to the one box round it all */
+  P.piecePts = function (keys) {
+    var S = this, out = [], i;
+    keys.forEach(function (k0) {
+      var p = S.parts[k0];
+      if (!p || p.noFrame || !p.ibx) { return; }
+      p.ibx.forEach(function (b) {
+        if (b.isEmpty()) { return; }
+        for (i = 0; i < 8; i++) { out.push(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z); }
+      });
+    });
+    return out.length ? out : null;
   };
 
   /* the sun stands up and to the front-left of the scene; its shadow box covers the scene */
   P.light = function () {
     var S = this, c = new T.Vector3(), sz = new T.Vector3();
     S.box.getCenter(c); S.box.getSize(sz);
-    var R = 0.5 * sz.length() + 0.5, sun = S.sun, dir = v3(S.spec.sun, [0.45, 0.75, 0.5]);
+    var R = 0.5 * sz.length() + 0.5, sun = S.sun, dir = v3(S.spec.sun, [-0.3, 0.95, 0.5]);
     var dv = new T.Vector3(dir[0], dir[1], dir[2]).normalize();
     sun.position.set(c.x + dv.x * R * 2.2, c.y + dv.y * R * 2.2, c.z + dv.z * R * 2.2);
     sun.target.position.copy(c);
@@ -568,9 +693,41 @@
       }
     });
     if (S.groundMesh) { S.groundMesh.visible = !floored; }
+    /* the ground the model stands on, drawn once into a small picture: a soft light-blue ground that fades out and, on it,
+       a soft contact shadow under the footprint - no hard edge, nothing per frame (lite light keeps it) */
+    if (S.spec.ground !== false && S.spec.ground !== 'grid' && !floored) {
+      if (!S.groundArt) {
+        var cv = d.createElement('canvas'), g2 = cv.getContext('2d'), gr;
+        cv.width = cv.height = 256;
+        gr = g2.createRadialGradient(128, 128, 0, 128, 128, 128);
+        gr.addColorStop(0, 'rgba(150,172,200,.32)'); gr.addColorStop(0.6, 'rgba(150,172,200,.14)'); gr.addColorStop(1, 'rgba(150,172,200,0)');
+        g2.fillStyle = gr; g2.fillRect(0, 0, 256, 256);
+        gr = g2.createRadialGradient(128, 128, 0, 128, 128, 80);
+        gr.addColorStop(0, 'rgba(16,32,56,.48)'); gr.addColorStop(0.55, 'rgba(16,32,56,.26)'); gr.addColorStop(1, 'rgba(16,32,56,0)');
+        g2.fillStyle = gr; g2.fillRect(0, 0, 256, 256);
+        var tx = new T.CanvasTexture(cv), ga;
+        tx.encoding = T.sRGBEncoding;
+        ga = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, toneMapped: false }));
+        ga.rotation.x = -Math.PI / 2; ga.renderOrder = -2;
+        ga.userData.keep = true; ga.userData.noFrame = true; ga.raycast = function () {};
+        S.scene.add(ga);
+        S.groundArt = ga; S.disposeLater.push(tx, ga.geometry, ga.material);
+      }
+      S.groundArt.visible = true;
+      S.groundArt.scale.set(Math.max(sz.x, 0.5 * sz.y) * 1.9, Math.max(sz.z, 0.5 * sz.y) * 1.9, 1);
+      S.groundArt.position.set(c.x, S.box.min.y - Math.max(0.003, sz.y * 0.003), c.z);
+    } else if (S.groundArt) { S.groundArt.visible = false; }
     if (S.shadows && S.spec.ground !== false && !floored) {
       if (!S.groundMesh) {
-        var gm = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: num(S.spec.ground_shadow, 0.24) }));
+        var sm2 = new T.ShadowMaterial({ opacity: num(S.spec.ground_shadow, 0.22) });
+        /* the cast shadow fades with its distance from the model and is gone before the plane ends (one plane, a few operations) */
+        sm2.onBeforeCompile = function (sh) {
+          sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vQ;\nvoid main() {\n  vQ = position.xy;');
+          sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vQ;\nvoid main() {')
+            .replace('gl_FragColor = vec4( color, opacity * ( 1.0 - getShadowMask() ) );',
+              'gl_FragColor = vec4( color, opacity * ( 1.0 - smoothstep( 0.1, 0.48, length( vQ ) ) ) * ( 1.0 - getShadowMask() ) );');
+        };
+        var gm = new T.Mesh(new T.PlaneGeometry(1, 1), sm2);
         gm.rotation.x = -Math.PI / 2;
         gm.receiveShadow = true; gm.castShadow = false;
         gm.userData.keep = true; gm.userData.noFrame = true;
@@ -578,7 +735,17 @@
         S.scene.add(gm);
         S.groundMesh = gm;
       }
-      S.groundMesh.scale.set(R * 2.6, R * 2.6, 1);
+      S.groundMesh.scale.set(Math.max(sz.x, 0.5 * sz.y) * 2.2, Math.max(sz.z, 0.5 * sz.y) * 2.2, 1);
+      /* thin things (rails, rods, frame lines) cast no shadow: a long hard stripe on the ground says nothing */
+      var thin = new T.Vector3(), sc = sz.length();
+      S.root.traverse(function (m) {
+        if (!m.isMesh || !m.castShadow || m.isInstancedMesh || !m.geometry) { return; }
+        if (!m.geometry.boundingBox) { m.geometry.computeBoundingBox(); }
+        m.geometry.boundingBox.getSize(thin);
+        thin.multiply(m.getWorldScale(new T.Vector3()));
+        var s2 = [thin.x, thin.y, thin.z].sort(function (a, b) { return a - b; });
+        if (s2[1] < 0.015 * sc) { m.castShadow = false; }
+      });
       S.groundMesh.position.set(c.x, S.box.min.y - Math.max(0.002, sz.y * 0.002), c.z);
     }
     /* "ground": "grid" - the studio floor: a faint metre grid under the model, so its size reads (lite light keeps it) */
@@ -594,7 +761,8 @@
 
   /* static meshes of one part and one material become ONE mesh (the hand-made M05's bake): fewer draw calls on a tablet */
   P.merge = function () {
-    var S = this, groups = {};
+    var S = this, groups = {}, baked = [];
+    S.shadeOn = S.spec.shade !== 'off' && S.spec.shade !== false;
     S.root.traverse(function (m) {
       if (!m.isMesh || m.isInstancedMesh || m.userData.keep || !m.geometry || !m.geometry.isBufferGeometry) { return; }
       if (m.material.transparent || Array.isArray(m.material) || m.geometry.morphAttributes.position) { return; }
@@ -604,35 +772,45 @@
     });
     var nm = new T.Matrix3();
     each(groups, function (ms) {
-      if (ms.length < 2) { return; }
-      var n = 0, i, j, gg = [], pos, nor, out, outN, o = 0, g, a, b, m0 = ms[0];
+      var bk = S.shadeOn && shadeable(ms[0].material);
+      if (ms.length < 2 && !bk) { return; }
+      var n = 0, ni = 0, i, j, gg = [], pos, nor, ix, out, outN, outI, o = 0, q = 0, g, a, b, m0 = ms[0];
       for (i = 0; i < ms.length; i++) {
-        g = ms[i].geometry.index ? ms[i].geometry.toNonIndexed() : ms[i].geometry;
-        if (!g.attributes.normal) { g.computeVertexNormals(); }
-        gg.push(g); n += g.attributes.position.count;
+        g = ms[i].geometry;
+        if (!g.attributes.normal) { g = g.clone(); g.computeVertexNormals(); }
+        gg.push(g); n += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count;
       }
-      out = new Float32Array(n * 3); outN = new Float32Array(n * 3);
+      out = new Float32Array(n * 3); outN = new Float32Array(n * 3); outI = n < 65536 ? new Uint16Array(ni) : new Uint32Array(ni);
       var v = new T.Vector3();
       for (i = 0; i < ms.length; i++) {
         ms[i].updateMatrixWorld(true);
         nm.getNormalMatrix(ms[i].matrixWorld);
-        pos = gg[i].attributes.position; nor = gg[i].attributes.normal;
+        pos = gg[i].attributes.position; nor = gg[i].attributes.normal; ix = gg[i].index;
         var flip = ms[i].matrixWorld.determinant() < 0;     /* a mirrored piece: each triangle turned back to face out */
         for (j = 0; j < pos.count; j++) {
-          a = flip ? (j % 3 === 1 ? j + 1 : j % 3 === 2 ? j - 1 : j) : j;
-          v.set(pos.getX(a), pos.getY(a), pos.getZ(a)).applyMatrix4(ms[i].matrixWorld);
-          out[o] = v.x; out[o + 1] = v.y; out[o + 2] = v.z;
-          v.set(nor.getX(a), nor.getY(a), nor.getZ(a)).applyMatrix3(nm).normalize();
-          outN[o] = v.x; outN[o + 1] = v.y; outN[o + 2] = v.z;
-          o += 3;
+          v.set(pos.getX(j), pos.getY(j), pos.getZ(j)).applyMatrix4(ms[i].matrixWorld);
+          out[(o + j) * 3] = v.x; out[(o + j) * 3 + 1] = v.y; out[(o + j) * 3 + 2] = v.z;
+          v.set(nor.getX(j), nor.getY(j), nor.getZ(j)).applyMatrix3(nm).normalize();
+          outN[(o + j) * 3] = v.x; outN[(o + j) * 3 + 1] = v.y; outN[(o + j) * 3 + 2] = v.z;
         }
-        if (gg[i] !== ms[i].geometry) { gg[i].dispose(); }
+        for (j = 0; j < (ix ? ix.count : pos.count); j += 3) {          /* the shared corners stay shared */
+          a = ix ? ix.getX(j) : j; b = ix ? ix.getX(j + 1) : j + 1; var c = ix ? ix.getX(j + 2) : j + 2;
+          outI[q++] = o + a; outI[q++] = o + (flip ? c : b); outI[q++] = o + (flip ? b : c);
+        }
+        o += pos.count;
+      }
+      if (bk) {                                  /* big flat faces get corners to carry a shade (the share of the sky each corner sees) */
+        var sp = splitLong(out, outN, outI, S.shadeEdge(), S.shadeRoom(outI.length / 3));
+        out = sp.p; outN = sp.n; outI = sp.i; n = out.length / 3;
       }
       g = new T.BufferGeometry();
       g.setAttribute('position', new T.BufferAttribute(out, 3));
       g.setAttribute('normal', new T.BufferAttribute(outN, 3));
+      g.setIndex(new T.BufferAttribute(outI, 1));
+      if (bk) { g.setAttribute('color', new T.BufferAttribute(new Float32Array(n * 3).fill(1), 3)); }
       S.geos.push(g);
       var mm = new T.Mesh(g, m0.material);
+      if (bk) { baked.push(mm); }
       mm.castShadow = m0.castShadow; mm.receiveShadow = m0.receiveShadow; mm.renderOrder = m0.renderOrder;
       mm.userData.part = m0.userData.part; mm.userData.noPick = m0.userData.noPick; mm.userData.merged = ms.length;
       S.root.add(mm);
@@ -643,7 +821,205 @@
       }
       if (part) { part.items.push(mm); }
     });
+    if (baked.length) { S.shadeSetup(baked); }
   };
+
+  /* ======================================================================== baked soft shading
+     The static, solid, uncut parts get a share of the sky each corner sees, worked out once after the first frame: the
+     solid model is drawn as depth from about twenty directions into one small target, read back, and every corner asks
+     which of those directions reach it. The result is a vertex colour (one number a corner, nothing per pixel); a shared
+     fade brings it in so the model does not jump. A cut-away part (clipping planes), a see-through part, a part that
+     moves and an instanced one are left alone, neither shaded nor in the way. "shade": "off" in the scene leaves it out. */
+  function shadeable(m) {
+    return !!m && !Array.isArray(m) && !m.transparent && !m.clippingPlanes && !m.isShaderMaterial &&
+      (m.isMeshStandardMaterial || m.isMeshLambertMaterial) && !m.userData.noShade;
+  }
+  /* triangles longer than maxEdge are split in four (the corners shared), longest first, while the budget of extra triangles lasts */
+  function splitLong(P, N, I, maxEdge, room) {
+    var p = Array.prototype.slice.call(P), nn = Array.prototype.slice.call(N), idx = Array.prototype.slice.call(I), pass, t, mid = {}, added = 0;
+    function len(a, b) { var dx = p[a * 3] - p[b * 3], dy = p[a * 3 + 1] - p[b * 3 + 1], dz = p[a * 3 + 2] - p[b * 3 + 2]; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
+    function middle(a, b) {
+      var k = a < b ? a + '_' + b : b + '_' + a, v = mid[k], x, y, z, l;
+      if (v !== undefined) { return v; }
+      v = p.length / 3; mid[k] = v;
+      p.push((p[a * 3] + p[b * 3]) / 2, (p[a * 3 + 1] + p[b * 3 + 1]) / 2, (p[a * 3 + 2] + p[b * 3 + 2]) / 2);
+      x = nn[a * 3] + nn[b * 3]; y = nn[a * 3 + 1] + nn[b * 3 + 1]; z = nn[a * 3 + 2] + nn[b * 3 + 2];
+      l = Math.sqrt(x * x + y * y + z * z) || 1;
+      nn.push(x / l, y / l, z / l);
+      return v;
+    }
+    for (pass = 0; pass < 4 && added < room; pass++) {
+      var big = [], out = [];
+      for (t = 0; t < idx.length; t += 3) {
+        var l0 = Math.max(len(idx[t], idx[t + 1]), len(idx[t + 1], idx[t + 2]), len(idx[t + 2], idx[t]));
+        if (l0 > maxEdge) { big.push([l0, t]); }
+      }
+      if (!big.length) { break; }
+      big.sort(function (x, y) { return y[0] - x[0]; });
+      var take = {}, cnt = 0, i;
+      for (i = 0; i < big.length && added + 3 <= room; i++) { take[big[i][1]] = true; added += 3; cnt++; }
+      if (!cnt) { break; }
+      mid = {};
+      for (t = 0; t < idx.length; t += 3) {
+        var a = idx[t], b = idx[t + 1], c = idx[t + 2];
+        if (!take[t]) { out.push(a, b, c); continue; }
+        var ab = middle(a, b), bc = middle(b, c), ca = middle(c, a);
+        out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+      }
+      idx = out;
+    }
+    var nv = p.length / 3;
+    return { p: new Float32Array(p), n: new Float32Array(nn), i: nv < 65536 ? new Uint16Array(idx) : new Uint32Array(idx) };
+  }
+  P.shadeEdge = function () { var s = this.box ? this.box.getSize(new T.Vector3()).length() : 10; return Math.max(0.05, s * 0.07); };
+  /* extra triangles allowed for one group: a share of what the group has, and a cap for the scene */
+  P.shadeRoom = function (tris) {
+    var S = this, left = 24000 - (S.shadeAdded || 0), r = Math.max(0, Math.min(left, Math.max(600, tris * 0.7)));
+    S.shadeAdded = (S.shadeAdded || 0) + r;
+    return r;
+  };
+  P.shadeSetup = function (baked) {
+    var S = this, mats = [], u = S.shadeU = { value: 0 }, white;
+    baked.forEach(function (m) { if (mats.indexOf(m.material) < 0) { mats.push(m.material); } });
+    mats.forEach(function (m) {
+      m.vertexColors = true;
+      m.onBeforeCompile = function (sh) {
+        sh.uniforms.uShade = u;
+        /* the shade darkens the light that comes from everywhere (the studio reflections, the sky), as the hand-made tank's
+           did, and the sun a little: paint and metal keep their own colour and shine where the sun reaches them */
+        sh.fragmentShader = 'uniform float uShade;\n' + sh.fragmentShader.replace('#include <color_fragment>', '')
+          .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n float oc = mix( 1.0, vColor.r, uShade );\n' +
+            ' reflectedLight.indirectDiffuse *= oc; reflectedLight.indirectSpecular *= oc; reflectedLight.directDiffuse *= mix( 1.0, oc, 0.35 );');
+      };
+      m.customProgramCacheKey = function () { return 'k3shade'; };
+      m.needsUpdate = true;
+    });
+    /* another piece of the same material (one that moves, one instanced) has no shade of its own: plain white */
+    S.root.traverse(function (m) {
+      if (!m.isMesh || baked.indexOf(m) >= 0 || mats.indexOf(m.material) < 0 || !m.geometry.attributes.position || m.geometry.attributes.color) { return; }
+      white = new Float32Array(m.geometry.attributes.position.count * 3).fill(1);
+      m.geometry.setAttribute('color', new T.BufferAttribute(white, 3));
+    });
+    S.shadeMeshes = baked;
+  };
+  P.shadeStart = function () {
+    var S = this;
+    if (S.shadeBegun || !S.shadeMeshes || S.dead) { return; }
+    S.shadeBegun = true;
+    w.setTimeout(function () { try { S.shadeRun(); } catch (e8) { S.shadeState = 'failed'; S.warn('shade: ' + e8.message); } }, 500);
+  };
+  /* the work, in slices of about 5 ms: a direction's depth is drawn and read back, then the corners are asked, a few at a time */
+  P.shadeRun = function () {
+    var S = this, ms = S.shadeMeshes, SZ = 512, ND = 20, i, k, box = new T.Box3(), ctr = new T.Vector3(), R, texel, near, far, rng;
+    if (S.dead || !S.ok || !ms.length) { return; }
+    S.shadeState = 'working';
+    ms.forEach(function (m) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
+    box.getCenter(ctr);
+    R = Math.max(1e-3, box.getSize(new T.Vector3()).length() / 2); texel = 2 * R / SZ; near = 0.5 * R; far = 3.5 * R; rng = far - near;
+    var dirs, rt, buf;
+    function mkDirs(nd) {
+      var out = [], i2;
+      for (i2 = 0; i2 < nd; i2++) {                          /* spread over the sphere, the upper half weighing most */
+        var yy = 1 - 2 * (i2 + 0.5) / nd, rr = Math.sqrt(1 - yy * yy), ph = i2 * 2.399963;
+        var z0 = [Math.cos(ph) * rr, yy, Math.sin(ph) * rr], up0 = Math.abs(yy) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+        var xx = [up0[1] * z0[2] - up0[2] * z0[1], up0[2] * z0[0] - up0[0] * z0[2], up0[0] * z0[1] - up0[1] * z0[0]], xl = Math.hypot(xx[0], xx[1], xx[2]);
+        xx = [xx[0] / xl, xx[1] / xl, xx[2] / xl];
+        out.push({ z: z0, x: xx, y: [z0[1] * xx[2] - z0[2] * xx[1], z0[2] * xx[0] - z0[0] * xx[2], z0[0] * xx[1] - z0[1] * xx[0]], w: 0.3 + 0.7 * (0.5 + 0.5 * yy) });
+      }
+      return out;
+    }
+    function alloc(sz, nd) {
+      if (rt) { rt.dispose(); }
+      SZ = sz; ND = nd; texel = 2 * R / SZ; dirs = mkDirs(nd); buf = new Uint8Array(SZ * SZ * 4);
+      rt = new T.WebGLRenderTarget(SZ, SZ, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, format: T.RGBAFormat, type: T.UnsignedByteType });
+    }
+    alloc(SZ, ND);
+    var dm = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }); dm.toneMapped = false;
+    var cam = new T.OrthographicCamera(-R, R, R, -R, near, far);
+    var acc = ms.map(function (m) { var c = m.geometry.attributes.position.count; return { v: new Float32Array(c), w: new Float32Array(c) }; });
+    var dk = -1, mi = 0, vi = 0, stage = 'depth', t0 = 0, hidden = [], fade = 0;
+    function depth() {
+      var d = dirs[dk];
+      cam.position.set(ctr.x + d.z[0] * 2 * R, ctr.y + d.z[1] * 2 * R, ctr.z + d.z[2] * 2 * R);
+      cam.up.set(0, Math.abs(d.z[1]) > 0.99 ? 0 : 1, Math.abs(d.z[1]) > 0.99 ? 1 : 0);
+      cam.lookAt(ctr); cam.updateMatrixWorld();
+      var rtOld = S.r.getRenderTarget(), cc = new T.Color(), ca = S.r.getClearAlpha();
+      S.r.getClearColor(cc);
+      hidden.length = 0;
+      S.scene.traverse(function (o) { if ((o.isMesh || o.isPoints || o.isLine) && ms.indexOf(o) < 0 && o.visible) { o.visible = false; hidden.push(o); } });
+      var sh = S.r.shadowMap.enabled;
+      S.r.shadowMap.enabled = false; S.scene.overrideMaterial = dm;
+      S.r.setRenderTarget(rt); S.r.setClearColor(0xffffff, 1); S.r.clear(); S.r.render(S.scene, cam);
+      S.r.readRenderTargetPixels(rt, 0, 0, SZ, SZ, buf);
+      S.scene.overrideMaterial = null; S.r.shadowMap.enabled = sh; S.r.setRenderTarget(rtOld); S.r.setClearColor(cc, ca);
+      hidden.forEach(function (o) { o.visible = true; });
+    }
+    function verts(limit) {
+      var d = dirs[dk], zx = d.z[0], zy = d.z[1], zz = d.z[2], n = 0;
+      for (; mi < ms.length; mi++, vi = 0) {
+        var P = ms[mi].geometry.attributes.position.array, N = ms[mi].geometry.attributes.normal.array, A = acc[mi], cnt = A.v.length;
+        for (; vi < cnt; vi++) {
+          if ((++n & 255) === 0 && now() > limit) { return false; }
+          var nx = N[vi * 3], ny = N[vi * 3 + 1], nz = N[vi * 3 + 2], c0 = nx * zx + ny * zy + nz * zz;
+          if (c0 <= 0.02) { continue; }
+          var e = texel * 1.5, rx = P[vi * 3] + nx * e - ctr.x, ry = P[vi * 3 + 1] + ny * e - ctr.y, rz = P[vi * 3 + 2] + nz * e - ctr.z;
+          var ix = ((rx * d.x[0] + ry * d.x[1] + rz * d.x[2]) / R * 0.5 + 0.5) * SZ | 0, iy = ((rx * d.y[0] + ry * d.y[1] + rz * d.y[2]) / R * 0.5 + 0.5) * SZ | 0;
+          var wt = d.w * c0, vis = 1;
+          if (ix >= 0 && ix < SZ && iy >= 0 && iy < SZ) {
+            var o = (iy * SZ + ix) * 4, ds = (buf[o + 3] + buf[o + 2] / 256 + buf[o + 1] / 65536 + buf[o] / 16777216) / 255 * 0.99609375;
+            var nd = (2 * R - (rx * zx + ry * zy + rz * zz) - near) / rng, sl = Math.sqrt(Math.max(0, 1 - c0 * c0)) / Math.max(c0, 0.25);
+            vis = nd <= ds + texel * (1.2 + 1.5 * Math.min(sl, 4)) / rng ? 1 : 0;
+          }
+          if (zy < -0.2) { vis *= 0.3; }                 /* the ground the model stands on: what looks down sees it, lit softly */
+          A.v[vi] += wt * vis; A.w[vi] += wt;
+        }
+      }
+      return true;
+    }
+    function done() {
+      ms.forEach(function (m, a) {
+        var c = m.geometry.attributes.color, V = acc[a].v, Wt = acc[a].w, j, op, t;
+        for (j = 0; j < V.length; j++) {
+          op = Wt[j] > 0 ? V[j] / Wt[j] : 1;
+          t = 1 - SHADE_K * Math.pow(Math.max(0, 1 - op), 1.1);
+          c.array[j * 3] = c.array[j * 3 + 1] = c.array[j * 3 + 2] = t;
+        }
+        c.needsUpdate = true;
+      });
+      rt.dispose(); dm.dispose();
+      S.shadeState = 'done';
+      if (w.__scene3d && w.__scene3d.__k3 === S) { w.__scene3d.shade = 'done'; }
+      var reduce = w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches, f0 = now();
+      (function ramp() {
+        if (S.dead) { return; }
+        var u = reduce ? 1 : Math.min(1, (now() - f0) / 500);
+        S.shadeU.value = u * u * (3 - 2 * u);
+        S.schedule();
+        if (u < 1) { w.requestAnimationFrame(ramp); }
+      }());
+    }
+    function slice() {
+      if (S.dead) { rt.dispose(); dm.dispose(); return; }
+      var limit = now() + 5;
+      while (now() < limit) {
+        if (stage === 'depth') {
+          if (++dk >= ND) { done(); return; }
+          var td = now();
+          depth(); stage = 'verts'; mi = 0; vi = 0;
+          if (dk === 0 && now() - td > 45 && S.spec.shade !== 'force') {             /* a device that draws slowly (no real graphics chip): fewer, smaller, or none */
+            if (SZ <= 256) { S.shadeState = 'skipped'; rt.dispose(); dm.dispose(); return; }
+            alloc(256, 12); dk = -1; stage = 'depth';
+            acc.forEach(function (q) { q.v.fill(0); q.w.fill(0); });
+          }
+          break;                                          /* the readback is a slice of its own */
+        }
+        if (verts(limit)) { stage = 'depth'; } else { break; }
+      }
+      w.requestAnimationFrame(slice);
+    }
+    w.requestAnimationFrame(slice);
+  };
+  var SHADE_K = 0.8;
 
   /* ======================================================================== camera: fit a box to the canvas */
   P.basis = function (az, el0) {
@@ -652,38 +1028,57 @@
     var u = new T.Vector3().crossVectors(r, f).normalize();
     return { dir: dir, r: r, u: u };
   };
-  /* the room the scene may use in the canvas: the labels above it, the controls below, the box edge */
+  /* the room the scene may use in the canvas: the labels above it, the box edge */
   P.reserve = function () {
     var S = this, W = S.W || 640, H = S.H || 400, top = num(S.spec.frame && S.spec.frame.top, 56);
-    var bot = 16, ch = S.ctl && S.ctl.offsetHeight ? S.ctl.offsetHeight + 20 : 0, cw = S.ctl && S.ctl.offsetWidth || 0, x1 = W - 16;
-    if (S.spec.controls_at === 'right' && cw) { x1 = W - Math.min(cw + 28, W * 0.3); }   /* a column of buttons takes the right */
-    else if (ch && cw > W * 0.55) { bot = ch; }             /* a wide control bar takes the bottom; a small one sits in a corner */
-    else if (ch) { bot = Math.max(bot, ch * 0.5); }
+    var bot = 16, x0 = 16, x1 = W - 16;
     if (S.cap && S.cap.offsetHeight) { top = Math.max(top, S.cap.offsetHeight + 24); }   /* the caption, top left */
-    top = Math.min(top, H * 0.2); bot = Math.min(bot, ch && cw > W * 0.55 ? H * 0.34 : H * 0.25);   /* a bar of buttons: never over the model */
-    return { x0: 16, x1: x1, y0: top, y1: H - bot };
+    /* in a deck: the slide's caption card lies over one side of a picture that runs to the screen's edge - the model keeps to the
+       free side (Gas Basic M04 s01: pills and the model's labels under the white card) */
+    var sl = S.stage.closest ? S.stage.closest('.slide') : null, card = sl && sl.querySelector('.cap');
+    S.offsetView = false;
+    if (card && card.offsetWidth && S.stage.offsetWidth) {
+      var sr = S.stage.getBoundingClientRect(), cr = card.getBoundingClientRect(), cl = cr.left - sr.left, cx2 = cr.right - sr.left;
+      if (cr.top < sr.bottom && cr.bottom > sr.top && cl < W && cx2 > 0) {
+        if (cl > W * 0.3 && cx2 > W - 8) { x1 = Math.min(x1, cl - 16); S.offsetView = true; }          /* the card on the right */
+        else if (cx2 < W * 0.7 && cl < 8) { x0 = Math.max(x0, cx2 + 16); S.offsetView = true; }        /* the card on the left */
+      }
+    }
+    if (S.pinN && !(S.cap && S.cap.offsetHeight)) { top = Math.min(top, 24); }       /* pins sit on the parts: no room kept above for plates */
+    top = Math.min(top, H * 0.2); bot = Math.min(bot, H * 0.25);
+    return { x0: x0, x1: x1, y0: top, y1: H - bot };
   };
   /* the distance and target that show box b from (az, el) as large as fill allows inside the reserve */
   P.fit = function (b, az, el0, fill) {
     var S = this, bs = S.basis(az, el0), c = new T.Vector3(), corners = [], i;
     b.getCenter(c);
     var mn = b.min, mx = b.max;
-    for (i = 0; i < 8; i++) {
-      var p = new T.Vector3(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z).sub(c);
-      corners.push([p.dot(bs.r), p.dot(bs.u), p.dot(bs.dir)]);
+    var fp = b.__pts, p = new T.Vector3();
+    if (fp && fp.length > 24) {
+      for (i = 0; i < fp.length; i += 3) { p.set(fp[i], fp[i + 1], fp[i + 2]).sub(c); corners.push([p.dot(bs.r), p.dot(bs.u), p.dot(bs.dir)]); }
+    } else {
+      for (i = 0; i < 8; i++) {
+        p.set(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z).sub(c);
+        corners.push([p.dot(bs.r), p.dot(bs.u), p.dot(bs.dir)]);
+      }
     }
     var W = S.W || 640, H = S.H || 400, rs = S.reserve(), th = Math.tan(S.camera.fov * DEG / 2), asp = W / H;
     var nx0 = rs.x0 / W * 2 - 1, nx1 = rs.x1 / W * 2 - 1, ny0 = 1 - rs.y1 / H * 2, ny1 = 1 - rs.y0 / H * 2;
     var hw = (nx1 - nx0) / 2 * (fill || 0.94), hh = (ny1 - ny0) / 2 * (fill || 0.94), cx = (nx0 + nx1) / 2, cy = (ny0 + ny1) / 2;
-    var sx = 0, sy = 0, D = 0, it, q, x, y, minx, maxx, miny, maxy, z;
-    for (it = 0; it < 6; it++) {
+    var sx = 0, sy = 0, D = 0, it, q, x, y, minx, maxx, miny, maxy, z, mid0 = null;
+    if (S.offsetView) {                                  /* the room is off-centre: the size comes from the model's own width, not from how far the target has moved */
+      var lo0 = 1e9, hi0 = -1e9;
+      for (i = 0; i < corners.length; i++) { lo0 = Math.min(lo0, corners[i][0]); hi0 = Math.max(hi0, corners[i][0]); }
+      mid0 = (lo0 + hi0) / 2;
+    }
+    for (it = 0; it < 14; it++) {
       D = 0;                                             /* the closest distance where every corner fits the half-sizes */
-      for (i = 0; i < 8; i++) {
+      for (i = 0; i < corners.length; i++) {
         q = corners[i];
-        D = Math.max(D, q[2] + Math.abs(q[0] - sx) / (hw * th * asp), q[2] + Math.abs(q[1] - sy) / (hh * th));
+        D = Math.max(D, q[2] + Math.abs(q[0] - (mid0 == null ? sx : mid0)) / (hw * th * asp), q[2] + Math.abs(q[1] - sy) / (hh * th));
       }
       minx = miny = 1e9; maxx = maxy = -1e9;
-      for (i = 0; i < 8; i++) {
+      for (i = 0; i < corners.length; i++) {
         q = corners[i]; z = Math.max(D - q[2], 1e-3);
         x = (q[0] - sx) / (z * th * asp); y = (q[1] - sy) / (z * th);
         minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y);
@@ -691,6 +1086,13 @@
       /* move the target so the picture sits in the middle of the room it has */
       sx += ((minx + maxx) / 2 - cx) * D * th * asp * 0.9;
       sy += ((miny + maxy) / 2 - cy) * D * th * 0.9;
+    }
+    if (mid0 == null) {                                  /* the target moved after the last distance: the distance that fits from where it stands */
+      D = 0;
+      for (i = 0; i < corners.length; i++) {
+        q = corners[i];
+        D = Math.max(D, q[2] + Math.abs(q[0] - sx) / (hw * th * asp), q[2] + Math.abs(q[1] - sy) / (hh * th));
+      }
     }
     var t = c.clone().addScaledVector(bs.r, sx).addScaledVector(bs.u, sy);
     return { d: Math.max(D, 0.01), tx: t.x, ty: t.y, tz: t.z };
@@ -701,10 +1103,11 @@
     var az = num(v.az, num(home.az, 30)) * DEG, el0 = num(v.el, num(home.el, 24)) * DEG;
     var b = S.box;
     if (v.frame && v.frame.length) { b = S.boxOf(v.frame) || S.box; }
-    var f = S.fit(b, az, el0, num(v.fill, num(home.fill, 0.94)));
+    /* the distance and the centre come from the box and the panel alone: an old scene's step "zoom" and "target" (hand-set
+       distances that cropped the picture or left it small) are read and left unused, "fill" is kept as a margin hint */
+    var f = S.fit(b, az, el0, clamp(num(v.fill, num(home.fill, S.pinN ? 0.97 : 0.94)), FILL_MIN, S.pinN ? 0.97 : FILL_MAX));
     if (!v.frame || !v.frame.length) { S.fitDist = f.d; }
-    var zoom = (f.d / (S.fitDist || f.d)) * num(v.zoom, 1);
-    if (v.target) { f.tx = v.target[0]; f.ty = v.target[1]; f.tz = v.target[2]; }
+    var zoom = f.d / (S.fitDist || f.d);
     return { az: az, el: el0, zoom: zoom, tx: f.tx, ty: f.ty, tz: f.tz };
   };
   P.boxOf = function (keys) {
@@ -714,7 +1117,11 @@
       if (p && p.box && !p.box.isEmpty()) { b.union(p.box); }
       else if (S.spec.groups && S.spec.groups[k0]) { var g = S.boxOf(S.spec.groups[k0]); if (g) { b.union(g); } }
     });
-    return b.isEmpty() ? null : b;
+    if (b.isEmpty()) { return null; }
+    var all = [];
+    keys.forEach(function (k0) { S.keysOf(k0).forEach(function (x) { if (all.indexOf(x) < 0) { all.push(x); } }); });
+    b.__pts = S.piecePts(all);
+    return b;
   };
   P.homeFit = function () {
     var S = this, v = (S.spec.view || {});
@@ -723,7 +1130,7 @@
   P.applyCamera = function () {
     var S = this, v = S.view, bx = S.box, sz = new T.Vector3();
     bx.getSize(sz);
-    var m = 0.25 * Math.max(sz.x, sz.y, sz.z);
+    var m = (S.offsetView ? 1.2 : 0.25) * Math.max(sz.x, sz.y, sz.z);     /* a card over one side: the model stands off-centre */
     v.el = clamp(v.el, num(S.spec.min_el, 2) * DEG, num(S.spec.max_el, 82) * DEG);
     v.zoom = clamp(v.zoom, num(S.spec.min_zoom, 0.06), num(S.spec.max_zoom, 1.5));
     v.tx = clamp(v.tx, bx.min.x - m, bx.max.x + m); v.ty = clamp(v.ty, bx.min.y - m, bx.max.y + m); v.tz = clamp(v.tz, bx.min.z - m, bx.max.z + m);
@@ -735,7 +1142,9 @@
     cam.updateMatrixWorld();
   };
   P.resize = function () {
-    var S = this, W = S.wrap.clientWidth || 640, H = S.wrap.clientHeight || 400;
+    var S = this;
+    S.stripFit();
+    var vs = S.viewSize(S.wrap.clientWidth || 640, S.wrap.clientHeight || 400), W = vs.w, H = vs.h;
     if (W === S.W && H === S.H) { return false; }
     S.W = W; S.H = H;
     S.size(W, H);
@@ -748,7 +1157,8 @@
     if (small !== S.small) { S.small = small; setCls(S.wrap, 'k3-small', small); S.labels.forEach(function (l) { l.pw = 0; }); }
     S.homeFit();
     /* the view follows its box: a step's view is fitted again; a view the presenter turned keeps its turn */
-    if (!S.free && !S.tween) { S.setView(S.target()); }
+    if (S.tween && !S.free) { S.tween.to = S.target(); }          /* a step on its way ends fitted to the new size */
+    else if (!S.free) { S.setView(S.target()); }
     return true;
   };
 
@@ -768,15 +1178,17 @@
   };
   /* the size the stage will have when its slide shows: the slide laid out for a moment, unseen, as the one on screen is */
   P.measureHidden = function () {
-    var S = this, slide = slideOf(S.stage), out = { w: S.stage.clientWidth, h: S.stage.clientHeight };
-    if (out.w && out.h) { return out; }
+    var S = this, slide = slideOf(S.stage), out = { w: S.wrap.clientWidth, h: S.wrap.clientHeight };
+    /* the picture's own size, less its list - the list is measured while the slide is laid out */
+    function view() { S.stripFit(); out = { w: S.wrap.clientWidth, h: S.wrap.clientHeight }; if (S.pinN && out.w && out.h) { out = S.viewSize(out.w, out.h); } }
+    if (out.w && out.h) { view(); return out; }
     if (!slide || !slide.parentNode) { return out; }
     var shown = null, sib = slide.parentNode.children, i;
     for (i = 0; i < sib.length; i++) { if (sib[i] !== slide && sib[i].offsetWidth && /\bslide\b/.test(sib[i].className)) { shown = sib[i]; break; } }
     var old = slide.getAttribute('style');
     slide.style.visibility = 'hidden';
     slide.style.display = shown && w.getComputedStyle ? w.getComputedStyle(shown).display : 'block';
-    out = { w: S.stage.clientWidth, h: S.stage.clientHeight };
+    view();
     if (old == null) { slide.removeAttribute('style'); } else { slide.setAttribute('style', old); }
     return out;
   };
@@ -817,11 +1229,12 @@
       m = p.mats[i];
       if (m.userData.glow) { m.userData.glow(a); continue; }
       if (m.emissive && m.userData.c0) {
+        /* a lit part keeps its own look under a blue sheen: a full glow washed it to a pale copy of itself (Gas Basic review) */
         m.emissive.copy(m.userData.e0 || GLOW).lerp(GLOW, a);
-        m.emissiveIntensity = (m.userData.ei0 || 0) * (1 - a) + a * 1.25;
-        m.color.copy(m.userData.c0).lerp(GLOW, a * 0.4);
+        m.emissiveIntensity = (m.userData.ei0 || 0) * (1 - a) + a * 0.2;
+        m.color.copy(m.userData.c0).lerp(GLOW, a * 0.06);
       } else if (m.userData.c0) {
-        m.color.copy(m.userData.c0).lerp(GLOW_L, a * 0.8);
+        m.color.copy(m.userData.c0).lerp(GLOW_L, a * 0.25);
         if (m.userData.o0 < 1) { m.opacity = Math.min(1, m.userData.o0 + a * 0.3); }
       }
     }
@@ -887,6 +1300,10 @@
   };
   P.goStep = function (n, instant) {
     var S = this, st = S.steps(), s;
+    /* a slide reached without a pause on the one before (Next pressed quickly, the slide list) is stepped as it opens,
+       before the scene was built ahead: it is built first, or the step fails and the picture stands still at every stop */
+    if (!S.prepared) { S.prepare(); }
+    if (!S.ok) { return; }
     n = clamp(n, 0, st.length - 1);
     S.step = n; s = st[n];
     S.sel = null; S.free = false; S.toggled = {};
@@ -921,14 +1338,44 @@
   P.syncDeck = function () { if (w.GB3D && w.GB3D.sync && this.wired) { try { w.GB3D.sync(this.stage); } catch (e4) { /* deck */ } } };
 
   /* the controls: toggles that set states (with a view), buttons that select a group, or go to a step */
+  var ICONS = {
+    own: '<path d="M7 4.5v15l12-7.5z"/>', reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 3.5v4.2h4.2"/>',
+    labels: '<path d="M4 5h9l7 7-7 7H4z"/><g class="k3-on"><path d="M8 10h4M8 14h3"/></g><g class="k3-offed"><path d="M3 21 21 3"/></g>'
+  };
+  /* one button of the strip: its words first in the DOM (they are what changes), the drawing before them on the screen */
+  P.stripBtn = function (words, icon, act) {
+    var b = el('button', 'k3-btn' + (act ? ' k3-act' : ''), this.ctl), s = el('span', 'k3-w', b);
+    b.type = 'button';
+    s.appendChild(d.createTextNode(words));
+    b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[icon] + '</svg>');
+    return b;
+  };
+  /* the strip takes its room above the picture only when it holds a button, and its words what its width gives: tighter
+     first, then "Reset view" and "Full screen" as their drawings alone, named for a reader */
+  P.stripFit = function () {
+    var S = this, st = S.stage, c = S.ctl, full;
+    if (!c) { return; }
+    var box = st.closest ? st.closest('.gb-fs3d') : null, fb = box && box.querySelector('.gb-fs3d-btn');
+    if (fb && fb.parentNode !== c) { fb.style.cssText = ''; fb.removeAttribute('data-overlay'); c.appendChild(fb); }   /* the deck's own Full screen button: it lies over nothing here */
+    full = !!c.querySelector('button');
+    setCls(st, 'k3-strip', full);
+    if (!full || !st.clientWidth) { return; }
+    setCls(st, 'k3-strip-low', st.clientWidth < 560 || st.clientHeight < 460);
+    setCls(c, 'k3-tight', false); setCls(c, 'k3-bare', false);
+    if (c.scrollWidth > c.clientWidth + 1) { setCls(c, 'k3-tight', true); }
+    if (c.scrollWidth > c.clientWidth + 1) { setCls(c, 'k3-bare', true); }
+  };
+  P.stripOff = function () {
+    var S = this, c = S.ctl;
+    if (c && c.parentNode) { c.parentNode.removeChild(c); }
+    setCls(S.stage, 'k3-strip', false); setCls(S.stage, 'k3-strip-low', false);
+  };
   P.controlsMake = function () {
     var S = this, list = S.spec.controls || [];
     S.btns = [];
     list.forEach(function (c) {
-      var b = el('button', 'k3-btn', S.ctl);
-      b.type = 'button';
+      var b = S.stripBtn(c.text || '', 'own');
       b.setAttribute('aria-pressed', 'false');
-      b.appendChild(d.createTextNode(c.text || ''));
       b.__c = c;
       S.btns.push(b);
       S.listen(b, 'click', function (e) {
@@ -938,18 +1385,15 @@
       });
     });
     if (S.spec.reset) {
-      var r = el('button', 'k3-btn', S.ctl);
-      r.type = 'button';
-      r.appendChild(d.createTextNode(S.spec.reset === true ? 'Reset view' : S.spec.reset));
+      var r = S.stripBtn(S.spec.reset === true ? 'Reset view' : S.spec.reset, 'reset', true);
+      r.setAttribute('aria-label', r.textContent);
       S.listen(r, 'click', function (e) { e.preventDefault(); e.stopPropagation(); S.goStep(S.step); if (e.detail) { r.blur(); } });
     }
     /* "Labels": the instructor hides the names to ask the class what each part is, and shows them again (the hand-made
        M03, M07, M09, M15 had it; the review of the kit ports missed it, 2026-10-23). "labels_button": false leaves it out */
     if (S.spec.labels_button !== false && (S.spec.labels || []).length + S.autoLabels.length > 0) {
-      var lb = el('button', 'k3-btn', S.ctl);
-      lb.type = 'button';
+      var lb = S.stripBtn(typeof S.spec.labels_button === 'string' ? S.spec.labels_button : 'Labels', 'labels');
       lb.setAttribute('aria-pressed', 'true');
-      lb.appendChild(d.createTextNode(typeof S.spec.labels_button === 'string' ? S.spec.labels_button : 'Labels'));
       S.labelsBtn = lb;
       S.listen(lb, 'click', function (e) {
         e.preventDefault(); e.stopPropagation();
@@ -959,7 +1403,7 @@
         if (e.detail) { lb.blur(); }
       });
     }
-    if (!S.ctl.children.length) { S.ctl.style.display = 'none'; }
+    S.stripFit();
   };
   P.control = function (c) {
     var S = this, on;
@@ -1001,7 +1445,7 @@
     (S.btns || []).forEach(function (b) {
       var c = b.__c, on = S.ctlOn(c, pending);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      if (c.text_on) { b.firstChild.nodeValue = on ? c.text_on : c.text; }
+      if (c.text_on) { b.firstChild.firstChild.nodeValue = on ? c.text_on : c.text; }
     });
   };
   /* is a part's label shown in these states (a cut-open part has no label while closed) */
@@ -1026,9 +1470,15 @@
 
   /* ======================================================================== labels on the parts */
   P.labelsMake = function () {
-    var S = this, defs = (S.spec.labels || []).concat(S.autoLabels);
+    var S = this, defs = (S.spec.labels || []).concat(S.autoLabels), nSpec = (S.spec.labels || []).length;
     S.labels = [];
-    defs.forEach(function (ld) {
+    /* the names of parts: four or more are numbered pins on the parts with the names in a list beside the model (a pin
+       covers a point, not a part); fewer stay at the part as dark words on a thin leader. A reading, a dimension (tag) and a
+       numbered stop keep their own look. "label_style": "words" is the old plates, "pins" / "plain" force one. */
+    var nameDefs = defs.filter(function (ld) { return !ld.tag && ld.n == null; }), style = S.spec.label_style;
+    S.labelStyle = style === 'words' ? 'words' : style === 'pins' || style === 'plain' ? style : (nameDefs.length >= 4 ? 'pins' : 'plain');
+    S.pinN = S.labelStyle === 'pins' ? nameDefs.length : 0;
+    defs.forEach(function (ld, li) {
       var key = ld.part || '', p = S.parts[key], at = ld.at;
       if (!at && p) {
         at = p.anchors[ld.anchor || 'label'];
@@ -1042,19 +1492,203 @@
         v: new T.Vector3(at[0], at[1], at[2]), base: Math.abs(up), isUp: up > 0, gap: Math.abs(up), dx: 0, ox: num(ld.ox, 0),
         side: ld.side === 1 || ld.side === -1 ? ld.side : 0, dx0: num(ld.dx, 0), ups: ld.up_steps || null,
         isUp0: up > 0, base0: Math.abs(up),
-        oy: num(ld.oy, 0), pw: 0, ph: 0, tapOnly: !!ld.tap_only };
-      L.el = el('div', 'k3-lab k3-off', S.labelLayer);        /* not drawn until the first frame places it */
-      if (!L.tag) { L.stem = el('div', 'k3-stem', L.el); L.dot = el('div', 'k3-dot', L.el); }
-      L.pill = el('div', 'k3-pill' + (L.tag ? ' k3-tag' : '') + (L.tag && String(ld.text).length > 24 ? ' k3-wrap' : '') +
-        (L.small ? ' k3-sm' : '') + (ld.tone ? ' k3-' + ld.tone : ''), L.el);     /* a long value tag wraps (IGF M15) */
+        oy: num(ld.oy, 0), pw: 0, ph: 0, tapOnly: !!ld.tap_only, auto: li >= nSpec };
+      L.pin = S.labelStyle === 'pins' && !L.tag && ld.n == null;
+      L.plain = S.labelStyle === 'plain' && !L.tag && ld.n == null;
+      L.el = el('div', 'k3-lab k3-off' + (L.plain ? ' k3-plainlab' : ''), S.labelLayer);        /* not drawn until the first frame places it */
+      if (L.pin) { L.stem = el('div', 'k3-lead', L.el); L.dot = el('div', 'k3-dot k3-dot-sm', L.el); }
+      else if (!L.tag) { L.stem = el('div', 'k3-stem', L.el); L.dot = el('div', 'k3-dot', L.el); }
+      L.pill = el('div', 'k3-pill' + (L.pin ? ' k3-pin' : '') + (L.plain ? ' k3-plain' : '') + (L.tag ? ' k3-tag' : '') +
+        (L.tag && String(ld.text).length > 24 ? ' k3-wrap' : '') +
+        (L.small && !L.pin ? ' k3-sm' : '') + (ld.tone && !L.pin ? ' k3-' + ld.tone : ''), L.el);     /* a long value tag wraps (IGF M15) */
       if (ld.n != null) { el('span', 'k3-n', L.pill).textContent = String(ld.n); }   /* a numbered stop on the path */
-      L.pill.appendChild(d.createTextNode(ld.text));
+      if (L.pin) { L.pill.setAttribute('aria-label', ld.text); L.num = el('span', 'k3-pn', L.pill); }
+      else { L.pill.appendChild(d.createTextNode(ld.text)); }
       if (key && ((p && p.pick) || (S.spec.groups && S.spec.groups[key]))) {
         L.pill.setAttribute('data-3d-part', key);
         L.pick = true;
       }
       S.labels.push(L);
     });
+    if (S.pinN) { S.pinNumbers(); S.listMake(); }
+  };
+  /* names that carry a number of their own ("2 Drip tray") keep it: the slide's words count the same way */
+  P.pinNumbers = function () {
+    var seen = {}, own = this.labels.filter(function (l) { return l.pin; }), all = own.every(function (l) {
+      var m = /^\s*(\d{1,2})[.)]?\s+(\S.*)$/.exec(l.text), ok = m && !seen[m[1]];
+      if (ok) { seen[m[1]] = 1; l.ownN = Number(m[1]); l.ownText = m[2]; }
+      return ok;
+    });
+    if (!all) { own.forEach(function (l) { l.ownN = 0; l.ownText = ''; }); }
+    this.linesSaid();
+  };
+  /* the words of a name or a line, small and in the singular, without the little ones */
+  function nameWords(t) {
+    return (String(t).toLowerCase().match(/[a-z0-9\u00c0-\u024f\u0400-\u04ff]+/g) || []).filter(function (x) { return !/^(the|a|an|of|and|or|in|on|at|to|for|its)$/.test(x); })
+      .map(function (x) { return x.length > 4 ? x.replace(/ies$/, 'y').replace(/([^s])s$/, '$1') : x; });
+  }
+  /* every name already stands in the slide's own numbered lines: the pins carry those lines' numbers and the lines are their
+     list - the same words are not said twice. One name that no line says keeps the whole list; a line that is asked first
+     (its answer hidden) says nothing yet */
+  P.linesSaid = function () {
+    var S = this, sl = slideOf(S.stage), own = S.labels.filter(function (l) { return l.pin; }), by = {}, used = {}, lines;
+    S.said = false;
+    if (!sl || !own.length) { return; }
+    lines = [].slice.call(sl.querySelectorAll('ol>[data-i]')).map(function (e) {
+      return { n: Number(e.getAttribute('data-i')), words: e.querySelector('.asks') ? [] : nameWords(e.textContent) };
+    });
+    S.said = own.every(function (l) {
+      var text = l.ownText || l.text, ws = nameWords(text), key = ws.join(' '), li;
+      if (!ws.length) { return false; }
+      if (!by[key]) {
+        li = lines.filter(function (x) { return !used[x.n] && (!l.ownN || l.ownN === x.n) && ws.every(function (y) { return x.words.indexOf(y) >= 0; }); })[0];
+        if (!li) { return false; }
+        used[li.n] = 1; by[key] = li.n;
+      }
+      return true;
+    });
+    if (S.said) { own.forEach(function (l) { l.ownN = by[nameWords(l.ownText || l.text).join(' ')]; }); }
+  };
+  /* in full screen the picture stands alone, so its list comes back */
+  P.listOff = function () {
+    var S = this, fe = d.fullscreenElement || d.webkitFullscreenElement;
+    return !!S.said && !(S.wrap.closest && S.wrap.closest('.gb-fs3d-on,.k3-fake')) && !(fe && fe.contains(S.wrap) && !fe.contains(slideOf(S.stage)));
+  };
+  /* the names of the pins, a plain list beside the model (under it in a narrow box): number, name, a hairline between rows */
+  P.listMake = function () {
+    var S = this;
+    S.list = el('div', 'k3-list', S.wrap);
+    S.list.setAttribute('role', 'list');
+    S.listKey = '';
+    S.listLay = { lw: 0, lh: 0 };
+    S.listSync(S.labels.filter(function (l) { return l.pin; }));
+  };
+  /* where the list stands and how much of the box is left to the model: beside it in a wide box with room for every row,
+     else under it in as many columns as fit */
+  P.listLayout = function (WW, HH) {
+    var S = this, n = S.pinN, over = S.overPicture();
+    if (!S.list || !n || S.listOff()) { return { lw: 0, lh: 0, mode: '', cols: 1 }; }
+    var key = [WW, HH, S.listKey, JSON.stringify(over)].join('|');
+    if (S.listLayKey === key) { return S.listLayC; }
+    if (!S.wrap.getClientRects().length) { return S.listLay; }                      /* not displayed: nothing to measure, nothing to keep */
+    var right = null, under = null, sz = new T.Vector3(), asp = 1.6, c, need, lb, best = 1e9, lw = clamp(Math.round(WW * 0.22), 230, 300);
+    /* how far up a list between x1 and x2 must start to stand above what covers the picture there */
+    function foot(x1, x2) { return over.reduce(function (h, o) { return o.x2 > x1 && o.x1 < x2 ? Math.max(h, HH - o.y1 + 8) : h; }, 0); }
+    /* every row is measured as it will stand: a name may take two lines, and none may be cut at the foot */
+    if (WW >= 700) {
+      need = S.listMeasure(lw, 1, 0); lb = foot(WW - lw, WW);
+      if (need + 60 + lb <= HH) { right = { lw: lw, lh: 0, mode: 'right', cols: 1, lb: lb, ll: 0, lr: 0 }; }
+    }
+    /* under the model: across the whole picture, or beside what covers its foot (the deck's controls, the slide's title card),
+       where that leaves a real width */
+    var word = S.listWord(), spans = [[0, WW]];
+    over.forEach(function (o) { spans.push([0, o.x1 - 8], [o.x2 + 8, WW]); });
+    spans.forEach(function (sp) {
+      var wide = sp[1] - sp[0];
+      lb = foot(sp[0], sp[1]);
+      if ((wide < WW && wide < Math.max(240, word + 82)) || (lb && lb + 60 > HH * 0.6)) { return; }
+      for (c = clamp(Math.floor((wide - 16) / 170), 1, 4); c >= 1; c--) {
+        if (c > 1 && (wide - 28 - 24 * (c - 1)) / c - 54 < word) { continue; }        /* a word would break in a column this narrow */
+        need = S.listMeasure(0, c, wide) + lb;
+        if (need < best - 1) { best = need; under = { lw: 0, lh: Math.ceil(need) + 6, mode: 'under', cols: c, lb: lb, ll: sp[0], lr: WW - sp[1] }; }
+      }
+    });
+    if (!under) { under = { lw: 0, lh: Math.ceil(S.listMeasure(0, 1, WW)) + 6, mode: 'under', cols: 1, lb: 0, ll: 0, lr: 0 }; }
+    if (S.box) { S.box.getSize(sz); asp = clamp((sz.x * 0.9 + sz.z * 0.5) / Math.max(0.01, sz.y + sz.z * 0.5), 0.4, 4); }
+    /* the one that leaves the model the larger picture (a wide model keeps its width, a tall one its height) */
+    function scale(l) { return Math.min((WW - l.lw) / asp, HH - l.lh); }
+    S.listLayC = right && scale(right) >= scale(under) ? right : under;
+    S.listLayKey = key;
+    return S.listLayC;
+  };
+  /* the longest word of the list, in px: a column never gets narrower than it */
+  P.listWord = function () {
+    var S = this, cx, w = 0, t = S.list.querySelector('.k3-rt');
+    if (!t) { return 0; }
+    cx = d.createElement('canvas').getContext('2d');
+    cx.font = '700 ' + getComputedStyle(t).fontSize + ' ' + getComputedStyle(t).fontFamily;
+    S.labels.forEach(function (l) { if (l.pin) { String(l.text).split(/\s+/).forEach(function (x) { w = Math.max(w, cx.measureText(x).width); }); } });
+    return Math.ceil(w) + 2;
+  };
+  /* the height the rows take in a list of this width and this many columns (the list drawn once, unseen). Every name is measured bold, as a lit one stands */
+  P.listMeasure = function (lw, cols, width) {
+    var S = this, L = S.list, st = L.style, old = st.cssText, h;
+    L.classList.add('k3-measure');
+    st.cssText = 'display:block;position:absolute;visibility:hidden;left:0;top:0;right:auto;bottom:auto;height:auto;overflow:visible;box-sizing:border-box;column-gap:24px;padding:' +
+      (lw ? '0 14px 8px 12px' : '4px 14px 0') + ';width:' + (lw || width) + 'px;column-count:' + cols;
+    h = L.offsetHeight;
+    L.classList.remove('k3-measure');
+    st.cssText = old;
+    return h;
+  };
+  /* in a deck: what stands over the picture (Back and Next at the screen's corner, the slide's title card), in the box's own px */
+  P.overPicture = function () {
+    var S = this, sl = S.stage.closest ? S.stage.closest('.slide') : null, out = [], a;
+    if (!sl || !S.stage.offsetWidth) { return out; }
+    a = S.wrap.getBoundingClientRect();
+    [d.getElementById('chrome'), sl.querySelector('.cap')].forEach(function (e) {
+      if (!e || !e.offsetWidth || S.wrap.contains(e) || e.contains(S.wrap)) { return; }
+      var b = e.getBoundingClientRect();
+      if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) {
+        out.push({ x1: Math.round(b.left - a.left), x2: Math.round(b.right - a.left), y1: Math.round(b.top - a.top) });
+      }
+    });
+    return out;
+  };
+  P.listApply = function (lay) {
+    var S = this;
+    if (!S.list) { return; }
+    S.listLay = lay;
+    setCls(S.wrap, 'k3-list-right', lay.mode === 'right');
+    setCls(S.wrap, 'k3-list-under', lay.mode === 'under');
+    S.wrap.style.setProperty('--k3-lw', lay.lw + 'px');
+    S.wrap.style.setProperty('--k3-lh', lay.lh + 'px');
+    S.wrap.style.setProperty('--k3-lb', (lay.lb || 0) + 'px');
+    S.wrap.style.setProperty('--k3-lr', (lay.lr || 0) + 'px');
+    S.wrap.style.setProperty('--k3-ll', (lay.ll || 0) + 'px');
+    S.list.style.columnCount = lay.cols > 1 ? String(lay.cols) : '';
+  };
+  /* the size of the picture itself: the box less its list. The rows come first: laid out for the step before, a longer list
+     would run off its place until the next frame */
+  P.viewSize = function (WW, HH) {
+    var S = this, lay;
+    S.pinsNow();
+    lay = S.listLayout(WW, HH);
+    S.listApply(lay);
+    return { w: Math.max(64, WW - lay.lw), h: Math.max(48, HH - lay.lh) };
+  };
+  /* the rows, for the pins now in use (a step may name only some parts); rebuilt only when they change */
+  P.listSync = function (pins) {
+    var S = this, key = pins.map(function (l) { return (l.num0 || '') + l.text + '|' + l.key + '|' + (l.pick ? 1 : 0); }).join(';');
+    if (!S.list || key === S.listKey) { return; }
+    S.listKey = key;
+    while (S.list.firstChild) { S.list.removeChild(S.list.firstChild); }
+    pins.forEach(function (l, i) {
+      var row = el(l.pick ? 'button' : 'div', 'k3-row', S.list);
+      if (l.pick) { row.type = 'button'; row.setAttribute('data-3d-part', l.key); row.setAttribute('aria-pressed', 'false'); }
+      else { row.setAttribute('role', 'listitem'); }
+      el('b', 'k3-rn', row).textContent = String(l.num0 || l.ownN || i + 1);
+      el('span', 'k3-rt', row).appendChild(d.createTextNode(l.ownText || l.text));
+      l.row = row;
+    });
+    S.pillsLit();
+    S.schedule();
+  };
+  /* the pins in use are numbered in turn; the list names them */
+  P.pinsNow = function () {
+    var S = this, inUse = [];
+    if (!S.pinN) { return; }
+    S.labels.forEach(function (l) {
+      if (!l.pin || !S.labelShown(l)) { return; }
+      inUse.push(l);
+      var n = l.ownN || inUse.length;
+      if (l.num0 !== n) { l.num0 = n; l.num.textContent = String(n); }
+    });
+    if (inUse.length && inUse[0].ownN) { inUse.sort(function (a, b) { return a.ownN - b.ownN; }); }
+    /* one pin alone, on a step of a numbered line of the slide: it carries that line's number */
+    var ln = inUse.length === 1 && !inUse[0].ownN && (S.steps()[S.step] || {}).line, sl = ln && slideOf(S.stage), li = sl && sl.querySelector('ol>[data-i="' + ln + '"]');
+    if (li && inUse[0].num0 !== +ln) { inUse[0].num0 = +ln; inUse[0].num.textContent = String(ln); }
+    S.listSync(inUse);
   };
   P.pillsLit = function () {
     var S = this;
@@ -1062,6 +1696,10 @@
       var on = !!l.key && !!S.lit[l.key] && (!S.sel || S.keysOf(S.sel).indexOf(l.key) >= 0);
       setCls(l.pill, 'k3-hl', on);
       if (l.pick && !S.wired) { l.pill.setAttribute('aria-pressed', S.sel === l.key ? 'true' : 'false'); }
+      if (l.pin && l.row) {
+        setCls(l.row, 'k3-hl', on);
+        if (l.pick && !S.wired) { l.row.setAttribute('aria-pressed', S.sel === l.key ? 'true' : 'false'); }
+      }
     });
   };
   P.labelShown = function (l) {
@@ -1073,11 +1711,66 @@
     if (l.tapOnly && !S.lit[l.key]) { return false; }      /* lit by a tap, a label, a control or the step's own select */
     return true;
   };
+  /* A label's point behind the model: the ray from the camera to the point meets a solid thing of another part first.
+     Its pill dims (CSS .k3-occ) instead of floating over the part in front. The label's own part, its kids and its
+     group let the ray through, so does anything see-through or cut away (the same rule a tap uses). Judged again only
+     when the camera or a state moved; while the model moves, every fourth frame. */
+  P.triCount = function () {
+    var n = 0;
+    this.root.traverse(function (m) { if (m.isMesh && m.geometry) { n += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; } });
+    return n;
+  };
+  P.occluded = function (l) {
+    var S = this, v = S.view, sig = [v.az, v.el, v.zoom, v.tx, v.ty, v.tz, S.step, S.W, S.H, l.v.x, l.v.y, l.v.z].join(',');
+    if (S.sel && S.keysOf(S.sel).indexOf(l.key) >= 0) { return false; }          /* a tapped part is named whatever lies before it */
+    if (l.occSig === sig && !S.tween) { return !!l.occ; }
+    /* a scene of many triangles: a ray through it costs milliseconds, so while the view or a state moves the last answer stands and
+       every label is judged once the picture rests (the frame after asks again) */
+    if (S.heavyRay == null) { S.heavyRay = S.triCount() > 30000; }
+    if (S.heavyRay && (S.labMoving || S.tween) && !S.exact && l.occSig) { S.occSkipped = true; return !!l.occ; }
+    if (S.tween && !S.exact && S.frames % 4 !== 0 && l.occSig) { return !!l.occ; }
+    /* the camera is moving (a drag, a turn): each label is judged every third frame, in turn; the frame after it stops
+       judges every label (updateLabels asks for it), so a picture at rest is always exact */
+    if (S.labMoving && !S.exact && l.occSig && (S.frames + (l.idx || 0)) % 3 !== 0) { S.occSkipped = true; return !!l.occ; }
+    l.occSig = sig;
+    var ray = S.ray || (S.ray = new T.Raycaster()), cam = S.camera.position, dir = new T.Vector3(), own = S.keysOf(l.key), hits, i, h, k0, p, dist;
+    S.camera.updateMatrixWorld();
+    dir.copy(l.v).sub(cam);
+    dist = dir.length();
+    if (!(dist > 0)) { return false; }
+    for (p = S.parts[l.key]; p && p.parent; p = S.parts[p.parent]) { own.push(p.parent); }      /* the part it sits in is no cover */
+    dir.normalize();
+    ray.set(cam, dir);
+    ray.near = 0; ray.far = dist;
+    hits = ray.intersectObjects(S.root.children, true);
+    ray.far = Infinity;
+    for (i = 0; i < hits.length; i++) {
+      h = hits[i];
+      if (!h.object.isMesh || !S.live0(h.object, h.point) || h.object.material.transparent) { continue; }
+      if (h.distance > dist - Math.max(dist * 0.02, 1e-3)) { break; }           /* on the point's own surface */
+      k0 = h.object.userData.part;
+      if (k0) {
+        k0 = S.up(k0);
+        for (p = S.parts[k0]; p; p = p.parent && S.parts[p.parent]) { if (own.indexOf(p.id) >= 0) { k0 = null; break; } }
+        if (!k0) { continue; }
+      }
+      return true;
+    }
+    return false;
+  };
   var tmpV = null;
   P.updateLabels = function () {
-    var S = this, W = S.W, H = S.H;
+    var S = this, W = S.W, H = S.H, v = S.view, vsig = [v.az, v.el, v.zoom, v.tx, v.ty, v.tz, W, H].join(','), ssig = [];
     if (!tmpV) { tmpV = new T.Vector3(); }
-    S.labels.forEach(function (l) {
+    /* nothing the labels depend on changed since they were last settled (a flow or a pulse redrew the frame, the model
+       and the camera stand): no projection, no occlusion, no DOM work */
+    each(S.states, function (st, n) { ssig.push(n, st.v); });
+    S.labels.forEach(function (l) { ssig.push(l.v.x, l.v.y, l.v.z); });
+    ssig = vsig + '|' + S.step + '|' + (S.sel || '') + '|' + (S.labelsOff ? 1 : 0) + '|' + Object.keys(S.lit).join(',') + '|' + ssig.join(',');
+    if (ssig === S.labSig && S.setFull && !S.tween && !S.occSkipped) { return; }
+    S.labMoving = vsig !== S.labViewSig; S.labViewSig = vsig; S.occSkipped = false;
+    S.labels.forEach(function (l, li) {
+      l.idx = li;
       var s = S.labelShown(l);
       if (s) {
         tmpV.copy(l.v).project(S.camera);
@@ -1087,6 +1780,8 @@
         if (tmpV.z > 1 || l.sx < 0 || l.sx > W || l.sy < 0 || l.sy > H) { s = false; }
       }
       l.shown = s;
+      l.occ = s ? S.occluded(l) : false;
+      setCls(l.el, 'k3-occ', l.occ);
       setCls(l.el, 'k3-off', !s);
       if (s) { l.el.style.transform = l.el.style.webkitTransform = 'translate(' + l.sx.toFixed(1) + 'px,' + l.sy.toFixed(1) + 'px)'; }
     });
@@ -1097,22 +1792,77 @@
       S.cap.style.display = cap ? '' : 'none';
     }
     S.settle();
+    if (S.pinN) { S.settlePins(); }
+    S.labSig = S.occSkipped ? '' : ssig;
+    if (S.occSkipped) { S.schedule(); }
     if (W && H) { S.labelLayer.style.visibility = 'visible'; }
+  };
+  /* Pins that touch are pushed apart, no further than they must go; one that left its point is joined to it by a hairline.
+     A pin never leaves the picture. */
+  P.settlePins = function () {
+    var S = this, W = S.W, H = S.H, R = 16, D = 2 * R + 4, ps = S.labels.filter(function (l) { return l.pin && l.shown; }), i, j, k, a, b, dx, dy, dd, m, moved;
+    ps.forEach(function (l) { l.px = l.sx; l.py = l.sy; });
+    for (k = 0; k < 40; k++) {
+      moved = false;
+      for (i = 0; i < ps.length; i++) {
+        for (j = i + 1; j < ps.length; j++) {
+          a = ps[i]; b = ps[j];
+          dx = b.px - a.px; dy = b.py - a.py; dd = Math.sqrt(dx * dx + dy * dy);
+          if (dd >= D) { continue; }
+          if (dd < 0.5) { dx = Math.cos(i * 2.4 + j); dy = Math.sin(i * 2.4 + j); dd = 1; }
+          if (k > 5) { m = dx; dx = dx - dy * 0.8; dy = dy + m * 0.8; dd = Math.sqrt(dx * dx + dy * dy); }   /* held by an edge: apart along it */
+          m = Math.max(1, (D - dd) / 2 + 0.5);
+          a.px -= dx / dd * m; a.py -= dy / dd * m; b.px += dx / dd * m; b.py += dy / dd * m;
+          moved = true;
+        }
+      }
+      /* and none covers the point another pin names, nor the dot that marks it */
+      ps.forEach(function (l, li) {
+        ps.forEach(function (o, oi) {
+          if (o === l) { return; }
+          var ex = l.px - o.sx, ey = l.py - o.sy, ed = Math.sqrt(ex * ex + ey * ey);
+          if (ed >= R + 6) { return; }
+          if (ed < 0.5) { ex = Math.cos(li * 2.4 + oi); ey = Math.sin(li * 2.4 + oi); ed = 1; }
+          l.px += ex / ed * (R + 7 - ed); l.py += ey / ed * (R + 7 - ed);
+          moved = true;
+        });
+      });
+      ps.forEach(function (l) { l.px = clamp(l.px, R + 2, Math.max(R + 2, W - R - 2)); l.py = clamp(l.py, R + 2, Math.max(R + 2, H - R - 2)); });
+      if (!moved) { break; }
+    }
+    ps.forEach(function (l) {
+      var ox = l.px - l.sx, oy = l.py - l.sy, dist = Math.sqrt(ox * ox + oy * oy), away = dist > R + 5;       /* nearer, the disc itself still stands on its point */
+      l.pill.style.transform = dist > 0.5 ? 'translate(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px)' : '';
+      setCls(l.el, 'k3-moved', away);
+      if (away) { l.stem.style.width = Math.max(0, dist - R).toFixed(1) + 'px'; l.stem.style.transform = 'rotate(' + Math.atan2(oy, ox).toFixed(4) + 'rad)'; }
+    });
   };
   /* Every label that touches another pill, stem or dot, a control, the Full screen button, the top-right corner
      or the box edge tries other stem lengths, the other side of its point and a sideways shift, and takes the place
      where the least touches and the stem changes least (the hand-made settleLabels, IGF slide review 2026-10-22). */
   P.settle = function () {
-    var S = this, W = S.W, H = S.H, res = [], shown = [], lr = S.labelLayer.getBoundingClientRect(), i, k0, a, pass;
+    var S = this, W = S.W, H = S.H, res = [], shown = [], lr, i, k0, a, pass;
     function rectOf(e2, pad) {
       var r = e2.getBoundingClientRect();
       return { x1: r.left - lr.left - pad, y1: r.top - lr.top - pad, x2: r.right - lr.left + pad, y2: r.bottom - lr.top + pad };
     }
-    if (S.ctl.offsetWidth) { res.push(rectOf(S.ctl, 8)); }
+    /* while the view moves, the boxes of the slide's own cards are those of the last settled picture */
+    var rkey = W + 'x' + H + '|' + S.step + '|' + (S.cap ? S.cap.textContent : '');
+    if (S.labMoving && S.resKey === rkey && S.resC) { res = S.resC; lr = S.resLr; }
+    else {
+    lr = S.labelLayer.getBoundingClientRect();
     if (S.cap && S.cap.offsetWidth) { res.push(rectOf(S.cap, 6)); }
+    /* in a deck: the slide's own caption card and Back / Next lie over a picture that runs to the screen's edge (a pill or a
+       button under them is white on white, or Navy on Navy: Gas Basic M04 s01, s37) */
+    var sl = S.stage.closest ? S.stage.closest('.slide') : null;
+    [sl && sl.querySelector('.cap'), sl && document.getElementById('chrome')].forEach(function (e3) {
+      if (e3 && e3.offsetWidth) { res.push(rectOf(e3, 6)); }
+    });
     var box = S.stage.closest ? S.stage.closest('.gb-fs3d') || S.stage.parentNode : S.stage.parentNode;
     var fb = box && box.querySelector ? box.querySelector('.gb-fs3d-btn') : null;
-    if (fb && fb.offsetWidth) { res.push(rectOf(fb, 6)); } else { res.push({ x1: W - 60, y1: 0, x2: W, y2: 60 }); }
+    if (fb && fb.offsetWidth && !S.ctl.contains(fb)) { res.push(rectOf(fb, 6)); }
+    S.resC = res; S.resLr = lr; S.resKey = rkey;
+    }
     S.labels.forEach(function (l) {
       if (!l.shown) { return; }
       var j, r0;
@@ -1120,6 +1870,7 @@
         r0 = res[j];
         if (l.sx > r0.x1 && l.sx < r0.x2 && l.sy > r0.y1 && l.sy < r0.y2) { l.shown = false; setCls(l.el, 'k3-off', true); return; }
       }
+      if (l.pin) { return; }                            /* a pin has its own small settle (settlePins) */
       if (!l.pw) { l.pw = l.pill.offsetWidth; l.ph = l.pill.offsetHeight; }
       var u0 = l.ups && l.ups[S.step] != null ? l.ups[S.step] : null;     /* "up_steps": {"1": -40} - this step's stem */
       l.isUp = u0 != null ? u0 > 0 : l.isUp0; l.base = u0 != null ? Math.abs(u0) : l.base0;
@@ -1224,8 +1975,11 @@
     var orders = [shown, shown.slice().reverse(), shown.slice().sort(function (p, q) { return p.sx - q.sx; }),
                   shown.slice().sort(function (p, q) { return p.sy - q.sy; })], oi, bestN = 1e9, bestS = null, nNow;
     var calm = still && !S.tween && !hasCls(S.wrap, 'k3-drag');   /* while the view moves, one order: a turn stays smooth */
+    var prev = !calm && shown.length && shown.every(function (l) { return !!l.f; });
     for (oi = 0; oi < (calm ? orders.length : 1); oi++) {
-      reset();
+      if (prev) {                                       /* a turn goes on from where the pills stood: only those that now touch move */
+        shown.forEach(function (l) { l.up = l.f[0]; l.gap = l.f[1]; l.oy = l.f[3]; l.dx = place(l, l.f[2]); });
+      } else { reset(); }
       solve(orders[oi]);
       nNow = total();
       if (nNow < bestN) { bestN = nNow; bestS = snap(); }
@@ -1502,6 +2256,17 @@
       S.select(t.getAttribute('data-3d-part'));
       if (e.detail && t.blur) { t.blur(); }
     });
+    if (S.list) {                                      /* a row of the list: the same as its pin */
+      S.listen(S.list, 'click', function (e) {
+        if (S.wired) { return; }
+        var t = e.target;
+        while (t && t !== S.list && !(t.getAttribute && t.getAttribute('data-3d-part'))) { t = t.parentNode; }
+        if (!t || t === S.list) { return; }
+        e.preventDefault(); e.stopPropagation();
+        S.select(t.getAttribute('data-3d-part'));
+        if (e.detail && t.blur) { t.blur(); }
+      });
+    }
     S.listen(S.labelLayer, 'keydown', function (e) {
       if (S.wired) { return; }
       var t = e.target, k0 = e.key || '';
@@ -1509,12 +2274,16 @@
       if (k0 === 'Enter' || k0 === ' ' || k0 === 'Spacebar') { e.preventDefault(); e.stopPropagation(); S.select(t.getAttribute('data-3d-part')); }
     });
     S.listen(w, 'resize', function () { S.schedule(); });
+    /* the names were measured in a stand-in typeface until the course's own arrived: measured again, and the model with them */
+    if (d.fonts && d.fonts.addEventListener) {
+      S.listen(d.fonts, 'loadingdone', function () { S.listLayKey = ''; S.labels.forEach(function (l) { l.pw = 0; }); S.schedule(); });
+    }
     S.listen(S.stage, 'gb3d-resize', function () { S.schedule(); });
     var box = S.stage.parentNode;
     if (box) { S.listen(box, 'gb3d-resize', function () { S.schedule(); }); }
     S.listen(S.r.domElement, 'webglcontextlost', function (e) { e.preventDefault(); });
     S.listen(S.r.domElement, 'webglcontextrestored', function () { S.shadowsDone = false; S.schedule(); });
-    if (w.ResizeObserver) { S.ro = new w.ResizeObserver(function () { S.schedule(); }); S.ro.observe(S.wrap); }
+    if (w.ResizeObserver) { S.ro = new w.ResizeObserver(function () { S.schedule(); }); S.ro.observe(S.wrap); S.ro.observe(S.stage); }
   };
   /* a tap - not a drag - on a part picks it; a tap beside the parts lets go. A ring of 8 more rays 12 px round the
      point when the first finds nothing (IGF M04, M07). See-through and cut-away pieces let the ray through. */
@@ -1606,6 +2375,7 @@
     }
     if (!S.wired) { S.ownLabels(); S.ownFull(); }
     S.schedule();
+    S.shadeStart();
     return true;
   };
   P.hide = function () {
@@ -1628,16 +2398,17 @@
   P.ownFull = function () {
     var S = this, box = S.stage;
     if (S.fsBtn || S.spec.fullscreen === false || (box.closest && box.closest('.gb-fs3d'))) { return; }
-    var b = el('button', 'gb-fs3d-btn k3-fs', S.wrap);
+    var b = el('button', 'gb-fs3d-btn k3-fs', S.ctl);
     b.type = 'button';
     function word(on) {
       b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.innerHTML = on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>'
-        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>';
+      b.innerHTML = on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg><span class="fsw">Exit full screen</span>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span class="fsw">Full screen</span>';
     }
     word(false);
     S.fsBtn = b;
+    S.stripFit();
     S.listen(b, 'click', function (e) {
       e.preventDefault(); e.stopPropagation();
       var fe = d.fullscreenElement || d.webkitFullscreenElement;
@@ -1660,14 +2431,16 @@
     var S = this;
     if (!S.ok) { return { ok: false, why: S.why || '', warnings: S.warnings || [] }; }
     var c = [], i, mn = S.box.min, mx = S.box.max, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, p = new T.Vector3();
-    for (i = 0; i < 8; i++) {
-      p.set(i & 1 ? mx.x : mn.x, i & 2 ? mx.y : mn.y, i & 4 ? mx.z : mn.z).project(S.camera);
-      c.push(p.x, p.y);
+    var cs = S.cornersOf(S.box);
+    for (i = 0; i < cs.length; i += 3) {
+      p.set(cs[i], cs[i + 1], cs[i + 2]).project(S.camera);
+      if (c.length < 16) { c.push(p.x, p.y); }
       x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
     }
     var lr = S.labelLayer.getBoundingClientRect();
     return {
       ok: true, frames: S.frames, size: [S.W, S.H], pixelRatio: S.r.getPixelRatio(), light: S.lite ? 'lite' : 'full',
+      shade: S.shadeOn ? (S.shadeState || 'wait') : 'off',
       step: S.step, steps: S.steps().length,
       selected: S.sel, lit: Object.keys(S.lit), wired: !!S.wired,
       calls: S.r.info.render.calls, triangles: S.r.info.render.triangles, geometries: S.r.info.memory.geometries,
@@ -1677,13 +2450,214 @@
       fill: { w: (Math.min(x1, 1) - Math.max(x0, -1)) / 2, h: (Math.min(y1, 1) - Math.max(y0, -1)) / 2 },
       labels: S.labels.map(function (l) {
         var r = l.pill.getBoundingClientRect();
-        return { part: l.key, text: l.text, shown: !!l.shown, x: l.sx, y: l.sy, pick: !!l.pick, lit: hasCls(l.pill, 'k3-hl'),
+        return { part: l.key, text: l.text, shown: !!l.shown, occluded: !!l.occ, x: l.sx, y: l.sy, pick: !!l.pick, lit: hasCls(l.pill, 'k3-hl'),
                  pill: l.shown ? [r.left - lr.left, r.top - lr.top, r.width, r.height] : null };
       }),
       warnings: S.warnings || []
     };
   };
   P.snapshot = function () { this.frame(); return this.r.domElement.toDataURL('image/png'); };
+  P.cornersOf = function (b) {
+    var o = b.__pts;
+    if (o && o.length > 24) { return o; }
+    return [b.min.x, b.min.y, b.min.z, b.max.x, b.min.y, b.min.z, b.min.x, b.max.y, b.min.z, b.max.x, b.max.y, b.min.z,
+            b.min.x, b.min.y, b.max.z, b.max.x, b.min.y, b.max.z, b.min.x, b.max.y, b.max.z, b.max.x, b.max.y, b.max.z];
+  };
+  /* a box on the screen as it is drawn now: [x0, y0, x1, y1] in px of the panel (a corner behind the camera: infinite) */
+  P.screenBox = function (b) {
+    var S = this, p = new T.Vector3(), x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, i;
+    S.camera.updateMatrixWorld();
+    var cs = S.cornersOf(b);
+    for (i = 0; i < cs.length; i += 3) {
+      p.set(cs[i], cs[i + 1], cs[i + 2]).project(S.camera);
+      if (p.z > 1) { return [-1e9, -1e9, 1e9, 1e9]; }
+      x0 = Math.min(x0, (p.x * 0.5 + 0.5) * S.W); x1 = Math.max(x1, (p.x * 0.5 + 0.5) * S.W);
+      y0 = Math.min(y0, (-p.y * 0.5 + 0.5) * S.H); y1 = Math.max(y1, (-p.y * 0.5 + 0.5) * S.H);
+    }
+    return [x0, y0, x1, y1];
+  };
+  /* does the picture of the step on screen sit inside its panel and fill a fair share of it? The step's focus (its "frame" parts)
+     or, with none, the whole scene; the shown labels too. Read once the step's camera has arrived (api.hold(1)). */
+  P.framing = function () {
+    var S = this, W = S.W || 0, H = S.H || 0, st = S.steps()[S.step] || {}, fr = st.view && st.view.frame && st.view.frame.length ? st.view.frame : null;
+    var b = (fr && S.boxOf(fr)) || S.box, r = S.screenBox(b), problems = [], share, edge = 1, lr = S.labelLayer.getBoundingClientRect();
+    var rs = S.reserve(), room = S.offsetView ? Math.max(rs.x1 - rs.x0 + 32, 1) : W;     /* a card over one side: the free side is the room */
+    share = Math.max((r[2] - r[0]) / room, (r[3] - r[1]) / H);
+    if (r[0] < -edge || r[1] < -edge || r[2] > W + edge || r[3] > H + edge) {
+      problems.push((fr ? 'the focus' : 'the model') + ' crosses the panel edge (' + Math.round(r[0]) + ',' + Math.round(r[1]) + ' to ' + Math.round(r[2]) + ',' + Math.round(r[3]) + ' in ' + W + ' x ' + H + ')');
+    }
+    if (share < FRAMING_MIN_SHARE) { problems.push((fr ? 'the focus' : 'the model') + ' fills only ' + Math.round(share * 100) + ' % of the panel (needs ' + Math.round(FRAMING_MIN_SHARE * 100) + ' %)'); }
+    S.labels.forEach(function (l) {
+      if (!l.shown) { return; }
+      var q = l.pill.getBoundingClientRect();
+      if (q.left < lr.left - edge || q.right > lr.right + edge || q.top < lr.top - edge || q.bottom > lr.bottom + edge) { problems.push('the label "' + l.text + '" crosses the panel edge'); }
+    });
+    return { size: [W, H], step: S.step, focus: !!fr, box: r, share: share, min: FRAMING_MIN_SHARE, problems: problems };
+  };
+  /* is everything where it says it is, in the picture of the step on screen? Read once the step's camera has arrived (api.hold(1)).
+     labels: each shown label's dot must land on its own part as drawn - the ray through the dot's centre or its rim meets the
+       part, solid (not a see-through copy of it) and with no other solid part in front. A fault says what the dot is on
+       instead: "air", "ghost" (only a see-through copy), "over" (another part, named in "on").
+     unsupported: a body (a part with its sub-parts) that stands on nothing - its pieces touch no other body's pieces, and its
+       foot is above the scene's lowest point. A hose's two ends must each meet a body or the floor ("loose_end").
+     effects: gas (any "effects" part) must sit inside a solid body or on a surface, never hang in the open. */
+  P.placement = function () {
+    var S = this, W = S.W || 0, H = S.H || 0, out = { step: S.step, checked: [], labels: [], unsupported: [], effects: [] };
+    if (!S.ok || !W || !H) { return out; }
+    var ray = S.ray || (S.ray = new T.Raycaster()), ndc = new T.Vector2(), sz = new T.Vector3(), R = 5, bodies = {}, floor = Infinity, hitPt = null;
+    S.camera.updateMatrixWorld();
+    function root(k0) { var p = S.parts[k0]; while (p && p.parent && S.parts[p.parent]) { p = S.parts[p.parent]; } return p; }
+    function fam(p) { var c = p && CATALOG[p.type]; return c ? c.family : ''; }
+    function mine(k0, own) { for (var p = S.parts[k0]; p; p = p.parent && S.parts[p.parent]) { if (own.indexOf(p.id) >= 0) { return true; } } return false; }
+    function shown(o, pt) {
+      var p = o, m = o.material, i, pl;
+      for (; p; p = p.parent) { if (p.visible === false) { return false; } }
+      if (m.visible === false || (m.transparent && m.opacity < 0.05)) { return false; }
+      pl = m.clippingPlanes;
+      if (pl && pl.length) { for (i = 0; i < pl.length; i++) { if (pl[i].distanceToPoint(pt) < 0) { return false; } } }
+      return true;
+    }
+    /* what the ray through the pixel meets first: 'on', 'ghost', 'over:<part>' or 'air'; see-through things of other parts are looked through */
+    function meet(x, y, own, soft, room) {
+      ndc.set(x / W * 2 - 1, 1 - y / H * 2);
+      ray.setFromCamera(ndc, S.camera);
+      var hs = ray.intersectObjects(S.root.children, true), i, h, m, k0, see, ghost = false;
+      for (i = 0; i < hs.length; i++) {
+        h = hs[i]; m = h.object.material;
+        if (!h.object.isMesh || Array.isArray(m) || !shown(h.object, h.point)) { continue; }
+        k0 = h.object.userData.part || '';
+        see = m.transparent && m.opacity < 0.6;
+        if (k0 && mine(k0, own)) {
+          /* a part turned see-through by a state is a ghost copy; a glass wall drawn see-through is the part itself */
+          if (see && !soft && !room && !(m.userData.o0 != null && m.userData.o0 < 0.6)) { ghost = true; continue; }
+          hitPt = h.point;
+          return 'on';
+        }
+        if (see || /^(measures|effects)$/.test(fam(root(k0)))) { continue; }        /* zones, dimensions, gas: looked through */
+        if (room && room.containsPoint(h.point)) { return 'on'; }        /* a space's dot on what stands in the space */
+        return ghost ? 'ghost' : 'over:' + k0;
+      }
+      return ghost ? 'ghost' : 'air';
+    }
+    S.labels.forEach(function (l) {
+      if (!l.shown || !l.key || l.auto || (!S.parts[l.key] && !(S.spec.groups && S.spec.groups[l.key]))) { return; }
+      var f = fam(root(l.key)), own = S.keysOf(l.key), res = [], a, why, on = '', room = f === 'structures' ? S.boxOf([l.key]) : null;
+      if (room && S.parts[l.key] && root(l.key) !== S.parts[l.key]) { room.max.y = Math.max(room.max.y, root(l.key).box.max.y); }   /* a hull's space: its floor up to the deck */
+      if (room) { room.expandByVector(room.getSize(new T.Vector3()).multiplyScalar(0.03)); }
+      if (f === 'measures') { return; }
+      out.checked.push({ part: l.key, text: l.text });
+      /* a cloud is not picked by a ray: its dot must lie in the space the cloud fills */
+      var ep = f === 'effects' && S.parts[l.key], eb = ep && (ep.vol || (!ep.box.isEmpty() && ep.box));
+      if (eb) {
+        if (eb.clone().expandByScalar(0.05).containsPoint(l.v)) { return; }
+        out.labels.push({ part: l.key, text: l.text, x: Math.round(l.sx), y: Math.round(l.sy), fault: 'air', on: '',
+                          fix: eb.getCenter(new T.Vector3()).toArray().map(function (v) { return Math.round(v * 1000) / 1000; }) });
+        return;
+      }
+      for (a = -1; a < 8; a++) { res.push(meet(l.sx + (a < 0 ? 0 : R * Math.cos(a * Math.PI / 4)), l.sy + (a < 0 ? 0 : R * Math.sin(a * Math.PI / 4)), own, f === 'effects', room)); }
+      if (res.indexOf('on') >= 0) { return; }
+      why = res.indexOf('ghost') >= 0 ? 'ghost' : 'air';
+      res.some(function (r0) { if (r0.indexOf('over:') === 0) { why = 'over'; on = r0.slice(5); return true; } return false; });
+      /* the fix: the point of the part's own drawn surface nearest the dot (a 16 x 16 search over the part's box on screen) */
+      var bb = S.boxOf(own), fix = null, best = 1e9, sb, gx, gy, px, py, d2;
+      if (bb) {
+        sb = S.screenBox(bb);
+        for (gx = 0; gx <= 16; gx++) {
+          for (gy = 0; gy <= 16; gy++) {
+            px = Math.max(1, Math.min(W - 1, sb[0] + (sb[2] - sb[0]) * gx / 16)); py = Math.max(1, Math.min(H - 1, sb[1] + (sb[3] - sb[1]) * gy / 16));
+            d2 = (px - l.sx) * (px - l.sx) + (py - l.sy) * (py - l.sy);
+            if (d2 < best && meet(px, py, own, f === 'effects', null) === 'on' && hitPt) { best = d2; fix = hitPt.toArray().map(function (v) { return Math.round(v * 1000) / 1000; }); }
+          }
+        }
+      }
+      out.labels.push({ part: l.key, text: l.text, x: Math.round(l.sx), y: Math.round(l.sy), fault: why, on: on, fix: fix });
+    });
+    if (S.spec.showcase) { return out; }          /* a contact sheet of separate parts: nothing has to stand on anything */
+    /* bodies: a part with its sub-parts, the pieces' own boxes */
+    each(S.parts, function (p) {
+      var r = root(p.id), bx = (p.ibx || []).concat(p.vol ? [p.vol] : []);
+      if (!r || r.noFrame || !bx.length) { return; }
+      var b = bodies[r.id] || (bodies[r.id] = { id: r.id, type: r.type, fam: fam(r), boxes: [], box: new T.Box3(), anchors: r.anchors });
+      bx.forEach(function (x) { b.boxes.push(x); b.box.union(x); });
+    });
+    var solid = Object.keys(bodies).map(function (k0) { return bodies[k0]; }).filter(function (b) { return b.fam !== 'measures' && b.fam !== 'effects'; });
+    solid.forEach(function (b) { floor = Math.min(floor, b.box.min.y); });
+    if (!solid.length) { return out; }
+    var all = new T.Box3();
+    solid.forEach(function (b) { all.union(b.box); });
+    var tol = Math.max(0.01, all.getSize(sz).length() * 0.004);
+    function touches(box, self) {
+      var g = box.clone().expandByScalar(tol), i, j, b;
+      for (i = 0; i < solid.length; i++) {
+        b = solid[i];
+        if (b === self || !g.intersectsBox(b.box)) { continue; }
+        for (j = 0; j < b.boxes.length; j++) { if (g.intersectsBox(b.boxes[j])) { return b.id; } }
+      }
+      return '';
+    }
+    function r2(v) { return Math.round(v * 100) / 100; }
+    function gap(a, c) { return Math.sqrt(['x', 'y', 'z'].reduce(function (s, k1) { var d0 = Math.max(0, a.min[k1] - c.max[k1], c.min[k1] - a.max[k1]); return s + d0 * d0; }, 0)); }
+    solid.forEach(function (b) {
+      var ok = b.box.min.y <= floor + tol, i;
+      for (i = 0; !ok && i < b.boxes.length; i++) { if (touches(b.boxes[i], b)) { ok = true; } }
+      if (!ok) {
+        /* the fix: how far down it drops onto what lies under its foot (or the floor), and what is nearest to it */
+        var drop = b.box.min.y - floor, onto = '', near = '', ng = 1e9;
+        solid.forEach(function (s) {
+          if (s === b) { return; }
+          s.boxes.forEach(function (x) {
+            var gg = gap(b.box, x);
+            if (gg < ng) { ng = gg; near = s.id; }
+            if (x.max.x > b.box.min.x && x.min.x < b.box.max.x && x.max.z > b.box.min.z && x.min.z < b.box.max.z && x.max.y <= b.box.min.y + tol &&
+                b.box.min.y - x.max.y < drop) { drop = b.box.min.y - x.max.y; onto = s.id; }
+          });
+        });
+        out.unsupported.push({ part: b.id, type: b.type, fault: 'floats', bottom: r2(b.box.min.y), drop: r2(drop), onto: onto || 'the floor', near: near, gap: r2(ng) });
+        return;
+      }
+      /* a hose that is one piece of a hand-built assembly (more entries share its id) ends on its own instrument */
+      if ((S.spec.parts || []).filter(function (q) { return q && q.id === b.id; }).length > 1) { return; }
+      ['end0', 'end1'].forEach(function (e) {
+        var at = b.anchors && b.anchors[e];
+        if (!at || at[1] <= floor + tol) { return; }
+        var pt = new T.Vector3(at[0], at[1], at[2]), best = 1e9, to = null, onto = '';
+        if (touches(new T.Box3(pt, pt.clone()).expandByScalar(tol), b)) { return; }
+        solid.forEach(function (s) {
+          if (s === b) { return; }
+          s.boxes.forEach(function (x) { var q = x.clampPoint(pt, new T.Vector3()), dd = q.distanceTo(pt); if (dd < best) { best = dd; to = q; onto = s.id; } });
+        });
+        out.unsupported.push({ part: b.id, type: b.type, fault: 'loose_end', end: e, at: at.map(r2), to: to ? to.toArray().map(r2) : null, onto: onto });
+      });
+    });
+    /* gas: on a surface (straight down from its middle a solid thing within its own height), inside a container (down and
+       at least two of the four sides meet something within reach), or coming out of a part (its foot touches one) */
+    function cast(from, dir, far) {
+      ray.set(from, dir); ray.near = 0; ray.far = far;
+      var hs = ray.intersectObjects(S.root.children, true), i, h;
+      ray.far = Infinity;
+      for (i = 0; i < hs.length; i++) {
+        h = hs[i];
+        if (!h.object.isMesh || Array.isArray(h.object.material) || h.object.material.isShaderMaterial || !h.object.userData.part) { continue; }
+        if (bodies[(root(h.object.userData.part) || {}).id] && bodies[root(h.object.userData.part).id].fam === 'effects') { continue; }
+        if (shown(h.object, h.point)) { return h.distance; }
+      }
+      return -1;
+    }
+    Object.keys(bodies).forEach(function (k0) {
+      var b = bodies[k0], c = new T.Vector3(), s3 = new T.Vector3(), reach, down, sides = 0, foot;
+      if (b.fam !== 'effects') { return; }
+      b.box.getCenter(c); b.box.getSize(s3);
+      reach = 3 * Math.max(s3.x, s3.z, s3.y, tol);
+      down = cast(c, new T.Vector3(0, -1, 0), reach + s3.y);
+      [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].forEach(function (d0) { if (cast(c, new T.Vector3(d0[0], d0[1], d0[2]), reach) >= 0) { sides++; } });
+      foot = b.box.clone(); foot.max.y = foot.min.y + tol;
+      if (down >= 0 && down <= s3.y / 2 + 2 * tol) { return; }
+      if (down >= 0 && sides >= 2) { return; }
+      if (touches(foot, b)) { return; }
+      out.effects.push({ part: b.id, type: b.type, fault: 'in_the_open', near: touches(b.box, b) });
+    });
+    return out;
+  };
   P.dispose = function () {
     var S = this;
     S.hide();
@@ -1697,6 +2671,7 @@
     if (S.envRT) { S.envRT.dispose(); }
     if (S.r) { S.r.dispose(); try { S.r.forceContextLoss(); } catch (e8) { /* gone */ } }
     if (S.wrap && S.wrap.parentNode) { S.wrap.parentNode.removeChild(S.wrap); }
+    S.stripOff();
     var i = scenes.indexOf(S);
     if (i >= 0) { scenes.splice(i, 1); }
   };
@@ -1715,7 +2690,20 @@
       control: function (i) { var b = (S.btns || [])[i]; if (b) { S.control(b.__c); } },
       tap: function (x, y) { S.tap(x, y); },
       info: function () { return S.info(); },
+      framing: function () { return S.framing(); },
+      placement: function () { return S.placement(); },
       render: function () { S.endTween(); S.frame(); },
+      /* the step's tween held at u (0 to 1) and drawn once: what a trainee sees part-way through a step (a label audit) */
+      hold: function (u) {
+        if (S.tween) { S.tween.t0 = now() - clamp(u, 0, 1) * S.tween.dur; }
+        S.exact = true; S.frame(); S.exact = false;
+        return !!S.tween;
+      },
+      /* the camera turned by az / el degrees from where it stands, drawn once (the trainee's orbit); a step puts it back */
+      orbit: function (az, el) {
+        S.endTween(); S.view.az += (az || 0) * DEG; S.view.el += (el || 0) * DEG; S.free = true;
+        S.exact = true; S.frame(); S.exact = false;
+      },
       snapshot: function () { return S.snapshot(); },
       show: function () { return S.show(); },
       hide: function () { S.hide(); },
@@ -1743,12 +2731,15 @@
   function deck(S, slide) {
     var id = slide.id, before = prevSlide(slide), timer = 0;
     function lines(n) {
-      var st = S.steps(), i;
-      [].forEach.call(slide.querySelectorAll('[data-i]'), function (x) { x.classList.remove('cur', 'lit'); });
+      var st = S.steps(), i, mine = {};
+      /* only the lines a step names are the scene's to light: another line keeps the state the slide's own stops gave it */
+      st.forEach(function (s) { [].concat(s.line == null ? [] : s.line).forEach(function (k) { mine[k] = 1; }); });
+      [].forEach.call(slide.querySelectorAll('[data-i]'), function (x) { if (mine[x.getAttribute('data-i')]) { x.classList.remove('cur', 'lit'); } });
+      var other = slide.querySelector('[data-i].cur');      /* such a line has its turn now: the scene's own are read already */
       for (i = 0; i <= n && i < st.length; i++) {      /* step 0 is the scene as the slide opens: its line too */
         [].concat(st[i].line == null ? [] : st[i].line).forEach(function (k0) {
           var line = slide.querySelector('[data-i="' + k0 + '"]');
-          if (line) { line.classList.add(i === n ? 'cur' : 'lit'); }
+          if (line) { line.classList.add(i === n && !other ? 'cur' : 'lit'); }
         });
       }
     }
@@ -1859,6 +2850,111 @@
     "enclosure": {"family": "structures", "at": "floor centre", "states": ["open"], "about": "a gas-tight steel box (TCS) whose walls fade away"},
     "panel": {"family": "structures", "at": "centre", "about": "a see-through wall"},
     "accommodation": {"family": "structures", "at": "base centre", "about": "a deckhouse with window rows and a wheelhouse"},
+    "ship_hull": {"family": "structures", "at": "the keel at the hull's middle: x along the ship (bow +x), y = keel 0, z = centre line",
+                  "about": "a merchant-ship hull: raked bow with a bulb, transom stern, sheer, bilge radius, boot-top, main deck, accommodation aft"},
+    "moss_tank": {"family": "tanks", "at": "the tank's axis on the deck line", "about": "a Moss spherical tank as seen on deck: the dome half sunk into the hull, skirt ring, dome on top"},
+    "compressor_house": {"family": "equipment", "at": "base centre", "about": "the cargo compressor room on deck: a deckhouse with louvres, door, air intake and exhaust trunk"},
+    "airlock": {"family": "structures", "at": "the floor's centre", "subs": ["outer_door", "inner_door", "panel_out", "panel_in"], "states": ["outer", "inner", "alarm"],
+                "about": "a ship's air lock, cut open: two steel self-closing doors with closers and sills between the weather deck and a gas-safe space, a differential-pressure gauge and alarm panel outside each door"},
+    "deckhouse_front": {"family": "structures", "at": "the base's centre", "subs": ["front", "doors", "intake", "vent"], "states": ["closed"],
+                        "about": "a gas tanker's accommodation front (cargo area at +x): fixed windows and no doors on the forward bulkhead, side doors set back from it, an air intake with its closing flap, a vent outlet"},
+    "tank_system": {"family": "tanks", "at": "the keel on the centre line", "subs": ["hull", "insulation", "barrier", "membrane", "tank", "supports", "liquid"],
+                    "about": "a cross-section of a gas carrier's hold cut through hull and insulation: membrane, semi-membrane, independent or integral tank - what carries the load"},
+    "pilot_relief_valve": {"family": "safety", "at": "the inlet flange's underside", "states": ["open"],
+                           "about": "a pilot-operated tank relief valve, cut open: main valve, seat, piston under the dome, pilot with spring and setter cap, sensing and dome lines"},
+    "fusible_plug": {"family": "safety", "at": "the plug's seat on the wall", "states": ["melt"],
+                     "about": "a fusible plug of an ESD fire loop, cut open: hex head, taper thread, tapered fusible core, the loop's air line (true size: draw it with scale)"},
+    "extinguisher": {"family": "safety", "at": "the foot", "states": ["use"],
+                     "about": "a portable extinguisher (powder / co2 / foam), cut open: shell, fill, dip tube, valve head, lever and pin, hose, nozzle or horn, gauge"},
+    "power_cable": {"family": "equipment", "at": "the cable's middle, axis along x", "subs": ["core", "insulation", "screen", "sheath"],
+                    "about": "a power cable with its layers peeled back: copper conductor with bare strands, insulation, metal screen, outer sheath, each cut face drawn (drawn large)"},
+    "tank_c_hold": {"family": "tanks", "at": "the tank's axis centre", "states": ["level", "cool", "discharge", "relief"],
+                    "subs": ["shell", "insulation", "cladding", "hull", "saddles", "dome", "sump", "pump", "gauge", "spray", "relief", "mast", "lines", "bulkhead", "seams", "vapour", "valves", "liquid"],
+                    "about": "a Type C cargo tank in its hold, cut along the centre line: hull section, deck, saddles on wood, the wall in three peeled layers, dome, deepwell pump, spray line, relief valves, vent mast, deck lines, liquid; cool-down, discharge and relief as states"},
+    "scupper_plug": {"family": "safety", "at": "the opening's centre in the deck's top", "states": ["shut"],
+                     "about": "a deck scupper: the opening, the pipe led overboard, the spill coaming and the plug on its chain (seated or lifted)"},
+    "tank_internals": {"family": "tanks", "at": "the dome's centre line on the tank's crown", "subs": ["dome", "column", "sample", "temp", "spray", "stripping", "puddle", "sump"],
+                       "about": "a cargo tank's dome with its internals, cut open: pump column, sample and temperature tubes, spray line and header, stripping line, puddle-heat coil, pump sump"},
+    "water_spray_system": {"family": "safety", "at": "the header's centre on the deck", "states": ["on"],
+                           "about": "a fixed water spray: a header with nozzles over a manifold (line) or a tank dome (ring), the deluge valve and the spray"},
+    "cargo_control_room": {"family": "equipment", "at": "the floor's centre", "subs": ["mimic", "console", "esd"], "states": ["alarm"],
+                           "about": "the cargo control room: mimic panel, cargo and valve consoles with screens and chairs, the ESD panel, the fire and gas cabinet, door"},
+    "inert_gas_generator": {"family": "equipment", "at": "the unit's base centre", "subs": ["scrubber", "burner", "seal", "blower", "cooler", "analyser", "compressor", "towers", "receiver", "dewpoint"], "states": ["on"],
+                            "about": "the flue-gas inert gas generator, scrubber cut open: burner, combustion chamber, sprayers, demister, water seal, blower, cooler / dryer, check valves, oxygen analyser (kind dry_air: the dry-air plant)"},
+    "esd_shore_link": {"family": "equipment", "at": "the ship box's foot", "subs": ["ship_box", "shore_box", "cable", "hose", "pendant"], "states": ["trip"],
+                       "about": "the ship-shore ESD link: junction boxes on both sides, the electric umbilical, the pneumatic hose and the hand pendant"},
+    "foam_system": {"family": "safety", "at": "the foam tank's base centre", "subs": ["tank", "pump", "proportioner", "monitor", "applicator"], "states": ["on"],
+                    "about": "a deck foam system: concentrate tank (cut open), pump, proportioner (venturi cut open), deck foam monitor on its tower, applicator on a rack"},
+    "deepwell_pump": {"family": "machinery", "at": "the tank top's centre, y = 0", "subs": ["motor", "head", "column", "shaft", "pump"], "states": ["on"],
+                      "about": "a deepwell cargo pump in its tank, cut open: motor, gland head, discharge column with line shaft and bearings, three-stage pump and suction bell in the sump"},
+    "eductor": {"family": "machinery", "at": "the driving inlet's axis, x along the flow", "subs": ["nozzle", "suction", "throat", "diffuser"],
+                "about": "an eductor (jet pump) cut open: driving nozzle, suction chamber and branch, mixing throat, diffuser"},
+    "shell_tube_heater": {"family": "machinery", "at": "the axis's centre, along x", "subs": ["shell", "channel", "return", "tubes", "baffles"],
+                          "about": "a shell-and-tube cargo heater cut open: tube bundle between tube sheets, baffles, steam inlet and condensate outlet, channel head with cargo nozzles and pass partition"},
+    "reliquefaction_plant": {"family": "machinery", "at": "the skid's centre on the floor", "subs": ["compressor", "cooler", "condenser", "receiver"],
+                             "about": "a reliquefaction plant on its skid: boil-off compressor with motor, intercooler, lagged condenser, receiver, expansion valve, lines, platform and handrails"},
+    "recip_compressor": {"family": "machinery", "at": "the crankcase's floor centre, shaft along x", "subs": ["crankcase", "pistons"], "states": ["on"],
+                         "about": "a reciprocating oil-free boil-off compressor cut open: crankcase, crankshaft, crossheads, two stages with pistons, rods, rings and valves in the heads; runs when on"},
+    "screw_compressor": {"family": "machinery", "at": "the casing's floor centre, rotors along x", "subs": ["casing", "male", "female", "drive", "oil"], "states": ["on"],
+                         "about": "a twin-screw compressor cut open: male and female rotors meshing in the casing, suction and discharge ports, slide valve, motor, oil sump; turns when on"},
+    "vacuum_relief_valve": {"family": "safety", "at": "the flange's underside", "states": ["open"],
+                            "about": "a vacuum relief valve on a tank's vent line, cut open: flange, body and seat, spring-loaded disc that opens inward, flame screen and weather hood"},
+    "level_switch_set": {"family": "safety", "at": "the tank top's centre", "subs": ["gauge", "high", "overfill"], "states": ["level"],
+                         "about": "the tank level instruments in a cut-away tank: float gauge, independent high-level alarm switch and independent overfill sensor; the liquid rises with level"},
+    "oxygen_meter": {"family": "instruments", "at": "the floor under the body's centre (drawn 10 times real size)", "subs": ["body", "display", "sensor", "hose"], "states": ["reading", "alarm"],
+                     "about": "a portable oxygen analyser: rubber-booted body, sensor head, display with the % O2 reading, low-oxygen lamps, sample hose and probe on the deck"},
+    "explosimeter": {"family": "instruments", "at": "the floor under the body's centre (drawn 10 times real size)", "subs": ["body", "head", "display", "bulb", "line"], "states": ["reading", "alarm", "squeeze"],
+                     "about": "a portable catalytic explosimeter: face plate with the % LEL reading, sensor head with flame-arrester cap, aspirator bulb in the sample line, probe"},
+    "multigas_detector": {"family": "instruments", "at": "the floor under the body's centre (drawn 10 times real size)", "subs": ["body", "display", "leds", "inlet", "clip"], "states": ["reading", "alarm"],
+                          "about": "a personal four-gas detector: display with O2, LEL, H2S and CO, red alarm lamps, gas inlet slots, buttons and the clip on the back"},
+    "tankscope": {"family": "instruments", "at": "the floor under the case's centre (drawn 10 times real size)", "subs": ["case", "display", "pump", "line"], "states": ["reading", "on"],
+                  "about": "a portable infrared hydrocarbon meter for an inert atmosphere: display with % vol and bar, keys, handle, pump bay with the pump, long sample line with filter and weighted probe"},
+    "gas_detection_panel": {"family": "instruments", "at": "the floor under the cabinet's centre (true size)", "subs": ["display", "lamps", "selector", "pump", "lines"], "states": ["point", "alarm"],
+                            "about": "the fixed gas detection cabinet: display, sample-point lamps, ALARM and FAULT lamps, point selector, service bay with pump, sensor, solenoid valves and flame arresters, eight sample lines to their points"},
+    "detector_tube_set": {"family": "instruments", "at": "the floor under the carton's centre (drawn 10 times real size)", "subs": ["box", "label", "tubes", "pump", "tube"], "states": ["squeeze", "stain"],
+                          "about": "a box of gas detector tubes with its label and expiry date, ten glass tubes inside, and the hand bellows pump with one tube fitted, its printed scale and the stain along it"},
+    "worker": {"family": "equipment", "at": "between the feet (true size, h 1.8)",
+               "about": "a crew member: boiler suit with reflective tape, boots, gloves, hard hat; pose stand, reach or kneel; tool radio; gear scba"},
+    "scba_wearer": {"family": "safety", "at": "between the feet (true size)", "subs": ["mask", "set", "gauge"],
+                    "about": "a crew member in breathing apparatus: full-face mask with demand valve, back plate with the cylinder valve down, straps, belt, chest gauge"},
+    "cargo_manifold": {"family": "piping", "at": "the deck under the middle line's flange, ship's side +z", "subs": ["liquid", "vapour", "valves", "gauges", "flanges", "tray"], "states": ["shut", "blank"],
+                       "about": "a gas carrier's cargo manifold: liquid and vapour lines from their headers, manifold valves with actuators, gauges, ochre bands, reducer spools, presentation flanges with blanks, drip tray, rail"},
+    "dew_point_meter": {"family": "instruments", "at": "the floor under the body's centre (drawn 10 times real size)", "subs": ["body", "display", "cell", "flowmeter", "hose"], "states": ["reading", "flow"],
+                        "about": "a portable dew-point meter: display in degrees C, keys, stainless sample cell, flow meter with its float, sample hose with quick coupling"},
+    "jet_flame": {"family": "effects", "at": "the deck under the open flange", "subs": ["line", "flame"], "states": ["on"],
+                  "about": "a jet fire from the open flange of a pressurised line on its supports: a long teardrop, white-yellow core, orange body, red-orange tip; bends with bend"},
+    "oxygen_resuscitator": {"family": "safety", "at": "the floor under the case's centre (true size)", "subs": ["case", "cylinder", "regulator", "bag", "mask", "airways"], "states": ["open", "flow"],
+                            "about": "a ship's oxygen resuscitator open in its case: medical oxygen cylinder, regulator with contents gauge, bag-valve, mask, reservoir, airways"},
+    "tank_c_section": {"family": "tanks", "at": "the floor under the tank's centre", "subs": ["shell", "insulation", "saddles", "dome", "liquid", "pump"], "states": ["level"],
+                       "about": "an independent type C tank with a window cut in its side: shell thickness, insulation cut back, liquid at its level, pump column, dome, saddles with chocks; opaque"},
+    "pressure_gauge": {"family": "instruments", "at": "the floor under the gauge (true size; scale it up)", "subs": ["dial", "valve", "line"], "states": ["reading"],
+                       "about": "a Bourdon-tube pressure gauge: dial 0 to max bar with high and low set-point arcs, pointer, needle valve, siphon, on a supported line"},
+    "loading_arm": {"family": "structures", "at": "the jetty deck under the riser; reach along +x", "subs": ["riser", "inboard", "outboard", "counterweight", "coupler"],
+                    "about": "a marine loading arm: riser, base swivel, inboard arm with tail beam and counterweight, pantograph, outboard arm, triple swivel, ERC and QCDC coupler"},
+    "sea_surface": {"family": "structures", "at": "the mean water level's centre", "subs": ["slick"],
+                    "about": "open water with a low swell; slick lays an oil or chemical slick with its sheen"},
+    "jetty": {"family": "structures", "at": "the deck's top at its centre; face +z", "subs": ["deck", "fenders", "hooks", "pipes"],
+              "about": "a gas jetty head: concrete deck on piles, cone fenders with panels, quick-release hooks and bollards, pipe rack with cargo lines, rail"},
+    "fire_monitor": {"family": "safety", "at": "the base's centre", "subs": ["base", "monitor", "jet"], "states": ["on"],
+                     "about": "a fire monitor on a deck pedestal (kind post) or a jetty lattice tower (kind tower); throws a water jet when on"},
+    "hydrant_station": {"family": "safety", "at": "the deck under the hydrant", "subs": ["main", "hydrant", "box", "hose", "nozzle"], "states": ["open"],
+                        "about": "a deck fire hydrant on the fire main with handwheel and coupling, and the hose box with the flaked hose and the nozzle"},
+    "eyewash_shower": {"family": "safety", "at": "the platform's centre", "subs": ["shower", "handle", "eyewash", "sign"], "states": ["on"],
+                       "about": "an emergency shower and eyewash: platform, stanchion, rose with pull rod, eyewash bowl with sprays and push flag, green sign; water when on"},
+    "rescue_tripod": {"family": "safety", "at": "the manhole's centre on the deck", "subs": ["hatch", "tripod", "winch", "line"],
+                      "about": "a rescue tripod over an enclosed-space manhole: legs with feet and chain, head pulley, winch with crank, wire into the hole"},
+    "flange_leak": {"family": "effects", "at": "the deck under the joint", "subs": ["line", "flange", "drips", "tray"], "states": ["on"],
+                    "about": "a leaking flange joint: liquid drips into the drip tray and pools (kind liquid), or frost and white vapour (kind gas)"},
+    "lifeboat": {"family": "safety", "at": "the deck under the boat's middle; ship's side +z", "subs": ["boat", "davit", "falls", "hooks"],
+                 "about": "a totally enclosed lifeboat in its davit: orange canopy, hull with fendering, windows, hatch, release hooks, davit arms, falls, winch"},
+    "boiler_gcu": {"family": "machinery", "at": "the base centre", "subs": ["chamber", "burner", "air", "drums", "tubes", "firing"], "states": ["on"],
+                   "about": "a gas combustion unit (kind gcu) or an auxiliary boiler (kind boiler) that burns the boil-off, cut open: burner, lined chamber with flame, air, stack; boiler: drums, tube bank, firing front"},
+    "spectacle_blind": {"family": "piping", "at": "the pipe axis at the plate's centre, pipe along x", "states": ["shut"],
+                        "about": "a spectacle blind between two pipe flanges: the figure-eight plate with one ring end and one disc end, slid to open or blank the line"},
+    "vent_snuffer": {"family": "safety", "at": "the riser's foot", "subs": ["riser", "ring", "valve", "bank"], "states": ["snuff"],
+                     "about": "the nitrogen snuffer of a vent riser, cut open at the injection ring: riser and hood with flame, nozzle ring, supply line, quick-opening valve, nitrogen bottle bank"},
+    "dcp_installation": {"family": "safety", "at": "the vessel's base centre", "subs": ["vessel", "bottles", "monitor", "hose"], "states": ["on"],
+                         "about": "a fixed dry chemical powder installation: powder vessel cut open, nitrogen bottles, discharge line, deck monitor on its post and a hose station"},
     "tank_c": {"family": "tanks", "at": "axis centre", "subs": ["liquid"],
                "about": "IMO type C: cylinder, dished ends, rings, saddles; cut open, liquid level, insulation"},
     "tank_sphere": {"family": "tanks", "at": "centre", "subs": ["liquid"], "about": "a spherical (Moss) tank on its skirt; cut open, liquid, insulation"},
@@ -1867,12 +2963,12 @@
     "pipe": {"family": "piping", "at": "the path's origin", "about": "a pipe run through points: bends, flanges, ID bands"},
     "pipe_dw": {"family": "piping", "at": "the pipe's middle", "subs": ["inner", "annulus", "outer"], "states": ["cut"],
                 "about": "a double-walled gas pipe: yellow inner pipe, see-through outer pipe, the annulus; cut open"},
-    "valve": {"family": "piping", "at": "on the pipe axis", "states": ["shut", "open"], "about": "a valve: body, flanges, bonnet, handwheel or actuator; or a relief valve whose bonnet lifts"},
+    "valve": {"family": "piping", "at": "on the pipe axis", "states": ["shut", "open"], "about": "a valve: body, flanges, bonnet, handwheel or actuator; or a relief valve whose stem lifts, its bonnet seated"},
     "arrow": {"family": "measures", "at": "origin of a and b", "states": ["on"], "about": "one arrow a -> b, shaft and head (the wind's way)"},
     "flange": {"family": "piping", "at": "on the pipe axis", "about": "a flange pair with a gasket and bolts"},
     "coupling": {"family": "piping", "at": "on the pipe axis", "about": "a dry-disconnect or breakaway coupling"},
     "hose": {"family": "piping", "at": "the path's origin", "about": "a hose through points"},
-    "vent_mast": {"family": "piping", "at": "base", "about": "a vent mast with hood, flanges, bands and stays"},
+    "vent_mast": {"family": "piping", "at": "base", "about": "a vent mast, its outlet open straight up, with flanges, bands and stays"},
     "vessel": {"family": "equipment", "at": "axis centre", "about": "a horizontal vessel on legs (vaporiser, heater)"},
     "cabinet": {"family": "equipment", "at": "base centre", "about": "a cabinet (gas valve unit, panel)"},
     "engine": {"family": "equipment", "at": "base centre", "about": "a dual-fuel engine: block, heads, turbocharger, exhaust"},
@@ -1935,12 +3031,13 @@
   function deckLevel(h, lvl) {
     var bot = num(h.bottom, 0), fl = num(h.floor, bot + 1.2), top = num(h.top, fl + 9), y0 = (h.at || [0, 0, 0])[1] || 0;
     if (h.type === 'deck_plate') return y0;
+    if (h.type === 'ship_hull') { return y0 + (lvl === 'deck' ? shipDims(h).D : 0); }
     return y0 + (lvl === 'floor' ? fl : lvl === 'bottom' ? bot : top);
   }
   function deckRelation(list, p, S) {
     var m = typeof p.on === 'string' && /^([\w-]+)\.(deck|floor|bottom)$/.exec(p.on);
     if (!m) return p;
-    var h = list.filter(function (q) { return q && q.id === m[1] && (q.type === 'hull' || q.type === 'deck_plate'); })[0];
+    var h = list.filter(function (q) { return q && q.id === m[1] && (q.type === 'hull' || q.type === 'deck_plate' || q.type === 'ship_hull'); })[0];
     if (!h) { S.warn('part "' + (p.id || p.type) + '" is "on" ' + p.on + ' - there is no hull or deck_plate ' + m[1]); return p; }
     var q = {}, a = (p.at || [0, 0, 0]).slice();
     for (var key in p) q[key] = p[key];
@@ -2098,33 +3195,3331 @@
     k.anchor('label', [0, H + dh * 0.9, 0]);
   });
 
+  /* a merchant-ship hull seen from outside (the cargo ship slides): raked bow with a bulb, transom stern, sheer, flat bottom
+     with a bilge radius, boot-top band, main deck, the accommodation block aft. at = the keel at the hull's middle: x along
+     the ship (the bow at +x), y = 0 the keel, z = 0 the centre line. len (overall), beam (len / 6.5), depth (beam * 0.6, the
+     deck at the side amidships - "on": "H.deck" stands a part there), draft (depth * 0.46), rake (the stem's lean, depth *
+     0.5), sheer (bow rise, len * 0.012), bulb (true), bilge (radius, beam * 0.06); colours hull / boot / bottom / deck (a
+     palette name or #hex); acc (false: none) with acc_x (the block's centre, default aft), acc_len / acc_beam / acc_h /
+     acc_decks, funnel (true). The kit's proportions are those of the 125 000 m3 spherical-tank LNG carrier of the course's
+     sources (PARTS.md). */
+  function sstep(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+  function shipDims(p) {
+    var L = num(p.len, 200), B = num(p.beam, L / 6.5), D = num(p.depth, B * 0.6);
+    return { L: L, B: B, D: D, T: num(p.draft, D * 0.46), rake: num(p.rake, D * 0.5), sheer: num(p.sheer, L * 0.012) };
+  }
+  function shipColor(v, dflt) { return typeof v === 'string' && v.charAt(0) === '#' ? { color: v, rough: 0.6, metal: 0.2 } : (v || dflt); }
+  /* a surface through rows of points pts[row][station] (a 3-number array each), triangles as an indexed mesh */
+  function loft(pts) {
+    var nr = pts.length, ns = pts[0].length, pos = [], idx = [], i, j;
+    for (j = 0; j < nr; j++) { for (i = 0; i < ns; i++) { pos.push(pts[j][i][0], pts[j][i][1], pts[j][i][2]); } }
+    for (j = 0; j < nr - 1; j++) {
+      for (i = 0; i < ns - 1; i++) {
+        var a = j * ns + i, b = a + 1, c = a + ns + 1, d = a + ns;
+        idx.push(a, b, c, a, c, d);
+      }
+    }
+    var g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+  define('ship_hull', function (k, p) {
+    var d = shipDims(p), L = d.L, B = d.B, D = d.D, Dr = d.T, rake = d.rake, sb = d.sheer;
+    var bt = D * 0.045, R0 = num(p.bilge, B * 0.06), rise = D * 0.24, N = 30, i, j, s;
+    var mH = k.mat(shipColor(p.hull, 'hull'), { double: true }), mB = k.mat(shipColor(p.boot, { color: '#b5483a', rough: 0.6, metal: 0.2 }), { double: true });
+    var mU = k.mat(shipColor(p.bottom, { color: '#7d3a32', rough: 0.7, metal: 0.2 }), { double: true });
+    var mD = k.mat(shipColor(p.deck, 'deck'), { double: true });
+    function ytop(u) { return D + sb * Math.pow(sstep(0.58, 1, u), 1.5); }
+    function plan(u) {                                           /* the half breadth at the deck, as a fraction of beam / 2 */
+      var fa = 0.74 + 0.26 * sstep(0, 0.14, u), g = clamp((u - 0.74) / 0.26, 0, 1);
+      return fa * Math.pow(1 - Math.pow(g, 2.2), 0.62);
+    }
+    function rows(u) {                                           /* the half section from the keel's centre up to the deck edge: [w, y] */
+      var Wd = B / 2 * plan(u), yt = ytop(u), bf = sstep(0.62, 1, u), fl = 0.26 * bf + 0.04 * (1 - sstep(0, 0.2, u));
+      var yk = rise * Math.pow(sstep(0.8, 1, u), 1.6) + rise * 0.35 * (1 - sstep(0, 0.16, u));
+      function side(y) { return Wd * (1 - fl * (1 - y / yt)); }
+      var R = Math.min(R0 * (0.4 + 0.6 * plan(u)), side(yk + R0) * 0.9), out = [], t, a, yb = Math.max(Dr, yk + R + 0.05 * D);
+      var Wm = side(yk + R), Wb = Math.max(0, Wm - R);
+      out.push([0, yk]);
+      for (t = 0; t <= 3; t++) { a = t / 3 * Math.PI / 2; out.push([Wb + R * Math.sin(a), yk + R * (1 - Math.cos(a))]); }
+      out.push([side(yb), yb], [side(yb + bt), yb + bt], [side(yt), yt]);
+      return out;
+    }
+    var st = [], nrow = 0;
+    for (i = 0; i <= N; i++) {
+      var u = 0.5 - 0.5 * Math.cos(Math.PI * i / N), r = rows(u), yt = ytop(u), bf = sstep(0.55, 1, u), x0 = -L / 2 + (L - rake) * u;
+      nrow = r.length;
+      st.push(r.map(function (q) { return [x0 + rake * bf * Math.pow(q[1] / yt, 1.3), q[1], q[0]]; }));
+    }
+    function band(j0, j1, mat, side, o) {                        /* rows j0..j1 of both sides */
+      [1, -1].forEach(function (sg) {
+        var m = [];
+        for (j = j0; j <= j1; j++) { m.push(st.map(function (sec) { return [sec[j][0], sec[j][1], sg * sec[j][2]]; })); }
+        if (sg < 0) { m.reverse(); }
+        k.add(loft(m), mat, 0, 0, 0, o);
+      });
+    }
+    band(0, nrow - 4, mU);                                       /* keel, bottom, bilge, up to the waterline */
+    band(nrow - 4, nrow - 3, mB);                                /* the boot-top band */
+    band(nrow - 3, nrow - 1, mH);                                /* the topside to the sheer line */
+    var deck = [-1, 0, 1].map(function (sg) { return st.map(function (sec) { var q = sec[nrow - 1]; return [q[0], q[1], sg * q[2]]; }); });
+    deck.reverse();
+    k.add(loft(deck), mD, 0, 0, 0);
+    /* the transom: the stern section filled flat */
+    var sh = new T.Shape(), s0 = st[0], x00 = s0[0][0];
+    sh.moveTo(-s0[nrow - 1][2], s0[nrow - 1][1]);
+    for (j = nrow - 1; j >= 0; j--) { sh.lineTo(-s0[j][2], s0[j][1]); }
+    for (j = 0; j < nrow; j++) { sh.lineTo(s0[j][2], s0[j][1]); }
+    var tg = new T.ShapeGeometry(sh);
+    tg.rotateY(-Math.PI / 2);
+    k.add(tg, mH, x00, 0, 0);
+    /* the bulb: an egg under the water, forward of the stem's foot */
+    if (p.bulb !== false) {
+      var rb = B * 0.085, bg = new T.SphereGeometry(rb, 18, 12), yb0 = Math.max(rb * 0.95, Dr * 0.45);
+      bg.scale(2.1, 0.9, 0.85);
+      k.add(bg, mU, L / 2 - rake - rb * 0.25, yb0, 0);
+    }
+    /* the sheer line: the deck edge, drawn light */
+    var ln = [];
+    for (i = 0; i < N; i++) {
+      [1, -1].forEach(function (sg) { var a = st[i][nrow - 1], b = st[i + 1][nrow - 1]; ln.push(a[0], a[1] + 0.02, sg * a[2], b[0], b[1] + 0.02, sg * b[2]); });
+    }
+    k.lines(ln, '#e4e9ee');
+    if (p.acc !== false) {
+      var AL = num(p.acc_len, L * 0.085), AW = num(p.acc_beam, B * 0.7), AH = num(p.acc_h, D * 1.0), ax = p.acc_x != null ? p.acc_x : -L / 2 + AL / 2 + L * 0.03;
+      k.push([ax, D, 0], 0);
+      PART.accommodation(k, { size: [AL, AH, AW], decks: num(p.acc_decks, 5) });
+      if (p.funnel !== false) {
+        k.cyl('y', B * 0.04, D * 0.22, k.mat('trim'), -AL * 0.3, AH + D * 0.35, 0, { seg: 20 });
+        k.cyl('y', B * 0.042, D * 0.05, k.mat('red'), -AL * 0.3, AH + D * 0.47, 0, { seg: 20 });
+      }
+      k.pop();
+    }
+    k.anchor('label', [0, D + 1, 0]);
+    k.anchor('bow', [L / 2, D, 0]);
+    k.anchor('stern', [-L / 2, D, 0]);
+  });
+
+  /* a Moss spherical tank as seen from the deck: the upper part of the sphere stands out of the hull under its weather
+     cover; the skirt ring where it meets the deck, a dome on top. at = where the tank's axis meets the deck line;
+     r (17.5), sink (0: the sphere's equator at the deck - half sunk; more sinks it deeper), seg (48), full (the whole ball is
+     drawn: a cut-away scene), cover / ring colours (palette name or #hex). */
+  define('moss_tank', function (k, p) {
+    var R = num(p.r, 17.5), sink = clamp(num(p.sink, 0), 0, 0.9), cy = -sink * R, th = Math.acos(sink), seg = num(p.seg, 48);
+    var mC = M(k, p, 'cover'), mR = k.mat(shipColor(p.ring, 'steel_dark')), tall = 1.12;
+    var g = new T.SphereGeometry(R, seg, Math.round(seg / 3), 0, Math.PI * 2, 0, p.full ? Math.PI : th);
+    g.scale(1, tall, 1);                                         /* the weather cover stands a little taller than the sphere */
+    k.add(g, mC, 0, cy, 0);
+    var rd = R * Math.sin(th);
+    k.cyl('y', rd * 1.012, R * 0.07, mR, 0, R * 0.035, 0, { seg: seg, open: true });
+    k.ring('y', rd * 1.01, R * 0.022, mR, 0, R * 0.07, 0, { seg: seg });
+    k.ring('y', R * Math.sin(Math.acos(0.55)), R * 0.014, mR, 0, cy + R * 0.55 * tall, 0, { seg: seg });     /* a stiffening band on the dome */
+    k.cyl('y', R * 0.14, R * 0.12, k.mat('steel'), 0, cy + R * tall + R * 0.04, 0, { seg: 20 });             /* the dome on top */
+    k.cyl('y', R * 0.1, R * 0.07, k.mat('steel_dark'), 0, cy + R * tall + R * 0.12, 0, { seg: 20 });
+    k.anchor('label', [0, cy + R * tall + R * 0.2, 0]);
+  });
+
+  /* the cargo compressor room on the deck: a pale deckhouse with louvres, a door, an air intake and an exhaust trunk on
+     its roof. at = base centre; size [w, h, d] (12, 5, 8): the door and louvres face +z. */
+  define('compressor_house', function (k, p) {
+    var s = p.size || [12, 5, 8], W = s[0], H = s[1], Dp = s[2], i, lv = [];
+    var body = M(k, p, 'cabinet'), dark = k.mat('steel_dark'), win = k.mat('window');
+    k.box(W, H, Dp, body, 0, H / 2, 0);
+    k.box(W * 1.04, H * 0.05, Dp * 1.04, k.mat('steel'), 0, H + H * 0.025, 0);                       /* the roof edge */
+    k.box(W * 0.16, H * 0.8, 0.12, k.mat('red'), -W * 0.34, H * 0.4, Dp / 2 + 0.06);                 /* the door */
+    for (i = 0; i < 4; i++) { lv.push([W * (-0.06 + i * 0.18), H * 0.5, Dp / 2 + 0.05]); }
+    k.many(new T.BoxGeometry(W * 0.14, H * 0.5, 0.1), win, lv, { cast: false });                     /* louvre panels */
+    var sl = [];
+    for (i = 0; i < 4; i++) { for (var q = 0; q < 5; q++) { sl.push(W * (-0.06 + i * 0.18), H * (0.3 + q * 0.1), Dp / 2 + 0.11, W * (-0.06 + i * 0.18) + W * 0.14, H * (0.3 + q * 0.1), Dp / 2 + 0.11); } }
+    k.lines(sl, '#9aa6b1');
+    k.box(W * 0.3, H * 0.28, Dp * 0.3, dark, W * 0.28, H + H * 0.17, 0);                              /* the air intake */
+    k.cyl('y', Math.min(W, Dp) * 0.07, H * 0.55, k.mat('steel'), -W * 0.2, H + H * 0.3, -Dp * 0.2, { seg: 18 });   /* the exhaust trunk */
+    k.cyl('y', Math.min(W, Dp) * 0.09, H * 0.06, dark, -W * 0.2, H + H * 0.6, -Dp * 0.2, { seg: 18 });
+    k.anchor('label', [0, H + H * 0.35, 0]);
+  });
+
+  /* -------------------------------------------------------------------- gas-safe spaces and tank systems (kit parts, batch 1) */
+  /* a ship's air lock, cut open: the small space between the weather deck (x < 0) and a gas-safe space (x > 0), two steel
+     self-closing doors with their closers, ports and sills, and a differential-pressure gauge and alarm panel on the
+     outside of each door. size [w, h, d] (3.6, 2.7, 2.4); at = the floor's centre. Sub-parts: outer_door, inner_door,
+     panel_out, panel_in. States: "<id>.outer" and "<id>.inner" (0..1) swing a door open; "<id>.alarm" (0..1) turns the
+     panels' lamps red and swings the gauges to the low-pressure end */
+  define('airlock', function (k, p) {
+    var self = k.cur, s = p.size || [3.6, 2.7, 2.4], W = s[0], H = s[1], D = s[2], t = 0.12, dw = 0.9, dh = 2.0, sill = 0.3, i;
+    var wall = M(k, p, 'wall'), dm = k.mat('steel_mid'), blk = k.mat('steel_black'), cab = k.mat('cabinet'), trim = k.mat('trim');
+    var lamp = k.mat('green', { emissive: '#0a3a22', emissiveIntensity: 0.8 }), nd = [];
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    k.box(W + 2.2, 0.06, D + 0.8, k.mat('floor_dark'), 0, -0.03, 0, { cast: false });
+    k.box(2.2, 0.06, D + 0.8, k.mat('deck'), -W / 2 - 1.1, 0.0, 0, { cast: false });                    /* the weather deck outside */
+    k.box(2.2, 0.06, D + 0.8, k.mat('floor'), W / 2 + 1.1, 0.0, 0, { cast: false });                    /* the gas-safe space's floor */
+    k.box(W, H, t, wall, 0, H / 2, -D / 2 - t / 2);                                                     /* the back wall */
+    [-1, 1].forEach(function (e) {
+      var x = e * (W / 2 + t / 2), zs = (D / 2 - dw / 2);
+      k.box(t, H, zs, wall, x, H / 2, dw / 2 + zs / 2); k.box(t, H, zs, wall, x, H / 2, -dw / 2 - zs / 2);   /* the end wall round the door */
+      k.box(t, H - sill - dh, dw, wall, x, sill + dh + (H - sill - dh) / 2, 0);
+      k.box(t + 0.04, sill, dw + 0.1, k.mat('steel'), x, sill / 2, 0);                                  /* the sill */
+    });
+    k.box(W + 0.2, 0.05, 0.05, k.mat('trim'), 0, H, -D / 2); k.box(0.05, 0.05, D, k.mat('trim'), -W / 2, H, 0); k.box(0.05, 0.05, D, k.mat('trim'), W / 2, H, 0);
+    k.box(0.5, 0.05, 0.25, trim, 0, H - 0.05, -D / 2 + 0.2);                                           /* a lamp */
+    function door(e, id, st, sg) {
+      sub(id);
+      var g = k.push([e * (W / 2 + t / 2), sill, -dw / 2 + 0.02]);
+      k.box(0.07, dh, dw - 0.04, dm, 0, dh / 2, dw / 2, { keep: true });
+      k.box(0.075, 0.5, dw - 0.04, k.mat('steel_dark'), 0, 0.25, dw / 2, { keep: true });                 /* the kick plate */
+      k.cyl('x', 0.16, 0.09, k.mat('window'), 0, dh * 0.72, dw / 2, { seg: 20, keep: true });             /* the port */
+      k.ring('x', 0.16, 0.025, k.mat('steel'), -0.0, dh * 0.72, dw / 2, { seg: 20, keep: true });
+      k.box(0.1, 0.05, 0.16, blk, -e * 0.06, dh * 0.45, dw * 0.85, { keep: true });                      /* the handle */
+      k.box(0.06, 0.06, 0.55, blk, e * 0.07, dh + 0.04, dw * 0.55, { keep: true });                      /* the closer */
+      k.box(0.07, 0.2, 0.2, k.mat('green'), e * 0.04, dh * 0.62, dw * 0.8, { keep: true });
+      k.pop();
+      k.anchor('label', [e * (W / 2 + t / 2), sill + dh * 0.85, 0]);
+      k.state(self.id + '.' + st, 0, function (v) { g.rotation.y = e * v * 1.45; });
+    }
+    door(-1, 'outer_door', 'outer'); door(1, 'inner_door', 'inner');
+    var gauge = [];
+    function panel(e, id) {
+      sub(id);
+      var x = e * (W / 2 + t + 0.06), z = D / 2 - 0.3, y = 1.45;
+      k.box(0.1, 0.5, 0.34, cab, x, y, z);
+      k.cyl('x', 0.085, 0.03, k.mat('steel_dark'), x + e * 0.06, y + 0.1, z, { seg: 22 });
+      k.cyl('x', 0.07, 0.02, trim, x + e * 0.075, y + 0.1, z, { seg: 22 });
+      var nl = k.push([x + e * 0.09, y + 0.1, z]);
+      k.box(0.008, 0.005, 0.06, blk, 0, 0, 0.026, { keep: true });
+      k.pop();
+      gauge.push(nl);
+      k.ball(0.028, lamp, x + e * 0.055, y - 0.07, z - 0.07, { seg: 8 }); k.ball(0.028, lamp, x + e * 0.055, y - 0.07, z + 0.07, { seg: 8 });
+      k.cyl('x', 0.04, 0.05, blk, x + e * 0.06, y - 0.19, z, { seg: 12, r2: 0.065 });                  /* the alarm horn */
+      k.anchor('label', [x, y + 0.34, z]);
+    }
+    panel(-1, 'panel_out'); panel(1, 'panel_in');
+    k.cur = self;
+    k.anchor('label', [0, H + 0.1, 0]);
+    var l0 = lamp.color.clone(), l1 = k.col(HAZARD), e0 = lamp.emissive.clone();
+    k.state(self.id + '.alarm', 0, function (v) {
+      lamp.color.copy(l0).lerp(l1, v); lamp.emissive.copy(e0).lerp(l1, v);
+      if (lamp.userData.c0) { lamp.userData.c0.copy(lamp.color); }
+      gauge.forEach(function (g) { g.rotation.x = 0.55 - v * 1.4; });
+    });
+  });
+
+  /* the front of a gas tanker's accommodation, the cargo area ahead of it (+x): five decks that step in, the forward
+     bulkheads with fixed windows and no door or inlet, the wheelhouse with open bridge wings, the funnel behind it, a side
+     door (frame, sill, canopy) set back from the forward end by "setback" (5 m), louvred air intakes on the sides set
+     back further with their closing flaps, and a vent outlet. size [along, h, breadth] (16, 14, 24); decks (5); at = the
+     base's centre. Sub-parts: front, doors, intake, vent. The state "<id>.closed" (0..1) swings the flaps shut (0 = open) */
+  define('deckhouse_front', function (k, p) {
+    var self = k.cur, s = p.size || [16, 14, 24], L = s[0], H = s[1], B = s[2], n = num(p.decks, 5), dh = H / n, i, j, sb = num(p.setback, 5);
+    var body = M(k, p, 'accommodation'), win = k.mat('window'), dark = k.mat('steel_dark'), ste = k.mat('steel'), blk = k.mat('steel_black');
+    function sub(nm) { k.cur = self; return k.sub(subId(k, p, nm), { pick: true }); }
+    /* the decks step in: each is a little shorter forward and narrower than the one under it, the aft end stays square */
+    var FL = [], BW = [], wsd = [], wfw = [], rail = [], lp = [];
+    for (i = 0; i < n; i++) {
+      var Li = L * (1 - 0.085 * i), Bi = B * (1 - 0.06 * i), xc = -L / 2 + Li / 2, y0 = i * dh;
+      FL.push(-L / 2 + Li); BW.push(Bi);
+      k.box(Li, dh, Bi, body, xc, y0 + dh / 2, 0);
+      k.box(Li + 0.5, 0.12, Bi + 0.5, ste, xc + 0.1, y0 + dh + 0.06, 0);                               /* the deck's edge */
+      rail.push(-L / 2, y0 + dh + 0.6, Bi / 2 + 0.2, -L / 2 + Li + 0.3, y0 + dh + 0.6, Bi / 2 + 0.2, -L / 2, y0 + dh + 0.6, -Bi / 2 - 0.2, -L / 2 + Li + 0.3, y0 + dh + 0.6, -Bi / 2 - 0.2,
+        -L / 2 + Li + 0.3, y0 + dh + 0.6, -Bi / 2 - 0.2, -L / 2 + Li + 0.3, y0 + dh + 0.6, Bi / 2 + 0.2);
+      for (j = -L / 2 + 1.2; j < -L / 2 + Li - 0.8; j += 1.7) {
+        if (!(i === 0 && Math.abs(j - (L / 2 - sb)) < 1.6) && !(i === 1 && Math.abs(j - (L / 2 - sb - 3.4)) < 1.6)) { wsd.push([j, y0 + dh * 0.58, Bi / 2 + 0.02], [j, y0 + dh * 0.58, -Bi / 2 - 0.02]); }
+      }
+      for (j = -Bi / 2 + 1.4; j < Bi / 2 - 1.0; j += 2.2) { wfw.push([-L / 2 + Li + 0.06, y0 + dh * 0.58, j]); }
+    }
+    k.lines(rail, '#9aa6b1');
+    k.many(new T.BoxGeometry(0.9, dh * 0.34, 0.04), win, wsd, { cast: false });
+    sub('front');
+    FL.forEach(function (x, q) { k.box(0.04, dh, BW[q], k.mat('accommodation'), x + 0.02, q * dh + dh / 2, 0, { cast: false }); });
+    k.many(new T.BoxGeometry(0.04, dh * 0.34, 1.2), win, wfw, { cast: false });
+    k.anchor('label', [FL[1], dh * 1.5, BW[1] * 0.25]);
+    k.cur = self;
+    var wh = dh * 1.1, wx = -L / 2 + (FL[n - 1] + L / 2) / 2, wl = FL[n - 1] + L / 2 + 0.8, wb = BW[n - 1];
+    k.box(wl, wh, wb, body, wx + 0.3, H + wh / 2, 0);                                                   /* the wheelhouse */
+    k.box(0.06, wh * 0.42, wb * 0.98, win, wx + 0.3 + wl / 2 + 0.02, H + wh * 0.6, 0, { cast: false });
+    k.box(wl + 0.6, 0.14, wb + 0.6, ste, wx + 0.3, H + wh + 0.07, 0);
+    [-1, 1].forEach(function (e) {                                                                      /* the bridge wings, open, with rails */
+      k.box(wl * 0.5, 0.12, 3.0, ste, wx + 0.3 + wl * 0.2, H + 0.06, e * (wb / 2 + 1.5));
+      k.box(wl * 0.5, 0.9, 0.05, ste, wx + 0.3 + wl * 0.2, H + 0.55, e * (wb / 2 + 3.0));
+      k.box(wl * 0.5, 1.1, 0.05, win, wx + 0.3 + wl * 0.2, H + 0.7, e * (wb / 2 + 0.02), { cast: false });
+    });
+    var fx = -L / 2 + 3.2, fz = 0, fh = 4.2;                                                           /* the funnel, behind the wheelhouse */
+    k.box(3.6, fh, 3.0, k.mat({ color: '#9a3a2f', rough: 0.6, metal: 0.2 }), fx, H + wh + fh / 2, fz);
+    k.box(3.7, 0.5, 3.1, k.mat('steel_black'), fx, H + wh + fh + 0.25, fz);
+    k.box(3.62, 0.5, 3.02, k.mat('yellow'), fx, H + wh + fh * 0.55, fz);
+    sub('doors');
+    [[1, 'a'], [-1, 'b']].forEach(function (c) {                                                          /* side doors, "setback" from the forward end */
+      var z = BW[0] / 2 * c[0], dx = L / 2 - sb;
+      k.box(1.9, 2.8, 0.1, k.mat('yellow'), dx, 1.4, z + c[0] * 0.05);                                   /* the frame, high sill and canopy */
+      k.box(1.4, 2.3, 0.16, dark, dx, 1.45, z + c[0] * 0.1);
+      k.box(1.7, 0.1, 0.8, ste, dx, 2.65, z + c[0] * 0.4);
+      k.box(1.5, 0.35, 0.3, ste, dx, 0.18, z + c[0] * 0.15);
+      k.box(0.1, 0.2, 0.1, k.mat('red'), dx + 0.4, 1.4, z + c[0] * 0.2);
+    });
+    k.box(0.12, 2.2, 1.2, dark, -L / 2 - 0.06, 1.2, 0);                                                    /* and one in the aft end */
+    k.anchor('label', [L / 2 - sb, 2.9, BW[0] / 2 + 0.3]);
+    sub('intake');
+    var ix = FL[1] - 3.4, iy = dh + 0.8, ih = 2.0, iw = 3.2, flaps = [];                                  /* the louvred intakes on the sides, set back */
+    [1, -1].forEach(function (e) {
+      var zz = BW[1] / 2 * e, lv = [];
+      k.box(iw, ih, 0.3, k.mat('steel_mid'), ix, iy + ih / 2, zz + e * 0.15);
+      for (j = 0; j < 7; j++) { lv.push([ix, iy + 0.2 + j * 0.2, zz + e * 0.32]); }
+      k.many(new T.BoxGeometry(iw * 0.9, 0.07, 0.08), blk, lv, { cast: false });
+      var fl = k.push([ix, iy + ih + 0.05, zz + e * 0.4]);                                                /* the closing flap, hinged at its top edge */
+      k.box(iw, ih, 0.07, k.mat('red'), 0, -ih / 2, 0, { keep: true });
+      k.pop();
+      flaps.push([fl, e]);
+    });
+    k.anchor('label', [ix, iy + ih + 0.4, BW[1] / 2 + 0.4]);
+    sub('vent');
+    var vx = -L / 2 + 7.0, vz = -BW[n - 1] * 0.3;
+    k.cyl('y', 0.28, 1.8, ste, vx, H + 0.9, vz, { seg: 16 });
+    k.add(new T.SphereGeometry(0.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), dark, vx, H + 1.8, vz);
+    k.cyl('y', 0.4, 0.06, ste, vx, H + 1.8, vz, { seg: 16 });
+    k.anchor('label', [vx, H + 2.3, vz]);
+    k.cur = self;
+    k.anchor('label', [0, H + wh + fh + 0.6, 0]);
+    k.state(self.id + '.closed', 0, function (v) { flaps.forEach(function (f) { f[0].rotation.x = f[1] * (1 - v) * 1.25 * -1; }); });
+  });
+
+  /* a cross-section of a gas carrier's hold, cut through hull and insulation, showing what carries the cargo's load. kind
+     "membrane" (thin membrane on insulation on the inner hull: the hull carries the load), "semi_membrane" (flat sides
+     as the membrane, rounded self-supporting corners with a gap behind them), "independent" (a self-supporting tank
+     with its own insulation, on chocks in the hold space) or "integral" (the cargo against the hull's own plating and
+     stiffeners). size [breadth, depth, slice] (24, 16, 2.4); fill (0.55) the liquid's level. The layers are drawn
+     several times thicker than true. at = the keel on the centre line. Sub-parts: hull, insulation, barrier, membrane,
+     tank, supports, liquid; look from +x (az 90) */
+  define('tank_system', function (k, p) {
+    var self = k.cur, s = p.size || [24, 16, 2.4], B = s[0], H = s[1], X = s[2], kind = p.kind || 'membrane', fill = num(p.fill, 0.55);
+    var wt = num(p.wing, 2.2), db = num(p.bottom, 2.4), top = 1.0, c0 = 3.0, tH = 0.3, i, j;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    function ch(hw, y0, y1, c) { return [[-hw + c, y0], [hw - c, y0], [hw, y0 + c], [hw, y1 - c], [hw - c, y1], [-hw + c, y1], [-hw, y1 - c], [-hw, y0 + c]]; }
+    function insetCh(o, d) { return ch(o.hw - d, o.y0 + d, o.y1 - d, Math.max(0.05, o.c - d * 0.5858)); }
+    function rr(hw, y0, y1, r) {
+      var pts = [], a, cx = [[hw - r, y0 + r, -90], [hw - r, y1 - r, 0], [-hw + r, y1 - r, 90], [-hw + r, y0 + r, 180]];
+      cx.forEach(function (c) { for (a = 0; a <= 8; a++) { var t = (c[2] + a * 90 / 8) * Math.PI / 180; pts.push([c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]); } });
+      return pts;
+    }
+    function shp(pts, holes) {
+      var sh = new T.Shape(); pts.forEach(function (q, n) { if (n) { sh.lineTo(q[0], q[1]); } else { sh.moveTo(q[0], q[1]); } });
+      (holes || []).forEach(function (h) { var pa = new T.Path(); h.forEach(function (q, n) { if (n) { pa.lineTo(q[0], q[1]); } else { pa.moveTo(q[0], q[1]); } }); sh.holes.push(pa); });
+      return sh;
+    }
+    function ext(sh, depth, m, x0, o) {
+      var g = new T.ExtrudeGeometry(sh, { depth: depth, bevelEnabled: false, curveSegments: 12 });
+      g.rotateY(Math.PI / 2); g.translate(x0 - depth / 2, 0, 0);
+      return k.add(g, m, 0, 0, 0, o);
+    }
+    var outer = [[-B / 2 + 3, 0], [B / 2 - 3, 0], [B / 2, 3], [B / 2, H], [-B / 2, H], [-B / 2, 3]];
+    var outerIn = ch(B / 2 - 0.35, 0.35, H - 0.35, 3); outerIn[4][1] = H - 0.35; outerIn[5][1] = H - 0.35;
+    var inn = { hw: B / 2 - wt, y0: db, y1: H - top, c: c0 }, cavH = ch(inn.hw, inn.y0, inn.y1, inn.c), c1o = { hw: inn.hw - tH, y0: db + tH, y1: inn.y1 - tH, c: c0 - tH * 0.5858 };
+    sub('hull');
+    var hm = k.mat('hull');
+    ext(shp(outer, [outerIn]), X, hm, 0);                                                               /* the outer shell and deck */
+    ext(shp(cavH, [ch(c1o.hw, c1o.y0, c1o.y1, c1o.c)]), X, hm, 0);                                       /* the inner hull */
+    ext(shp(outerIn, [cavH]), 0.05, k.mat('frame'), -X / 2 + 0.03);                                      /* a web frame behind, seen through the wings */
+    k.anchor('label', [B / 2 - 0.3, H * 0.6, 0]);
+    var cav = ch(c1o.hw, c1o.y0, c1o.y1, c1o.c);
+    function layer(id, from, d, mat, sh0) {
+      var o2 = { hw: from.hw - d, y0: from.y0 + d, y1: from.y1 - d, c: Math.max(0.05, from.c - d * 0.5858) };
+      return o2;
+    }
+    var cur = c1o, liqPoly;
+    function ringOf(o1, o2, m) { return ext(shp(ch(o1.hw, o1.y0, o1.y1, o1.c), [ch(o2.hw, o2.y0, o2.y1, o2.c)]), X, m, 0); }
+    if (kind === 'membrane') {
+      var spec = [['insulation', 0.35, 'insulation'], ['barrier', 0.07, 'barrier'], ['insulation', 0.3, 'insulation'], ['membrane', 0.09, 'membrane']], q;
+      spec.forEach(function (l, n) {
+        sub(l[0]);
+        var nx = layer(l[0], cur, l[1]); ringOf(cur, nx, k.mat(l[2])); cur = nx;
+        k.anchor('label', [cur.hw + l[1] / 2, (cur.y0 + cur.y1) / 2, 0]);
+      });
+      liqPoly = ch(cur.hw, cur.y0, cur.y1, cur.c);
+    } else if (kind === 'semi_membrane') {
+      sub('insulation');
+      var ni =layer('i', cur, 1.0); ringOf(cur, ni, k.mat('insulation')); cur = ni;
+      k.anchor('label', [cur.hw + 0.5, (cur.y0 + cur.y1) / 2, 0]);
+      sub('membrane');
+      var rt = 0.14, R0 = 5.2, ro = rr(cur.hw, cur.y0, cur.y1, R0), rin = rr(cur.hw - rt, cur.y0 + rt, cur.y1 - rt, R0 - rt);
+      ext(shp(ro, [rin]), X, k.mat('membrane'), 0);
+      k.anchor('label', [cur.hw * 0.7, cur.y1 * 0.97, 0]);
+      liqPoly = rin;
+    } else if (kind === 'independent') {
+      var gap = { hw: cur.hw - 1.7, y0: cur.y0 + 1.5, y1: cur.y1 - 1.5, c: 3.0 };
+      sub('insulation');
+      var ti = layer('t', gap, 0.55); ringOf(gap, ti, k.mat('insulation'));
+      k.anchor('label', [gap.hw - 0.2, (gap.y0 + gap.y1) / 2, 0]);
+      sub('tank');
+      var ts = layer('s', ti, 0.3); ringOf(ti, ts, k.mat('shell'));
+      k.anchor('label', [ti.hw - 0.1, ti.y1 * 0.75, 0]);
+      sub('supports');
+      var sm = k.mat('saddle'), cx = [-3.6, 3.6];
+      cx.forEach(function (x) {
+        k.box(X * 0.55, gap.y0 - cur.y0, 1.7, sm, 0, (cur.y0 + gap.y0) / 2, x);                          /* the bottom chocks */
+        k.box(X * 0.55, cur.y1 - gap.y1, 1.7, sm, 0, (cur.y1 + gap.y1) / 2, x * 0.7);                    /* the top keys */
+      });
+      k.box(X * 0.55, 1.7, cur.hw - gap.hw, sm, 0, (cur.y0 + cur.y1) / 2 - 1, (cur.hw + gap.hw) / 2);   /* the side chocks */
+      k.box(X * 0.55, 1.7, cur.hw - gap.hw, sm, 0, (cur.y0 + cur.y1) / 2 - 1, -(cur.hw + gap.hw) / 2);
+      k.anchor('label', [0, (cur.y0 + gap.y0) / 2, 3.6]);
+      liqPoly = ch(ts.hw, ts.y0, ts.y1, ts.c);
+    } else {
+      sub('hull');
+      var st = [];
+      for (j = 0; j < 5; j++) { st.push([-cur.hw + 0.1, cur.y0 + cur.c + 0.5 + j * 1.9], [cur.hw - 0.1, cur.y0 + cur.c + 0.5 + j * 1.9]); }
+      for (j = -3; j <= 3; j++) { st.push([j * 2.6, cur.y0 + 0.1]); }
+      k.many(new T.BoxGeometry(0.5, 0.3, 0.2), k.mat('steel'), st.map(function (q2, n) {
+        var side = Math.abs(q2[0]) > cur.hw - 0.2;
+        return { at: [0, q2[1] + (side ? 0 : 0.15), q2[0] + (side ? (q2[0] < 0 ? 0.15 : -0.15) : 0)], s: side ? [1, 0.7, 1.1] : [1, 1, 1] };
+      }));
+      liqPoly = cav;
+    }
+    k.cur = self;
+    sub('liquid');
+    var lvl = liqPoly.reduce(function (a, q) { return Math.min(a, q[1]); }, 1e9) + fill * (liqPoly.reduce(function (a, q) { return Math.max(a, q[1]); }, -1e9) - liqPoly.reduce(function (a, q) { return Math.min(a, q[1]); }, 1e9));
+    var out = [];
+    liqPoly.forEach(function (a, n) {
+      var b = liqPoly[(n + 1) % liqPoly.length], ina = a[1] <= lvl, inb = b[1] <= lvl;
+      if (ina) { out.push(a); }
+      if (ina !== inb) { var tt = (lvl - a[1]) / (b[1] - a[1]); out.push([a[0] + (b[0] - a[0]) * tt, lvl]); }
+    });
+    if (out.length > 2) { ext(shp(out), X * 0.98, k.mat('lng', { opacity: 0.85 }), 0, { cast: false }); }
+    k.anchor('label', [0, lvl * 0.7, 0]);
+    k.cur = self;
+    k.anchor('label', [0, H + 0.3, 0]);
+  });
+
+  /* -------------------------------------------------------------------- safety and fire (kit parts, batch 1) */
+  /* a pilot-operated relief valve, cut open (a tank relief valve): the main valve - inlet below, outlet to +x, a seat, a
+     piston under a dome - and the pilot on top with its spring and setter cap, the sensing line from the inlet and the
+     line to the dome. at = the inlet flange's underside; cut (default true) takes the front half away; the state
+     "<id>.open" (0..1) lifts the piston, the pilot's stem and the setter */
+  define('pilot_relief_valve', function (k, p) {
+    var self = k.cur, clip = p.cut === false ? null : [k.clip([0, 0, -1], 0)], ex = clip ? { clip: clip } : null;
+    var body = M(k, p, 'steel_mid', ex), fl = k.mat('flange', ex), dark = k.mat('steel_dark'), mid = k.mat('steel_mid');
+    var ste = k.mat('steel'), tube = k.mat('pipe'), lift = num(p.lift, 0.07), i;
+    k.cyl('y', 0.23, 0.04, fl, 0, 0.02, 0, { seg: 28 });                                        /* inlet flange */
+    k.cyl('y', 0.15, 0.1, body, 0, 0.09, 0, { seg: 24, open: true });                           /* inlet neck */
+    k.cyl('y', 0.21, 0.3, body, 0, 0.29, 0, { seg: 28, open: true });                           /* body */
+    k.cyl('x', 0.17, 0.34, body, 0.3, 0.2, 0, { seg: 24, open: true });                         /* outlet branch */
+    k.cyl('x', 0.25, 0.04, fl, 0.48, 0.2, 0, { seg: 28 });                                      /* outlet flange */
+    k.cyl('y', 0.26, 0.04, fl, 0, 0.46, 0, { seg: 28 });                                        /* cover flange */
+    var dg = new T.SphereGeometry(0.21, 28, 8, 0, Math.PI * 2, 0, Math.PI / 2); dg.scale(1, 0.4, 1);
+    k.add(dg, body, 0, 0.46, 0);                                                                /* the dome cover */
+    k.cyl('y', 0.13, 0.05, dark, 0, 0.17, 0, { seg: 24, open: true });                          /* the seat ring */
+    for (i = 0; i < 12; i++) {
+      var a = i / 12 * Math.PI * 2;
+      k.ball(0.012, ste, Math.cos(a) * 0.235, 0.46, Math.sin(a) * 0.235, { seg: 6 });          /* cover bolts */
+    }
+    var mv = k.push([0, 0, 0]);                                                                 /* what lifts */
+    k.cyl('y', 0.185, 0.03, dark, 0, 0.255, 0, { seg: 28, keep: true });                        /* piston / diaphragm */
+    k.cyl('y', 0.14, 0.05, mid, 0, 0.215, 0, { seg: 24, keep: true });                          /* its seat disc */
+    k.cyl('y', 0.025, 0.16, ste, 0, 0.33, 0, { seg: 10, keep: true });                          /* stem */
+    k.pop();
+    var pl = k.push([0, 0, 0]);                                                                 /* the pilot's moving end */
+    k.cyl('y', 0.012, 0.2, ste, 0, 0.68, 0, { seg: 8, keep: true });
+    k.cyl('y', 0.035, 0.012, dark, 0, 0.62, 0, { seg: 14, keep: true });
+    k.pop();
+    k.cyl('y', 0.075, 0.1, body, 0, 0.55, 0, { seg: 20, open: true });                          /* pilot body */
+    k.cyl('y', 0.095, 0.03, fl, 0, 0.5, 0, { seg: 20 });
+    k.cyl('y', 0.05, 0.24, body, 0, 0.72, 0, { seg: 16, open: true });                          /* the spring housing */
+    for (i = 0; i < 8; i++) { k.ring('y', 0.032, 0.006, ste, 0, 0.62 + i * 0.026, 0, { seg: 10 }); }   /* the spring */
+    var cap = k.push([0, 0, 0]);
+    k.cyl('y', 0.04, 0.06, dark, 0, 0.87, 0, { seg: 8, keep: true });                           /* setter cap */
+    k.cyl('y', 0.025, 0.03, mid, 0, 0.915, 0, { seg: 6, keep: true });
+    k.pop();
+    k.box(0.05, 0.012, 0.05, k.mat('amber'), 0.07, 0.79, 0.0);                                  /* the seal */
+    k.run([[-0.2, 0.09, 0.1], [-0.34, 0.09, 0.1], [-0.34, 0.54, 0.1], [-0.07, 0.54, 0.1]], 0.012, tube);   /* sensing line */
+    k.run([[0.07, 0.52, 0.1], [0.13, 0.52, 0.1], [0.13, 0.46, 0.1], [0.04, 0.46, 0.1], [0.04, 0.4, 0.05]], 0.011, tube);   /* line to the dome */
+    k.cyl('y', 0.025, 0.07, dark, -0.34, 0.3, 0.1, { seg: 12 });                                /* the check valve */
+    k.cone([-0.34, 0.275, 0.1], [0, -1, 0], 0.02, 0.04, k.mat('steel_black'));
+    k.run([[0.07, 0.62, 0.09], [0.2, 0.62, 0.09], [0.2, 0.3, 0.09], [0.3, 0.3, 0.09]], 0.011, tube);       /* the pilot's exhaust to the outlet */
+    if (clip) {                                                                                 /* the cut faces */
+      k.lines([-0.21, 0.14, 0, -0.21, 0.44, 0, 0.21, 0.14, 0, 0.21, 0.44, 0, 0.14, 0.33, 0, 0.14, 0.2, 0, -0.14, 0.33, 0, -0.14, 0.2, 0], '#3f4a54');
+    }
+    k.anchor('label', [0, 0.95, 0]);
+    k.anchor('main', [0.12, 0.3, 0]);
+    k.anchor('pilot', [0, 0.72, 0]);
+    k.state(self.id + '.open', 0, function (v) {
+      mv.position.y = lift * v * 1.6; pl.position.y = lift * 0.6 * v; cap.position.y = 0;
+    });
+  });
+
+  /* a fusible plug of an ESD fire loop, cut open: the hex head, the taper thread, the tapered core of fusible alloy and
+     the air line it ends. True size (a plug is 6 cm long): draw it with "scale" ~ 14 (brass; "wall": true adds the plate). at = the plug's seat;
+     the state "<id>.melt" (0..1) melts the core away and lets a drop fall */
+  define('fusible_plug', function (k, p) {
+    var self = k.cur, clip = p.cut === false ? null : [k.clip([0, 0, -1], 0)], ex = clip ? { clip: clip } : null;
+    var brass = { color: '#b98f3a', rough: 0.4, metal: 0.8 };
+    var body = M(k, p, brass, ex), dark = k.mat({ color: '#8f6d2a', rough: 0.45, metal: 0.8 }, ex), alloy = k.mat('membrane'), ste = k.mat({ color: '#a9812f', rough: 0.4, metal: 0.8 });
+    if (p.wall) {
+      k.box(0.16, 0.012, 0.16, k.mat('steel_dark', ex), 0, 0.006, 0);                           /* the plate it screws into */
+      k.cyl('y', 0.019, 0.012, k.mat('floor_dark'), 0, 0.006, 0, { seg: 18, open: true });
+    }
+    var hx = new T.CylinderGeometry(0.02, 0.02, 0.014, 6);
+    k.add(hx, body, 0, 0.019, 0);                                                               /* hex head */
+    k.cyl('y', 0.0155, 0.026, dark, 0, -0.007, 0, { seg: 20, open: true, r2: 0.012 });          /* tapered threaded shank */
+    for (var i = 0; i < 5; i++) { k.ring('y', 0.0143 - i * 0.0007, 0.0012, ste, 0, -0.018 + i * 0.0045, 0, { seg: 14 }); }
+    k.cyl('y', 0.011, 0.012, body, 0, 0.028, 0, { seg: 14, open: true });                       /* the head's bore */
+    k.cyl('y', 0.008, 0.01, dark, 0, 0.036, 0, { seg: 12 });                                    /* the cap over the bore */
+    k.run([[0.012, 0.036, 0], [0.05, 0.036, 0], [0.07, 0.07, 0]], 0.003, k.mat('pipe'));        /* the loop's air line */
+    var core = k.push([0, 0, 0]);
+    k.cyl('y', 0.005, 0.044, alloy, 0, 0.002, 0, { seg: 12, r2: 0.0085, keep: true });          /* the fusible core */
+    k.pop();
+    var drop = k.ball(0.004, alloy, 0, -0.04, 0, { seg: 8, keep: true });
+    if (clip) { k.lines([0.0155, -0.02, 0, 0.0155, 0.026, 0, -0.0155, -0.02, 0, -0.0155, 0.026, 0], '#3f4a54'); }
+    k.anchor('label', [0, 0.07, 0]);
+    k.anchor('core', [0, 0, 0]);
+    k.state(self.id + '.melt', 0, function (v) {
+      core.scale.y = Math.max(0.02, 1 - v); core.position.y = -0.021 * v;
+      drop.visible = v > 0.05; drop.position.y = -0.03 - 0.12 * v;
+    });
+  });
+
+  /* a portable extinguisher, cut open: shell, powder (or CO2 liquid / foam), dip tube, valve head with lever and pin, hose
+     and nozzle (a horn for CO2), gauge. kind "powder" (default) / "co2" / "foam"; at = the foot; cut (default true) takes
+     the front half away; the state "<id>.use" (0..1) squeezes the lever, pulls the pin and starts the discharge */
+  define('extinguisher', function (k, p) {
+    var self = k.cur, kind = p.kind || 'powder', co2 = kind === 'co2', R = co2 ? 0.07 : 0.085, Hh = co2 ? 0.5 : 0.46;
+    var clip = p.cut === false ? null : [k.clip([0, 0, -1], 0)], ex = clip ? { clip: clip } : null;
+    var shell = M(k, p, 'red', ex), band = k.mat(kind === 'foam' ? 'insulation' : co2 ? 'steel_black' : 'engine', ex);
+    var dark = k.mat('steel_dark'), ste = k.mat('steel'), blk = k.mat('steel_black');
+    var fillM = k.mat(kind === 'foam' ? 'lng' : co2 ? 'cold' : 'trim', ex), y0 = 0.02;
+    k.cyl('y', R + 0.005, 0.025, dark, 0, y0 / 2 + 0.002, 0, { seg: 24 });                      /* foot ring */
+    k.cyl('y', R, Hh, shell, 0, y0 + Hh / 2, 0, { seg: 28, open: true });
+    k.cyl('y', R + 0.001, 0.06, band, 0, y0 + Hh * 0.68, 0, { seg: 28, open: true });           /* the colour band */
+    var bg = new T.SphereGeometry(R, 24, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bg.scale(1, 0.32, 1);
+    k.add(bg, shell, 0, y0, 0);
+    var tg = new T.SphereGeometry(R, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2); tg.scale(1, 0.5, 1);
+    k.add(tg, shell, 0, y0 + Hh, 0);                                                            /* the shoulder */
+    var top = y0 + Hh + R * 0.5, fh = Hh * (co2 ? 0.78 : 0.7);
+    k.cyl('y', R - 0.007, fh, fillM, 0, y0 + fh / 2 + 0.004, 0, { seg: 24 });                   /* what is inside */
+    if (clip) { k.box((R - 0.007) * 2, fh, 0.003, k.mat(kind === 'foam' ? 'lng' : co2 ? 'cold' : 'trim'), 0, y0 + fh / 2 + 0.004, 0); }
+    k.cyl('y', 0.008, Hh * 0.9, ste, co2 ? 0 : -0.025, y0 + Hh * 0.46, -0.012, { seg: 8 });     /* the dip tube */
+    k.cyl('y', 0.036, 0.06, dark, 0, top + 0.02, 0, { seg: 16 });                               /* the valve head */
+    k.box(0.07, 0.05, 0.05, dark, 0.02, top + 0.075, 0);
+    k.cyl('x', 0.012, 0.09, ste, 0, top + 0.07, 0, { seg: 8 });
+    k.box(0.16, 0.014, 0.034, blk, -0.05, top + 0.115, 0);                                      /* the carrying handle */
+    var lv = k.push([0.04, top + 0.075, 0]);                                                    /* the lever, turning at the head */
+    k.box(0.15, 0.014, 0.034, blk, 0.055, -0.045, 0, { keep: true });
+    k.pop();
+    var pin = k.cyl('x', 0.003, 0.05, k.mat('amber'), 0.03, top + 0.075, 0, { seg: 6, keep: true });
+    var gh = k.mat('trim');
+    if (!co2) {
+      k.cyl('z', 0.024, 0.016, dark, -0.045, top + 0.045, 0.04, { seg: 16 });                   /* the pressure gauge */
+      k.cyl('z', 0.02, 0.004, gh, -0.045, top + 0.045, 0.049, { seg: 16 });
+      k.box(0.003, 0.014, 0.003, k.mat('green'), -0.045, top + 0.045, 0.052);
+    }
+    var hp = co2 ? [[0.05, top + 0.05, 0.02], [0.11, top + 0.0, 0.06], [0.12, top - 0.2, 0.09], [0.1, y0 + 0.2, 0.1]]
+      : [[0.05, top + 0.05, 0.02], [0.12, top + 0.02, 0.07], [0.135, top - 0.18, 0.1], [0.1, y0 + 0.16, 0.1]];
+    k.tube(hp, co2 ? 0.014 : 0.01, blk, { seg: 8 });
+    var ep = hp[hp.length - 1];
+    if (co2) { k.cone([ep[0] - 0.015, ep[1] - 0.15, ep[2]], [0, -1, 0], 0.045, 0.16, blk); }  /* the horn */
+    else { k.cyl('y', 0.014, 0.06, blk, ep[0], ep[1] - 0.03, ep[2], { seg: 10, r2: 0.022 }); }
+    var spray = k.basic('#e4e9ee', 0.35), sg = new T.ConeGeometry(0.1, 0.55, 18, 1, true);
+    var sp = k.add(sg, spray, ep[0], ep[1] - 0.2, ep[2] + 0.2, { cast: false, keep: true, noPick: true });
+    sp.rotation.x = -Math.PI / 2 * 0.98; sp.visible = false;
+    if (clip) { k.lines([R, y0, 0, R, y0 + Hh, 0, -R, y0, 0, -R, y0 + Hh, 0], '#3f4a54'); }
+    k.anchor('label', [0, top + 0.22, 0]);
+    k.anchor('head', [0.02, top + 0.075, 0]);
+    k.anchor('fill', [0, y0 + fh * 0.5, 0.0]);
+    k.state(self.id + '.use', 0, function (v) {
+      lv.rotation.z = -0.35 * v; pin.visible = v < 0.2; sp.visible = v > 0.5;
+    });
+  });
+
+  /* a deck scupper with its plug: the deck plate with the drain opening, the pipe led overboard, the spill coaming round
+     the deck side, and the plug on its chain. at = the opening's centre in the deck's top. The state "<id>.shut" (0..1)
+     seats the plug (1, the default) or lays it beside the opening on its chain; cut (default true) opens the pipe to show
+     the tapered plug in it */
+  define('scupper_plug', function (k, p) {
+    var self = k.cur, W = num(p.w, 1.0), D = num(p.d, 0.9), r = num(p.r, 0.11), clip = p.cut === false ? null : [k.clip([0, 0, -1], 0)];
+    var ex = clip ? { clip: clip } : null, pm = k.mat('steel_dark', ex), fl = k.mat('flange', ex);
+    var sh = new T.Shape(); sh.moveTo(-W / 2, -D / 2); sh.lineTo(W / 2, -D / 2); sh.lineTo(W / 2, D / 2); sh.lineTo(-W / 2, D / 2); sh.lineTo(-W / 2, -D / 2);
+    var hole = new T.Path(); hole.absarc(0, 0, r, 0, Math.PI * 2, true); sh.holes.push(hole);
+    var dg = new T.ExtrudeGeometry(sh, { depth: 0.03, bevelEnabled: false, curveSegments: 24 });
+    dg.rotateX(Math.PI / 2);
+    k.add(dg, k.mat('deck'), 0, 0, 0);                                                          /* the deck, its top at y 0 */
+    k.cyl('y', r + 0.015, 0.4, pm, 0, -0.2, 0, { seg: 24, open: true });                        /* the scupper pipe down */
+    k.ball(r + 0.016, pm, 0, -0.4, 0, { seg: 16 });
+    k.cyl('z', r + 0.015, 0.55, pm, 0, -0.4, -0.28, { seg: 24, open: true });                   /* and out through the side */
+    k.cyl('z', r + 0.06, 0.03, fl, 0, -0.4, -0.55, { seg: 24 });
+    k.cyl('y', r + 0.05, 0.03, fl, 0, 0.0, 0, { seg: 24, open: true });                         /* the rim on the deck */
+    var cm = k.mat('steel_mid'), ch0 = 0.24, cz = -(D / 2 - 0.08);                              /* the spill coaming: three sides, with its toe */
+    k.box(W, ch0, 0.025, cm, 0, ch0 / 2, cz); k.box(0.025, ch0, D - 0.1, cm, -W / 2 + 0.03, ch0 / 2, 0.05); k.box(0.025, ch0, D - 0.1, cm, W / 2 - 0.03, ch0 / 2, 0.05);
+    k.box(W, 0.03, 0.08, cm, 0, 0.015, cz + 0.05);
+    k.ring('x', 0.025, 0.007, k.mat('steel'), 0.3, 0.14, cz + 0.02, { seg: 12 });                 /* the pad eye the chain hangs from */
+    var pg = k.push([0, 0, 0]);                                                                 /* the plug: a tapered rubber body, a steel cap and a T handle */
+    k.cyl('y', r * 0.78, 0.2, k.mat('rubber'), 0, -0.07, 0, { seg: 24, r2: r * 0.97, keep: true });
+    k.cyl('y', r * 1.12, 0.035, k.mat('steel_black'), 0, 0.045, 0, { seg: 24, keep: true });
+    k.cyl('y', 0.014, 0.08, k.mat('steel'), 0, 0.1, 0, { seg: 8, keep: true });
+    k.cyl('x', 0.014, 0.16, k.mat('steel'), 0, 0.145, 0, { seg: 8, keep: true });
+    k.ring('y', 0.025, 0.007, k.mat('steel'), 0, 0.1, 0.0, { seg: 12, keep: true });
+    k.pop();
+    var cA = k.tube([[0.3, 0.14, cz + 0.02], [0.24, 0.03, -0.24], [0.14, 0.04, -0.1], [0.02, 0.1, 0.0]], 0.008, k.mat('steel'), { seg: 6, keep: true });
+    var cB = k.tube([[0.3, 0.14, cz + 0.02], [0.36, 0.02, -0.3], [0.52, 0.03, -0.22], [0.5, 0.11, -0.14]], 0.008, k.mat('steel'), { seg: 6, keep: true });
+    k.cyl('y', r + 0.02, 0.01, k.mat('steel'), 0, 0.004, 0, { seg: 28, open: true });
+    if (clip) { k.lines([r + 0.015, -0.4, 0, r + 0.015, 0, 0, -r - 0.015, -0.4, 0, -r - 0.015, 0, 0], '#3f4a54'); }
+    k.anchor('label', [0, 0.3, 0]);
+    k.anchor('plug', [0, 0.0, 0]);
+    k.anchor('coaming', [0, 0.24, cz]);
+    k.state(self.id + '.shut', p.plugged === false ? 0 : 1, function (v) {
+      var on = v > 0.5;                                                                         /* seated, or lying beside the opening on its chain */
+      pg.position.set(on ? 0 : 0.42, on ? 0 : r * 0.97, on ? 0 : -0.14); pg.rotation.z = on ? 0 : -Math.PI / 2;
+      cA.visible = on; cB.visible = !on;
+    });
+  });
+
+  /* the dome of a cargo tank with what hangs inside it, cut open: the tank's crown and bottom with its pump sump, the dome
+     and cover, the deep-well pump column down to the sump, the sample tube, the temperature tubes with their sensors, the
+     spray line and its header, the stripping line from the sump and the puddle-heat coil. Sub-parts: dome, column, spray,
+     sample, temp, stripping, puddle, sump. at = the dome's centre line on the tank's crown (y 0 = the crown); r the tank's
+     radius (3.2), len the length of tank shown (3.6); the front half is away */
+  define('tank_internals', function (k, p) {
+    var self = k.cur, R = num(p.r, 3.2), L = num(p.len, 3.6), clip = [k.clip([0, 0, -1], 0)], ex = { clip: clip };
+    var shell = M(k, p, 'shell', ex), fl = k.mat('flange', ex), ringM = k.mat('ring', ex), dark = k.mat('steel_dark'), ste = k.mat('steel');
+    var pm = k.mat('pipe'), gm = k.mat('gas'), dm = k.mat('steel_mid'), blk = k.mat('steel_black'), i, y;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    var ybot = -2 * R, gap = 0.2, c1 = new T.CylinderGeometry(R, R, L, 56, 1, true, Math.PI / 2 + gap, Math.PI * 2 - 2 * gap);
+    c1.rotateZ(Math.PI / 2); k.add(c1, shell, 0, -R, 0);                                        /* the tank's wall (a gap at the dome) */
+    [-L / 2, L / 2].forEach(function (x) { k.ring('x', R, 0.035, ringM, x, -R, 0, { seg: 56 }); });
+    k.lines([-L / 2, 0, 0, L / 2, 0, 0, -L / 2, ybot, 0, L / 2, ybot, 0], '#3f4a54');
+    sub('dome');
+    k.cyl('y', 0.62, 0.06, fl, 0, 0.03, 0, { seg: 32, open: true });                            /* the dome's foot ring */
+    k.cyl('y', 0.55, 1.0, shell, 0, 0.5, 0, { seg: 32, open: true });
+    k.cyl('y', 0.7, 0.07, fl, 0, 1.04, 0, { seg: 36 });                                         /* the cover */
+    for (i = 0; i < 14; i++) { var a = i / 14 * Math.PI * 2; k.cyl('y', 0.018, 0.05, ste, Math.cos(a) * 0.64, 1.1, Math.sin(a) * 0.64, { seg: 6 }); }
+    [[0.8, 1, gm], [0.45, 1, pm], [0.8, -1, pm], [0.45, -1, pm]].forEach(function (c) {         /* the nozzles: vapour, liquid out, spray, gauge */
+      var x0 = c[1] * 0.45, x1 = c[1] * 1.0;
+      k.cyl('x', 0.07, 0.6, c[2], (x0 + x1) / 2 + c[1] * 0.0, c[0], -0.3, { seg: 14 });
+      k.cyl('x', 0.12, 0.04, fl, x1, c[0], -0.3, { seg: 16 });
+    });
+    k.anchor('label', [-0.5, 0.62, -0.23]);                                                     /* inside the dome's back wall (the front is cut), clear of the column */
+    sub('column');
+    var yp = ybot - 0.35;
+    k.cyl('y', 0.2, 1.1 - yp, k.mat('yellow'), 0, (1.1 + yp) / 2, 0, { seg: 20 });
+    k.cyl('y', 0.3, 0.6, k.mat('yellow'), 0, 1.45, 0, { seg: 20 });                             /* the motor on top */
+    k.cyl('y', 0.34, 0.05, dark, 0, 1.2, 0, { seg: 20 });
+    k.cone([0, yp - 0.02, 0], [0, -1, 0], 0.28, 0.16, dark);                                    /* the suction bell */
+    k.anchor('label', [0, 1.8, 0]);
+    sub('sample');
+    k.cyl('y', 0.02, 1.0 - ybot * 0.55 + 0.4, ste, 0.32, (1.4 + ybot * 0.55) / 2 + 0.0, 0.25, { seg: 8 });   /* in front of the pump column */
+    k.cyl('y', 0.05, 0.1, dark, 0.32, 1.15, 0.25, { seg: 10 });
+    k.box(0.1, 0.07, 0.07, dm, 0.32, 1.2, 0.25);
+    k.anchor('label', [0.32, 1.225, 0.25]);
+    sub('temp');
+    var ty = ybot * 0.78;
+    k.cyl('y', 0.025, 1.3 - ty, ste, 0.42, (1.3 + ty) / 2, -0.12, { seg: 8 });
+    k.box(0.12, 0.1, 0.1, k.mat('engine'), 0.42, 1.2, -0.12);
+    [0.25, 0.55, 0.78].forEach(function (f) { k.ball(0.055, k.mat('engine'), 0.42, ybot * f, -0.12, { seg: 10 }); });
+    k.ball(0.055, k.mat('engine'), 0.42, ty, -0.12, { seg: 10 });
+    k.anchor('label', [0.42, ybot * 0.55, -0.12]);
+    sub('spray');
+    var hy = -0.55;
+    k.run([[-0.45, 0.8, -0.3], [-0.25, 0.8, -0.4], [-0.25, hy, -0.4]], 0.05, pm);
+    k.cyl('x', 0.045, L - 0.4, pm, 0, hy, -0.4, { seg: 12 });                                   /* the spray header along the crown */
+    var nz = [];
+    for (i = 0; i < 9; i++) { nz.push([-L / 2 + 0.4 + i * (L - 0.8) / 8, hy - 0.08, -0.4]); }
+    k.many(new T.ConeGeometry(0.045, 0.12, 8), k.mat('steel_mid'), nz);
+    k.anchor('label', [-L / 2 + 0.6, hy, -0.4]);
+    sub('stripping');
+    var sx = 0.3, sz = -0.35;
+    k.run([[sx, ybot - 0.3, sz], [sx, 0.45, sz], [0.45, 0.45, sz]], 0.04, pm);
+    k.cone([sx, ybot - 0.3, sz], [0, -1, 0], 0.09, 0.1, pm);                                    /* the bell mouth in the sump */
+    k.anchor('label', [sx, ybot * 0.3, sz]);
+    sub('puddle');
+    k.ring('y', 0.34, 0.022, k.mat('red'), 0, ybot - 0.12, 0, { seg: 24 });                     /* the coil that heats the puddle */
+    k.run([[0.34, ybot - 0.12, 0], [0.34, ybot * 0.5, -0.2], [0.34, 0.4, -0.55]], 0.022, k.mat('red'));
+    k.anchor('label', [0.34, ybot - 0.12, 0]);
+    sub('sump');
+    k.cyl('y', 0.55, 0.55, shell, 0, ybot - 0.27, 0, { seg: 28, open: true });
+    k.cyl('y', 0.55, 0.04, fl, 0, ybot - 0.56, 0, { seg: 28 });
+    k.cyl('y', 0.52, 0.4, k.mat('lng', { opacity: 0.7, clip: clip }), 0, ybot - 0.3, 0, { seg: 24 });
+    k.box(1.04, 0.4, 0.004, k.mat('lng', { opacity: 0.8 }), 0, ybot - 0.3, 0);
+    k.lines([0.55, ybot, 0, 0.55, ybot - 0.55, 0, -0.55, ybot, 0, -0.55, ybot - 0.55, 0], '#3f4a54');
+    k.anchor('label', [0.4, ybot - 0.3, 0]);
+    k.cur = self;
+    k.anchor('label', [0, 1.8, 0]);
+  });
+
+  /* a fixed water spray system: a header with nozzles over what it wets, and the spray itself. kind "line" (default, over
+     a manifold: len 8, along x) or "ring" (round a tank dome: r 1.6). h = the header's height over the deck (2.6); n nozzles;
+     at = the header's centre on the deck. The state "<id>.on" lets the spray run */
+  define('water_spray_system', function (k, p) {
+    var self = k.cur, ring = p.kind === 'ring', h = num(p.h, 2.6), pm = k.mat('pipe'), dk = k.mat('steel_dark'), i;
+    var nz = [], posts = [], len = num(p.len, 8), R = num(p.r, 1.6), N, a;
+    if (ring) {
+      N = Math.max(4, Math.round(num(p.n, 8)));
+      var pts = [];
+      for (i = 0; i <= 28; i++) { a = i / 28 * Math.PI * 2; pts.push([Math.cos(a) * R, h, Math.sin(a) * R]); }
+      k.run(pts, 0.05, pm, { seg: 10 });
+      for (i = 0; i < N; i++) { a = i / N * Math.PI * 2; nz.push([Math.cos(a) * R, h - 0.14, Math.sin(a) * R]); }
+      var pb = num(p.post_base, 0), fd = p.feed || [-R - 0.9, 0], fa = Math.atan2(fd[1], fd[0]);
+      [0, 2.1, 4.2].forEach(function (b) { k.cyl('y', 0.03, h - pb, dk, Math.cos(b) * R, (h + pb) / 2, Math.sin(b) * R, { seg: 8 }); });
+      k.run([[R * Math.cos(fa), h, R * Math.sin(fa)], [fd[0], h, fd[1]], [fd[0], 0, fd[1]]], 0.06, pm);
+      k.cyl('y', 0.11, 0.4, dk, fd[0], 1.1, fd[1], { seg: 14 });                                /* the deluge valve at the foot of the riser */
+      k.cyl('y', 0.05, 0.3, k.mat('red'), fd[0], 1.45, fd[1], { seg: 10 });
+    } else {
+      N = Math.max(2, Math.round(num(p.n, Math.round(len / 1.2) + 1)));
+      k.cyl('x', 0.05, len, pm, 0, h, 0, { seg: 12 });
+      k.cyl('x', 0.085, 0.04, k.mat('flange'), -len / 2, h, 0, { seg: 14 });
+      for (i = 0; i < N; i++) { nz.push([-len / 2 + 0.3 + i * (len - 0.6) / (N - 1), h - 0.14, 0]); }
+      [-len / 2 + 0.2, 0, len / 2 - 0.2].forEach(function (x) {
+        k.cyl('y', 0.03, h, dk, x, h / 2, -0.1, { seg: 8 });
+        k.box(0.3, 0.02, 0.3, dk, x, 0.01, -0.1);
+        k.box(0.1, 0.03, 0.14, dk, x, h - 0.07, -0.05);
+      });
+      k.run([[-len / 2 - 0.9, 0, 0], [-len / 2 - 0.9, h, 0], [-len / 2, h, 0]], 0.06, pm);
+      k.cyl('y', 0.11, 0.4, dk, -len / 2 - 0.9, 1.1, 0, { seg: 14 });                           /* the deluge valve */
+      k.cyl('y', 0.05, 0.3, k.mat('red'), -len / 2 - 0.9, 1.45, 0, { seg: 10 });
+    }
+    var stubs = nz.map(function (q) { return [q[0], q[1] + 0.08, q[2]]; });
+    k.many(new T.CylinderGeometry(0.018, 0.018, 0.16, 8), pm, stubs);
+    k.many(new T.CylinderGeometry(0.03, 0.045, 0.06, 10), dk, nz);
+    k.many(new T.ConeGeometry(0.05, 0.03, 10), k.mat('steel'), nz.map(function (q) { return [q[0], q[1] - 0.045, q[2]]; }));
+    var drop = num(p.drop, h - 0.2), rb = Math.min(1.3, drop * 0.45);
+    var cg = new T.ConeGeometry(rb, drop, 20, 1, true);                    /* narrow at the nozzle, wide where it wets */
+    var fan = k.many(cg, k.basic('#bfe0f2', 0.16), nz.map(function (q) { return [q[0], q[1] - drop / 2, q[2]]; }), { cast: false });
+    fan.userData.noPick = true; fan.castShadow = false;
+    var nd = 14, dm = new T.Object3D(), ph = [], seed = 7;
+    for (i = 0; i < nz.length * nd; i++) { seed = (seed * 1664525 + 1013904223) % 4294967296; ph.push([seed / 4294967296, ((seed >>> 8) % 1000) / 1000 * 6.283, 0.35 + ((seed >>> 4) % 650) / 1000]); }
+    var dp = new T.InstancedMesh(k.track(new T.SphereGeometry(0.035, 6, 4)), k.basic('#e8f4fb', 0.9), nz.length * nd);
+    dp.userData.noPick = true; dp.renderOrder = 9; k.g.add(dp); k.S.disposeLater.push(dp);
+    function place(t) {
+      var j, q, s, f;
+      for (j = 0; j < nz.length; j++) {
+        for (q = 0; q < nd; q++) {
+          f = ph[j * nd + q]; s = (f[0] + t * 0.8) % 1;
+          dm.position.set(nz[j][0] + Math.cos(f[1]) * rb * f[2] * s, nz[j][1] - s * drop, nz[j][2] + Math.sin(f[1]) * rb * f[2] * s);
+          dm.scale.set(1, 1 + s, 1); dm.updateMatrix(); dp.setMatrixAt(j * nd + q, dm.matrix);
+        }
+      }
+      dp.instanceMatrix.needsUpdate = true;
+    }
+    place(0);
+    k.state(self.id + '.on', 0, function (v) { fan.visible = v > 0.5; dp.visible = v > 0.5; });
+    k.anim(self.id, function (t, on) {
+      if (!on) { fan.visible = false; dp.visible = false; return false; }
+      fan.visible = true; dp.visible = true; place(reduce ? 0 : t);
+      return !reduce;
+    });
+    k.anchor('label', [ring ? R : len / 2 - 0.2, h + 0.1, 0]);
+  });
+
+  /* the cargo control room (CCR): a cut-open room with the mimic panel on the back wall, a cargo console and a valve /
+     ballast console with their screens and chairs, the ESD panel, the fire and gas cabinet, a door. size [w, h, d]
+     (9, 3, 6); at = the floor's centre. Sub-parts: mimic, console, esd. The state "<id>.alarm" (0..1) turns the lamps red */
+  define('cargo_control_room', function (k, p) {
+    var self = k.cur, s = p.size || [9, 3, 6], W = s[0], H = s[1], D = s[2], i, blk = k.mat('steel_black'), cab = k.mat('cabinet');
+    PART.room(k, { size: s, open: 'front', glass: ['right'], frames: 0, mat: p.mat });
+    var z0 = -D / 2;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('mimic');
+    var mx = -W * 0.12, my = 1.85;
+    k.box(4.2, 1.4, 0.05, k.mat('screen'), mx, my, z0 + 0.03);
+    k.box(4.3, 0.04, 0.07, k.mat('steel'), mx, my + 0.72, z0 + 0.05); k.box(4.3, 0.04, 0.07, k.mat('steel'), mx, my - 0.72, z0 + 0.05);
+    var ln = [], gl = [], zz = z0 + 0.06, tx;
+    for (i = 0; i < 4; i++) {
+      tx = mx - 1.5 + i * 1.0;
+      ln.push(tx - 0.32, my - 0.18, zz, tx + 0.32, my - 0.18, zz, tx + 0.32, my - 0.18, zz, tx + 0.32, my + 0.22, zz, tx + 0.32, my + 0.22, zz, tx - 0.32, my + 0.22, zz, tx - 0.32, my + 0.22, zz, tx - 0.32, my - 0.18, zz);
+      gl.push(tx, my + 0.22, zz, tx, my + 0.52, zz, tx, my - 0.18, zz, tx, my - 0.5, zz);
+      k.ball(0.04, k.mat('green'), tx, my + 0.4, zz, { seg: 8 }); k.ball(0.04, k.mat('green'), tx, my - 0.36, zz, { seg: 8 });
+      k.box(0.5, 0.14, 0.01, k.mat('lng', { opacity: 0.8 }), tx, my - 0.1, zz);                  /* the level in each tank */
+    }
+    gl.push(mx - 1.5, my + 0.52, zz, mx + 1.5, my + 0.52, zz);
+    k.lines(ln, '#b7c4cf'); k.lines(gl, '#e3b023');
+    k.lines([mx - 1.5, my - 0.5, zz, mx + 1.5, my - 0.5, zz], '#5fb4ea');
+    k.anchor('label', [mx, my + 0.8, z0 + 0.06]);
+    sub('console');
+    var cz = z0 + 2.4;
+    [-1.9, 1.5].forEach(function (cx, n) {
+      var cw = n ? 2.2 : 2.8;
+      k.box(cw, 0.72, 0.9, cab, cx, 0.36, cz);
+      k.box(cw + 0.06, 0.04, 0.96, k.mat('steel'), cx, 0.74, cz);
+      var mons = n ? 2 : 3;
+      for (i = 0; i < mons; i++) {
+        var mxx = cx + (i - (mons - 1) / 2) * 0.78;
+        k.box(0.62, 0.4, 0.04, blk, mxx, 1.08, cz - 0.15, { ry: 0 });
+        k.box(0.56, 0.34, 0.01, k.mat('screen', { emissive: '#1a5a86', emissiveIntensity: 0.7 }), mxx, 1.08, cz - 0.125, { cast: false });
+        k.cyl('y', 0.025, 0.3, blk, mxx, 0.9, cz - 0.15, { seg: 6 });
+        k.box(0.44, 0.02, 0.15, blk, mxx, 0.77, cz + 0.2);
+      }
+      for (i = 0; i < 2; i++) {                                                                  /* a chair for each console */
+        var chx = cx + (i - 0.5) * 1.0;
+        k.box(0.46, 0.07, 0.46, blk, chx, 0.5, cz + 1.0); k.box(0.46, 0.5, 0.06, blk, chx, 0.82, cz + 1.25);
+        k.cyl('y', 0.035, 0.45, k.mat('steel'), chx, 0.25, cz + 1.0, { seg: 8 });
+        k.cyl('y', 0.26, 0.04, blk, chx, 0.03, cz + 1.0, { seg: 5 });
+      }
+    });
+    k.anchor('label', [-1.9, 1.5, cz - 0.1]);
+    sub('esd');
+    var ex0 = W / 2 - 0.9, lamp = k.mat('green', { emissive: '#0a3a22', emissiveIntensity: 0.8 });
+    k.box(0.9, 1.9, 0.5, cab, ex0, 0.95, z0 + 0.3);
+    k.box(0.9, 0.18, 0.51, k.mat('red'), ex0, 1.82, z0 + 0.3, { cast: false });
+    k.box(0.8, 0.5, 0.02, k.mat('panel'), ex0, 1.4, z0 + 0.56);
+    for (i = 0; i < 6; i++) { k.ball(0.028, lamp, ex0 - 0.3 + i * 0.12, 1.5, z0 + 0.575, { seg: 8 }); }
+    for (i = 0; i < 3; i++) {
+      k.cyl('z', 0.07, 0.05, k.mat('yellow'), ex0 - 0.25 + i * 0.25, 0.9, z0 + 0.57, { seg: 18 });
+      k.cyl('z', 0.05, 0.08, k.mat('red'), ex0 - 0.25 + i * 0.25, 0.9, z0 + 0.6, { seg: 18 });
+    }
+    k.anchor('label', [ex0, 1.95, z0 + 0.3]);
+    k.cur = self;
+    k.box(0.85, 1.8, 0.4, cab, -W / 2 + 1.6, 0.9, z0 + 0.3);                                     /* the fire and gas cabinet */
+    k.box(0.86, 0.1, 0.41, k.mat('amber'), -W / 2 + 1.6, 1.62, z0 + 0.3, { cast: false });
+    k.box(0.06, 2.0, 0.9, k.mat('steel'), -W / 2 + 0.05, 1.0, D / 2 - 1.0);                      /* the door */
+    k.box(0.07, 0.1, 0.08, blk, -W / 2 + 0.09, 1.0, D / 2 - 0.65);
+    k.anchor('label', [0, H + 0.1, 0]);
+    var l0 = lamp.color.clone(), l1 = k.col(HAZARD), e0 = lamp.emissive.clone(), e1 = k.col(HAZARD);
+    k.state(self.id + '.alarm', 0, function (v) {
+      lamp.color.copy(l0).lerp(l1, v); lamp.emissive.copy(e0).lerp(e1, v);
+      if (lamp.userData.c0) { lamp.userData.c0.copy(lamp.color); }
+    });
+  });
+
+  /* the flue-gas inert gas generator (IGG), the scrubber cut open: the burner on top, the combustion chamber with its
+     flue, the sprayers, the demister, the water seal below; the gas goes through the blower, the cooler / dryer, two check
+     valves and a flange; an oxygen analyser samples the line. Gas flows +x. Sub-parts: scrubber, burner, seal, blower,
+     cooler, analyser. kind "dry_air": a dry-air plant instead (compressor, receiver, two desiccant towers, dew-point
+     meter). at = the unit's base centre; the state "<id>.on" lights the flame and runs the sprayers */
+  define('inert_gas_generator', function (k, p) {
+    var self = k.cur, dry = p.kind === 'dry_air', dark = k.mat('steel_dark'), ste = k.mat('steel'), pm = k.mat('pipe'), cab = k.mat('cabinet');
+    var blk = k.mat('steel_black'), found = k.mat('foundation'), i, mid = k.mat('steel_mid');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    function valve(x, y, z) {
+      k.cyl('x', 0.13, 0.3, dark, x, y, z, { seg: 14 }); k.cyl('y', 0.03, 0.28, mid, x, y + 0.2, z, { seg: 6 });
+      k.ring('y', 0.11, 0.015, k.mat('red'), x, y + 0.34, z, { seg: 14 });
+    }
+    function check(x, y, z) { k.cyl('x', 0.14, 0.34, dark, x, y, z, { seg: 14 }); k.cone([x + 0.1, y, z], [1, 0, 0], 0.07, 0.14, ste); }
+    if (dry) {
+      var tw = [[0, 0], [1.1, 0]];
+      sub('compressor');
+      k.box(1.8, 0.2, 1.1, found, -2.2, 0.1, 0); k.cyl('x', 0.38, 1.0, k.mat('engine'), -2.4, 0.65, 0, { seg: 24 });
+      k.cyl('x', 0.3, 0.8, mid, -1.7, 0.6, 0, { seg: 20 }); k.box(0.6, 0.6, 0.6, k.mat('engine_dark'), -2.9, 0.5, 0);
+      k.anchor('label', [-2.4, 0.98, 0]);
+      sub('towers');
+      tw.forEach(function (c) {
+        k.cyl('y', 0.38, 2.2, cab, c[0], 1.3, c[1], { seg: 24 });
+        k.cyl('y', 0.4, 0.06, ste, c[0], 2.43, c[1], { seg: 24 }); k.cyl('y', 0.4, 0.06, ste, c[0], 0.2, c[1], { seg: 24 });
+        k.box(0.1, 0.4, 0.04, k.mat('window'), c[0], 1.5, c[1] + 0.38);
+        for (i = 0; i < 3; i++) { k.cyl('y', 0.04, 0.5, ste, c[0] + (i - 1) * 0.1, 0.16, c[1] - 0.3, { seg: 6 }); }
+      });
+      k.anchor('label', [0, 1.9, 0.38]);                                                         /* on the first tower's face */
+      sub('receiver');
+      k.cyl('x', 0.3, 1.8, mid, -0.4, 0.5, 1.0, { seg: 22 });                                   /* the air receiver */
+      k.cyl('y', 0.05, 0.2, mid, -1.0, 0.1, 1.0, { seg: 8 }); k.cyl('y', 0.05, 0.2, mid, 0.2, 0.1, 1.0, { seg: 8 });
+      k.run([[0.5, 0.5, 1.0], [0.55, 0.5, 1.0], [0.55, 0.5, 0], [0.55, 0.2, 0]], 0.04, pm);
+      k.anchor('label', [-0.4, 0.8, 1.0]);
+      sub('towers');
+      k.run([[-1.2, 0.6, 0], [-1.2, 2.7, 0], [1.1, 2.7, 0], [1.1, 2.43, 0]], 0.05, pm);
+      k.run([[-1.2, 0.2, 0], [0, 0.2, 0], [1.1, 0.2, 0]], 0.05, pm);
+      k.run([[0, 2.43, 0], [0, 2.7, 0]], 0.05, pm);
+      k.run([[1.5, 0.2, 0], [3.2, 0.2, 0]], 0.07, pm);
+      check(2.3, 0.2, 0); valve(2.8, 0.2, 0); k.cyl('x', 0.15, 0.04, k.mat('flange'), 3.2, 0.2, 0, { seg: 14 });
+      sub('dewpoint');
+      k.box(0.45, 0.6, 0.3, cab, 3.0, 1.1, 0.7); k.box(0.3, 0.14, 0.02, k.mat('screen'), 3.0, 1.25, 0.86);
+      k.run([[2.9, 0.2, 0], [2.9, 0.8, 0.62]], 0.012, pm);
+      k.cyl('y', 0.03, 0.8, mid, 3.1, 0.4, 0.7, { seg: 8 });                                    /* its post */
+      k.anchor('label', [3.0, 1.36, 0.7]);
+      k.cur = self; k.anchor('label', [0, 2.9, 0]);
+      return;
+    }
+    var clip = [k.clip([0, 0, -1], 0)], ex = { clip: clip }, yb = 1.8, R = 0.8;
+    var shell = M(k, p, 'shell', ex), fl = k.mat('flange', ex), lin = k.mat('insulation', ex);
+    sub('scrubber');
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      k.box(0.16, yb, 0.16, dark, c[0] * 0.62, yb / 2, c[1] * 0.62); k.box(0.34, 0.03, 0.34, found, c[0] * 0.62, 0.015, c[1] * 0.62);
+    });
+    k.cyl('y', R, 3.1, shell, 0, yb + 1.55, 0, { seg: 32, open: true });
+    var bg = new T.SphereGeometry(R, 32, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bg.scale(1, 0.4, 1);
+    k.add(bg, shell, 0, yb, 0);
+    k.cyl('y', R + 0.03, 0.08, fl, 0, yb + 3.14, 0, { seg: 32 });
+    k.cyl('y', 0.4, 2.05, lin, 0, yb + 2.05, 0, { seg: 24, open: true });                       /* the combustion chamber's lining */
+    k.cyl('y', 0.4, 0.8, dark, 0, yb + 0.62, 0, { seg: 24, open: true, r2: 0.18 });             /* the flue narrowing to the water */
+    var dsh = new T.Shape(); dsh.absarc(0, 0, R * 0.97, 0, Math.PI * 2, false);
+    var dh = new T.Path(); dh.absarc(0, 0, 0.42, 0, Math.PI * 2, true); dsh.holes.push(dh);
+    var dg = new T.ExtrudeGeometry(dsh, { depth: 0.18, bevelEnabled: false, curveSegments: 28 }); dg.rotateX(Math.PI / 2);
+    k.add(dg, k.mat('steel', ex), 0, yb + 2.1, 0);                                              /* the demister */
+    k.lines([-0.78, yb + 2.0, 0, -0.42, yb + 2.0, 0, 0.78, yb + 2.0, 0, 0.42, yb + 2.0, 0], '#3f4a54');
+    k.ring('y', 0.6, 0.03, pm, 0, yb + 1.45, 0, { seg: 24 });                                   /* the sprayers' ring and heads */
+    var sp = []; for (i = 0; i < 8; i++) { sp.push([Math.cos(i / 8 * 6.283) * 0.6, yb + 1.38, Math.sin(i / 8 * 6.283) * 0.6]); }
+    k.many(new T.ConeGeometry(0.05, 0.1, 8), ste, sp);
+    var sw = k.mat('lng', { opacity: 0.65, clip: clip });
+    k.cyl('y', R * 0.98, 0.3, sw, 0, yb + 0.12, 0, { seg: 28 });                                 /* the water in the scrubber's bottom */
+    k.box(R * 1.96, 0.3, 0.004, k.mat('lng', { opacity: 0.8 }), 0, yb + 0.12, 0);
+    k.run([[-1.9, yb + 1.45, -0.2], [-R, yb + 1.45, -0.2]], 0.05, pm);                          /* sea water in */
+    k.cyl('x', 0.13, 0.9, dark, R + 0.45, yb + 2.4, 0, { seg: 20 });                            /* the gas outlet */
+    k.cyl('x', 0.22, 0.04, fl, R + 0.02, yb + 2.4, 0, { seg: 20 });
+    k.lines([-R, yb, 0, -R, yb + 3.1, 0, R, yb, 0, R, yb + 3.1, 0], '#3f4a54');
+    k.anchor('label', [0.0, yb + 1.7, R]);
+    sub('burner');
+    k.cyl('y', 0.2, 0.55, dark, 0, yb + 3.5, 0, { seg: 20 });
+    k.cyl('y', 0.26, 0.05, fl, 0, yb + 3.2, 0, { seg: 20 });
+    k.cyl('y', 0.14, 0.12, k.mat('engine'), 0.0, yb + 3.84, 0, { seg: 16 });
+    k.run([[-1.9, yb + 3.5, 0], [-0.2, yb + 3.5, 0]], 0.07, k.mat('steel'));                    /* the air duct */
+    k.run([[-1.9, yb + 3.85, 0], [-0.4, yb + 3.85, 0], [-0.4, yb + 3.7, 0]], 0.03, k.mat('amber'));   /* the oil line */
+    k.cyl('z', 0.3, 0.3, k.mat('engine'), -2.1, yb + 3.5, 0, { seg: 20 }); k.cyl('x', 0.22, 0.5, k.mat('engine_dark'), -2.5, yb + 3.5, 0, { seg: 16 });
+    var fg = new T.ConeGeometry(0.17, 0.95, 16, 1, true); fg.rotateX(Math.PI);
+    var flame = k.add(fg, k.basic('#f08a24', 0.85), 0, yb + 2.55, 0, { cast: false, keep: true, noPick: true });
+    var fin = k.add(new T.ConeGeometry(0.09, 0.6, 12, 1, true), k.basic('#ffd15c', 0.9), 0, yb + 2.7, 0, { cast: false, keep: true, noPick: true });
+    fin.rotation.x = Math.PI;
+    k.anchor('label', [0, yb + 4.05, 0]);
+    sub('seal');
+    k.cyl('y', 0.12, 0.7, dark, 0, 1.0, 0, { seg: 14 });
+    k.cyl('y', 0.34, 0.6, shell, 0, 0.35, 0, { seg: 20, open: true });
+    k.cyl('y', 0.34, 0.04, fl, 0, 0.05, 0, { seg: 20 });
+    k.cyl('y', 0.32, 0.32, k.mat('lng', { opacity: 0.65, clip: clip }), 0, 0.2, 0, { seg: 18 });
+    k.box(0.64, 0.32, 0.004, k.mat('lng', { opacity: 0.8 }), 0, 0.2, 0);
+    k.run([[0.32, 0.4, 0], [0.8, 0.4, -0.6], [1.3, 0.4, -0.6]], 0.06, pm);
+    k.anchor('label', [0.0, 0.6, 0.34]);
+    sub('blower');
+    var gy = yb + 2.4;
+    k.run([[R + 0.9, gy, 0], [2.4, gy, 0], [2.4, 0.9, 0], [2.9, 0.9, 0]], 0.13, pm);
+    k.cyl('z', 0.42, 0.34, k.mat('engine'), 3.2, 0.9, 0, { seg: 28 });
+    k.cyl('y', 0.14, 0.5, pm, 3.2, 1.35, 0.0, { seg: 14 });
+    k.cyl('x', 0.28, 1.0, k.mat('engine_dark'), 4.0, 0.8, 0, { seg: 22 });
+    k.box(2.0, 0.12, 0.9, found, 3.6, 0.06, 0);
+    k.anchor('label', [3.2, 1.35, 0]);
+    sub('cooler');
+    k.run([[3.2, 1.6, 0], [3.2, 2.0, 0], [4.6, 2.0, 0]], 0.13, pm);
+    var cv = new T.CylinderGeometry(0.42, 0.42, 1.9, 28); cv.rotateZ(Math.PI / 2);
+    k.add(cv, k.mat({ color: '#b8c3cc', rough: 0.38, metal: 0.55 }), 5.7, 2.0, 0);
+    [5.0, 6.4].forEach(function (x) { k.box(0.1, 0.6, 0.9, mid, x, 1.45, 0); });
+    k.cyl('x', 0.44, 0.1, mid, 4.75, 2.0, 0, { seg: 28 }); k.cyl('x', 0.44, 0.1, mid, 6.65, 2.0, 0, { seg: 28 });
+    k.run([[6.7, 2.0, 0], [7.6, 2.0, 0]], 0.13, pm);
+    check(7.9, 2.0, 0); check(8.4, 2.0, 0);
+    k.cyl('x', 0.2, 0.05, k.mat('flange'), 9.0, 2.0, 0, { seg: 16 });
+    k.run([[8.6, 2.0, 0], [9.0, 2.0, 0]], 0.13, pm);
+    k.anchor('label', [5.7, 2.5, 0]);
+    k.cur = self;
+    sub('analyser');
+    k.box(0.7, 0.9, 0.45, cab, 1.9, 3.8, 0.8); k.box(0.34, 0.18, 0.02, k.mat('screen'), 1.9, 3.95, 1.03);
+    k.lines([R + 0.5, gy, 0, R + 0.5, gy + 0.4, 0.8, 1.9, gy + 0.4, 0.8, 1.9, 3.35, 0.8], '#8d98a3', { dash: 0.1 });
+    k.anchor('label', [1.9, 4.4, 0.8]);
+    k.cur = self;
+    valve(3.0, gy, 0);
+    k.run([[R + 1.3, gy, 0], [R + 1.3, gy + 1.0, 0]], 0.08, pm); k.cone([R + 1.3, gy + 1.5, 0], [0, 1, 0], 0.1, 0.3, k.mat('steel_black'));
+    k.anchor('label', [3.5, 4.8, 0]);
+    k.state(self.id + '.on', 0, function (v) { flame.visible = v > 0.5; fin.visible = v > 0.5; });
+    k.anim(self.id, function (t, on) {
+      flame.visible = !!on; fin.visible = !!on;
+      if (!on) { return false; }
+      var f = reduce ? 1 : 1 + 0.12 * Math.sin(t * 13) * Math.sin(t * 5.3);
+      flame.scale.set(1 + (f - 1) * 0.5, f, 1 + (f - 1) * 0.5); fin.scale.set(1, 2 - f, 1);
+      return !reduce;
+    });
+  });
+
+  /* the ESD link between ship and shore: the ship's junction box on its post at the manifold, the shore's box across the
+     gap, the electric umbilical and the pneumatic hose that hang between their sockets, and the hand pendant with its
+     red button. span = the gap along x (6 m), drop = how much lower the shore box stands (0). at = the ship box's foot.
+     Sub-parts: ship_box, shore_box, cable, hose, pendant. The state "<id>.trip" (0..1) turns the link lamps red */
+  define('esd_shore_link', function (k, p) {
+    var self = k.cur, span = num(p.span, 6), drop = num(p.drop, 0), cab = k.mat('cabinet'), dk = k.mat('steel_dark'), blk = k.mat('steel_black');
+    var lamp = k.mat('green', { emissive: '#0a3a22', emissiveIntensity: 0.8 }), ste = k.mat('steel'), rub = k.mat('rubber'), i;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    function jbox(x, y0, n) {
+      sub(n);
+      k.box(0.5, 0.06, 0.4, k.mat('foundation'), x, y0 + 0.03, 0);
+      k.cyl('y', 0.05, 0.95, dk, x, y0 + 0.5, 0, { seg: 10 });
+      k.box(0.5, 0.6, 0.28, cab, x, y0 + 1.25, 0);
+      k.box(0.46, 0.56, 0.02, k.mat('panel'), x, y0 + 1.25, 0.15);
+      k.box(0.52, 0.06, 0.3, k.mat('yellow'), x, y0 + 1.58, 0, { cast: false });
+      k.ball(0.03, lamp, x - 0.12, y0 + 1.38, 0.17, { seg: 8 }); k.ball(0.03, lamp, x - 0.04, y0 + 1.38, 0.17, { seg: 8 });
+      k.box(0.16, 0.06, 0.01, k.mat('screen'), x + 0.12, y0 + 1.38, 0.162);
+      [-0.1, 0.1].forEach(function (o) {
+        k.cyl('y', 0.05, 0.08, blk, x + o, y0 + 0.91, 0.02, { seg: 18 });                        /* the sockets, facing down */
+        k.cyl('y', 0.058, 0.02, ste, x + o, y0 + 0.945, 0.02, { seg: 18 });
+      });
+      k.anchor('label', [x, y0 + 1.75, 0]);
+    }
+    jbox(0, 0, 'ship_box');
+    jbox(span, -drop, 'shore_box');
+    function sag(x0, y0, x1, y1, d, z) {
+      var pts = [];
+      for (i = 0; i <= 10; i++) { var t = i / 10; pts.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - 4 * d * t * (1 - t), z]); }
+      return pts;
+    }
+    sub('cable');
+    k.cyl('y', 0.04, 0.12, blk, 0.1, 0.82, 0.02, { seg: 14 }); k.cyl('y', 0.05, 0.03, ste, 0.1, 0.89, 0.02, { seg: 14 });
+    k.cyl('y', 0.04, 0.12, blk, span + 0.1, 0.82 - drop, 0.02, { seg: 14 }); k.cyl('y', 0.05, 0.03, ste, span + 0.1, 0.89 - drop, 0.02, { seg: 14 });
+    k.tube(sag(0.1, 0.76, span + 0.1, 0.76 - drop, 0.55, 0.02), 0.025, rub, { seg: 8 });
+    k.anchor('label', [span / 2, 0.55 - drop / 2, 0.02]);
+    sub('hose');
+    k.cyl('y', 0.04, 0.1, k.mat('cold'), -0.1, 0.83, 0.02, { seg: 12 }); k.cyl('y', 0.04, 0.1, k.mat('cold'), span - 0.1, 0.83 - drop, 0.02, { seg: 12 });
+    k.tube(sag(-0.1, 0.78, span - 0.1, 0.78 - drop, 0.7, 0.14), 0.03, k.mat('cold'), { seg: 8 });
+    k.anchor('label', [span / 2, 0.4 - drop / 2, 0.14]);
+    sub('pendant');
+    k.tube([[0.2, 0.9, 0.12], [0.3, 0.55, 0.25], [0.45, 0.2, 0.4], [0.55, 0.09, 0.5]], 0.014, rub, { seg: 6 });
+    k.box(0.1, 0.2, 0.08, k.mat('yellow'), 0.6, 0.1, 0.52);
+    k.cyl('z', 0.034, 0.03, k.mat('red'), 0.6, 0.12, 0.575, { seg: 14 });
+    k.anchor('label', [0.6, 0.26, 0.52]);
+    k.cur = self;
+    k.anchor('label', [span / 2, 1.9, 0]);
+    var l0 = lamp.color.clone(), l1 = k.col(HAZARD), e0 = lamp.emissive.clone();
+    k.state(self.id + '.trip', 0, function (v) {
+      lamp.color.copy(l0).lerp(l1, v); lamp.emissive.copy(e0).lerp(l1, v);
+      if (lamp.userData.c0) { lamp.userData.c0.copy(lamp.color); }
+    });
+  });
+
+  /* a deck foam system: the foam concentrate tank (cut open) with its level glass, the foam pump, the proportioner (a
+     venturi cut open: water in, concentrate drawn into the throat), the line to the deck foam monitor on its tower, and a
+     foam applicator on a rack. Water and foam run +x. Sub-parts: tank, pump, proportioner, monitor, applicator. at = the
+     tank's base centre; the state "<id>.on" throws the foam from the monitor and lays a blanket */
+  define('foam_system', function (k, p) {
+    var self = k.cur, clip = [k.clip([0, 0, -1], 0)], ex = { clip: clip }, shell = M(k, p, 'shell', ex), pm = k.mat('pipe'), dk = k.mat('steel_dark');
+    var ste = k.mat('steel'), fc = k.mat('insulation'), i, yb = 0.15, red = k.mat('red'), mid = k.mat('steel_mid');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('tank');
+    k.box(1.8, yb, 1.8, k.mat('foundation'), 0.2, yb / 2, 0);
+    k.cyl('y', 0.62, 1.5, shell, 0, yb + 0.75, 0, { seg: 32, open: true });
+    var hg = new T.SphereGeometry(0.62, 32, 8, 0, Math.PI * 2, 0, Math.PI / 2); hg.scale(1, 0.3, 1);
+    k.add(hg, shell, 0, yb + 1.5, 0);
+    k.cyl('y', 0.6, 0.04, k.mat('flange', ex), 0, yb + 0.02, 0, { seg: 32 });
+    k.cyl('y', 0.6, 1.0, k.mat('insulation', ex), 0, yb + 0.52, 0, { seg: 28 });                /* the concentrate */
+    k.box(1.2, 1.0, 0.004, fc, 0, yb + 0.52, 0);
+    k.lines([0.62, yb, 0, 0.62, yb + 1.5, 0, -0.62, yb, 0, -0.62, yb + 1.5, 0], '#3f4a54');
+    k.cyl('y', 0.1, 0.12, dk, 0, yb + 1.68, 0.0, { seg: 12 });                                  /* the filling cap */
+    k.cyl('y', 0.02, 1.3, k.mat('glass', { opacity: 0.5 }), 0.78, yb + 0.7, 0.0, { seg: 8 });     /* the level glass */
+    k.cyl('y', 0.012, 0.9, fc, 0.78, yb + 0.5, 0.0, { seg: 6 });
+    k.run([[0.62, yb + 1.35, 0], [0.78, yb + 1.35, 0]], 0.02, pm); k.run([[0.62, yb + 0.15, 0], [0.78, yb + 0.15, 0]], 0.02, pm);
+    k.anchor('label', [0, yb + 1.95, 0]);
+    sub('pump');
+    k.cur = self;
+    var dec = new T.Shape(); dec.moveTo(-1.2, -2.2); dec.lineTo(8.6, -2.2); dec.lineTo(8.6, 2.6); dec.lineTo(-1.2, 2.6); dec.lineTo(-1.2, -2.2);
+    var dg = new T.ExtrudeGeometry(dec, { depth: 0.12, bevelEnabled: false }); dg.rotateX(Math.PI / 2);
+    k.add(dg, k.mat('deck'), 0, 0.0, 0, { cast: false });                                       /* the deck it all stands on */
+    sub('pump');
+    k.run([[0.62, yb + 0.25, 0], [1.0, yb + 0.25, 0], [1.0, yb + 0.25, 0.7], [1.25, yb + 0.25, 0.7]], 0.05, fc);   /* concentrate from the tank to the pump */
+    k.box(1.3, 0.1, 0.8, k.mat('foundation'), 1.75, yb + 0.05, 0.7);
+    k.cyl('z', 0.2, 0.3, k.mat('engine'), 1.45, yb + 0.3, 0.7, { seg: 28 });                    /* the pump's casing and motor */
+    k.cyl('x', 0.17, 0.6, k.mat('engine_dark'), 1.95, yb + 0.3, 0.7, { seg: 22 });
+    k.run([[1.45, yb + 0.5, 0.7], [1.45, 0.55, 0.7], [3.3, 0.55, 0.7], [3.3, 0.55, 0.0], [3.3, 0.92, 0.0]], 0.04, fc);   /* and from the pump up to the throat */
+    k.anchor('label', [1.7, yb + 0.6, 0.7]);
+    sub('proportioner');
+    var wy = 1.0, vx = 3.2, cm = k.mat('steel_mid', ex);
+    k.run([[-0.9, 0.12, -1.3], [2.0, 0.12, -1.3], [2.0, wy, -1.3], [2.0, wy, 0]], 0.1, pm);       /* the fire main, in */
+    k.cyl('x', 0.1, 0.4, pm, 2.3, wy, 0, { seg: 20 }); k.cyl('x', 0.16, 0.04, k.mat('flange'), 2.1, wy, 0, { seg: 20 });
+    k.cyl('x', 0.1, 0.3, cm, vx - 0.55, wy, 0, { seg: 20, open: true });
+    k.cyl('x', 0.1, 0.4, cm, vx - 0.2, wy, 0, { seg: 20, open: true, r2: 0.04 });
+    k.cyl('x', 0.04, 0.2, cm, vx + 0.1, wy, 0, { seg: 16, open: true });
+    k.cyl('x', 0.04, 0.4, cm, vx + 0.4, wy, 0, { seg: 20, open: true, r2: 0.1 });
+    k.cyl('x', 0.1, 0.3, cm, vx + 0.75, wy, 0, { seg: 20, open: true });
+    k.cyl('y', 0.035, 0.12, fc, vx + 0.1, wy - 0.06, 0, { seg: 10 });
+    k.lines([vx - 0.7, wy + 0.1, 0, vx - 0.4, wy + 0.1, 0, vx - 0.4, wy + 0.1, 0, vx - 0.0, wy + 0.04, 0, vx - 0.0, wy + 0.04, 0, vx + 0.2, wy + 0.04, 0, vx + 0.2, wy + 0.04, 0, vx + 0.6, wy + 0.1, 0, vx + 0.6, wy + 0.1, 0, vx + 0.9, wy + 0.1, 0], '#3f4a54');
+    k.ring('y', 0.07, 0.012, red, 3.3, 0.7, 0, { seg: 12 });                                    /* the metering valve in the concentrate line */
+    k.anchor('label', [vx + 0.1, wy + 0.25, 0]);
+    sub('monitor');
+    var tx = 5.3, ty = 2.2;
+    k.run([[vx + 0.9, wy, 0], [tx, wy, 0], [tx, ty - 0.1, 0]], 0.09, pm);
+    k.box(0.6, 0.06, 0.6, dk, tx, 0.03, 0); k.cyl('y', 0.14, 0.2, dk, tx, ty, 0, { seg: 16 });
+    k.seg([tx, ty, 0], [tx + 0.75, ty + 0.35, 0], 0.07, ste);
+    k.cone([tx + 0.95, ty + 0.44, 0], [0.86, 0.4, 0], 0.11, 0.25, dk);
+    k.cyl('y', 0.025, 0.5, mid, tx - 0.2, ty + 0.3, 0.1, { seg: 6 }); k.box(0.3, 0.03, 0.03, red, tx - 0.2, ty + 0.55, 0.1);
+    k.anchor('label', [tx + 0.5, ty + 0.7, 0]);
+    sub('applicator');
+    k.box(0.08, 0.7, 0.08, dk, 3.1, 0.35, 1.7); k.box(0.08, 0.7, 0.08, dk, 4.4, 0.35, 1.7); k.box(1.5, 0.05, 0.12, dk, 3.75, 0.7, 1.7);
+    k.cyl('x', 0.04, 1.1, ste, 3.7, 0.78, 1.7, { seg: 12 });
+    k.cyl('x', 0.07, 0.2, k.mat('trim'), 4.35, 0.8, 1.7, { seg: 12, r2: 0.055 });
+    k.cyl('y', 0.02, 0.22, ste, 3.4, 0.9, 1.7, { seg: 6 });
+    k.cyl('y', 0.06, 0.5, pm, 0.6, 0.35, -1.3, { seg: 10 });                                    /* a hydrant off the fire main */
+    k.ring('y', 0.09, 0.012, red, 0.6, 0.62, -1.3, { seg: 12 });
+    k.tube([[3.15, 0.8, 1.7], [2.7, 0.2, 1.7], [2.2, 0.03, 1.2], [1.0, 0.03, -0.4], [0.68, 0.3, -1.25]], 0.03, k.mat('rubber'), { seg: 8 });
+    k.anchor('label', [3.7, 1.0, 1.7]);
+    k.cur = self;
+    var x0 = tx + 1.05, y0 = ty + 0.5, reach = num(p.reach, 10), rise = num(p.rise, 1.6), N = 70, dm = new T.Object3D(), ph = [], seed = 11;
+    for (i = 0; i < N; i++) { seed = (seed * 1664525 + 1013904223) % 4294967296; ph.push([seed / 4294967296, ((seed >>> 8) % 1000) / 500 - 1, ((seed >>> 4) % 1000) / 500 - 1]); }
+    var fm = new T.InstancedMesh(k.track(new T.SphereGeometry(0.07, 7, 5)), k.basic('#f4f7fa', 0.92), N);
+    fm.userData.noPick = true; fm.renderOrder = 9; k.g.add(fm); k.S.disposeLater.push(fm);
+    var bl = [];
+    for (i = 0; i < 9; i++) { bl.push({ at: [x0 + reach * (0.9 + (i % 3) * 0.05), 0.12, (i % 3 - 1) * 0.9 + (i > 4 ? 0.3 : -0.3)], s: [1.2, 0.35, 1.2] }); }
+    var blanket = k.many(new T.SphereGeometry(0.5, 10, 6), k.mat({ color: '#f4f7fa', rough: 0.95, metal: 0 }), bl, { cast: false });
+    blanket.userData.noPick = true;
+    function place(t) {
+      var j, u, f, sc;
+      for (j = 0; j < N; j++) {
+        f = ph[j]; u = (f[0] + t * 0.7) % 1; sc = 0.5 + u * 1.3;
+        dm.position.set(x0 + u * reach, y0 + rise * 4 * u * (1 - u) - (y0 - 0.1) * u * u, f[1] * 0.25 * u + f[2] * 0.1);
+        dm.scale.set(sc, sc, sc); dm.updateMatrix(); fm.setMatrixAt(j, dm.matrix);
+      }
+      fm.instanceMatrix.needsUpdate = true;
+    }
+    place(0);
+    k.state(self.id + '.on', 0, function (v) { fm.visible = v > 0.5; blanket.visible = v > 0.5; });
+    k.anim(self.id, function (t, on) {
+      fm.visible = !!on; blanket.visible = !!on;
+      if (!on) { return false; }
+      place(reduce ? 0 : t);
+      return !reduce;
+    });
+    k.anchor('label', [3.0, 2.4, 0]);
+  });
+
+  /* -------------------------------------------------------------------- cargo machinery (batch 2) */
+  /* a deepwell cargo pump in its tank, cut open: motor and gland on the tank top, the discharge column down to the
+     bottom with its line shaft and bearing spiders, the three-stage pump and the suction bell in the sump. depth
+     (5) is the drop from the tank top (draw shortened: a real one is 20 m or more); at = the tank top's centre, y = 0.
+     the state "<id>.on" turns the shaft and the impellers */
+  define('deepwell_pump', function (k, p) {
+    var self = k.cur, D = num(p.depth, 5), cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)];
+    var ex = cut ? { clip: cut, double: true } : { double: true }, i;
+    var body = M(k, p, 'steel_mid', ex), dark = k.mat('steel_dark', ex), fl = k.mat('flange'), ste = k.mat('steel'), pm = k.mat('pipe');
+    var mot = k.mat('engine'), blk = k.mat('steel_black'), liq = k.mat('lng', { opacity: 0.45, clip: cut || undefined });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    k.box(2.6, 0.06, 2.6, k.mat('deck', ex), 0, -0.03, 0);                                      /* the tank top */
+    k.box(2.6, 0.08, 2.6, k.mat('deck', ex), 0, -D - 0.04, 0);                                   /* the tank bottom */
+    k.box(0.02, D, 2.6, k.mat('glass', { opacity: 0.12 }), 1.3, -D / 2, 0, { cast: false });     /* the tank's walls, ghosted */
+    k.box(2.6, D, 0.02, k.mat('glass', { opacity: 0.12 }), 0, -D / 2, -1.3, { cast: false });
+    k.box(2.58, D * 0.62, 2.58, liq, 0, -D + D * 0.31, 0, { cast: false });                      /* the cargo */
+    sub('motor');
+    k.cyl('y', 0.34, 1.0, mot, 0, 1.6, 0, { seg: 28 });
+    for (i = 0; i < 7; i++) { k.ring('y', 0.345, 0.012, k.mat('engine_dark'), 0, 1.15 + i * 0.14, 0, { seg: 24 }); }
+    k.cyl('y', 0.3, 0.22, blk, 0, 2.21, 0, { seg: 24 });                                        /* the fan cover */
+    k.box(0.3, 0.26, 0.26, k.mat('cabinet'), 0.42, 1.7, 0.08);                                  /* terminal box */
+    k.ring('y', 0.07, 0.015, ste, 0, 2.36, 0, { seg: 12 });                                     /* lifting eye */
+    k.anchor('label', [0, 2.4, 0]);
+    sub('head');
+    k.cyl('y', 0.58, 0.08, fl, 0, 0.04, 0, { seg: 32 });                                         /* the tank-top flange */
+    k.cyl('y', 0.3, 0.8, body, 0, 0.5, 0, { seg: 28, open: true });                              /* the gland housing */
+    k.cyl('y', 0.38, 0.06, fl, 0, 0.93, 0, { seg: 28 });
+    k.cyl('y', 0.36, 0.1, dark, 0, 1.06, 0, { seg: 28 });
+    k.cyl('y', 0.045, 0.7, ste, 0, 0.75, 0, { seg: 10 });                                       /* the shaft at the coupling */
+    k.cyl('y', 0.12, 0.14, dark, 0, 0.7, 0, { seg: 16 });                                       /* coupling */
+    k.cyl('y', 0.14, 0.1, k.mat('amber'), 0, 0.3, 0, { seg: 16 });                              /* the seal */
+    k.run([[0.28, 0.52, 0], [1.0, 0.52, 0], [1.0, 0, 0.0]], 0.1, pm);                           /* the discharge line leaving the head */
+    k.cyl('x', 0.15, 0.04, fl, 0.5, 0.52, 0, { seg: 18 });
+    k.ball(0.06, k.mat('trim'), 0.65, 0.88, 0.0, { seg: 14 });                                  /* its pressure gauge */
+    k.run([[0.65, 0.58, 0], [0.65, 0.84, 0]], 0.012, pm);
+    k.anchor('label', [0.7, 0.55, 0]);
+    sub('column');
+    var L = D - 1.5;
+    k.cyl('y', 0.22, L, body, 0, -L / 2, 0, { seg: 24, open: true });                            /* the discharge column */
+    for (i = 0; i <= L; i += 1.5) { k.ring('y', 0.225, 0.02, fl, 0, -i, 0, { seg: 24 }); }       /* its joints */
+    k.cyl('y', 0.24, 0.07, fl, 0, -0.02, 0, { seg: 24 });
+    k.anchor('label', [0.22, -2.2, 0]);
+    sub('shaft');
+    k.cyl('y', 0.04, D - 0.4, ste, 0, -(D - 0.4) / 2 + 0.3, 0, { seg: 10 });                     /* the line shaft */
+    for (i = 0.7; i < L; i += 1.5) { k.cyl('y', 0.075, 0.1, dark, 0, -i, 0, { seg: 12 }); k.ring('y', 0.14, 0.012, dark, 0, -i, 0, { seg: 12 }); }   /* bearing spiders */
+    k.anchor('label', [0, -3.4, 0]);
+    sub('pump');
+    var yb = -D + 0.25, spin = k.push([0, 0, 0]);
+    for (i = 0; i < 3; i++) {
+      k.cyl('y', 0.2, 0.1, k.mat('stainless'), 0, yb + 0.6 + i * 0.36, 0, { seg: 18, keep: true });       /* an impeller */
+      k.cyl('y', 0.08, 0.1, dark, 0, yb + 0.6 + i * 0.36, 0, { seg: 10, keep: true });
+    }
+    k.cone([0, yb + 0.14, 0], [0, -1, 0], 0.11, 0.22, k.mat('stainless'), { keep: true });         /* the inducer */
+    k.pop();
+    for (i = 0; i < 3; i++) {
+      k.cyl('y', 0.31, 0.3, body, 0, yb + 0.6 + i * 0.36, 0, { seg: 24, open: true });           /* a stage casing */
+      k.ring('y', 0.31, 0.014, fl, 0, yb + 0.76 + i * 0.36, 0, { seg: 24 });
+    }
+    k.cyl('y', 0.45, 0.28, dark, 0, yb + 0.1, 0, { seg: 24, open: true, r2: 0.3 });              /* the suction bell */
+    k.cyl('y', 0.56, 0.95, dark, 0, yb + 0.15, 0, { seg: 24, open: true });                      /* the pump sump */
+    k.cyl('y', 0.58, 0.05, fl, 0, yb - 0.3, 0, { seg: 24 });
+    k.anchor('label', [0.3, yb + 0.85, 0]);
+    k.cur = self;
+    k.anchor('label', [0, 2.4, 0]);
+    k.state(self.id + '.on', 0, function (v) { spin.visible = true; });
+    k.anim(self.id, function (t, on) {
+      if (!on) { return false; }
+      spin.rotation.y = reduce ? 0 : t * 7; return !reduce;
+    });
+  });
+
+  /* an eductor (jet pump) cut open along its axis: the driving nozzle, the suction chamber with its suction branch, the
+     mixing throat and the diffuser. type "h" (suction branch at the side) as the maker's drawing; at = the nozzle's
+     axis at the inlet flange's centre; the flow runs along +x. the driving water and the suction are drawn as arrows */
+  define('eductor', function (k, p) {
+    var self = k.cur, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)];
+    var ex = cut ? { clip: cut, double: true } : { double: true }, i;
+    var body = M(k, p, 'steel_mid', ex), dark = k.mat('steel_dark', ex), fl = k.mat('flange'), ste = k.mat('stainless', ex);
+    var drv = k.mat('lng'), suc = k.mat('amber'), mix = k.mat({ color: '#9bd0e8', rough: 0.2, metal: 0 });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    function flange(x, y, z, r, axis) { k.cyl(axis, r, 0.04, fl, x, y, z, { seg: 22 }); for (i = 0; i < 8; i++) { var a = i / 8 * 6.283; k.ball(0.012, ste, x + (axis === 'x' ? 0 : Math.cos(a) * r * 0.82), y + (axis === 'y' ? 0 : Math.cos(a) * r * 0.82 * (axis === 'x' ? 1 : 0)), z + Math.sin(a) * r * 0.82 * (axis === 'y' ? 1 : (axis === 'x' ? 1 : 0)), { seg: 5 }); } }
+    sub('nozzle');
+    k.cyl('x', 0.08, 0.3, body, -0.95, 0, 0, { seg: 20, open: true });                          /* the driving inlet pipe */
+    flange(-1.12, 0, 0, 0.17, 'x');
+    k.cyl('x', 0.08, 0.4, dark, -0.55, 0, 0, { seg: 20, open: true, r2: 0.03 });                 /* the driving nozzle, narrowing */
+    k.cyl('x', 0.2, 0.06, fl, -0.8, 0, 0, { seg: 24 });                                          /* the nozzle's flange into the chamber */
+    k.cone([-0.62, 0, 0], [1, 0, 0], 0.05, 0.14, drv);                                           /* the driving water */
+    k.cone([-0.92, 0, 0], [1, 0, 0], 0.05, 0.14, drv);
+    k.anchor('label', [-0.9, 0.12, 0]);
+    sub('suction');
+    k.cyl('x', 0.21, 0.6, body, -0.45, 0, 0, { seg: 28, open: true });                           /* the suction chamber */
+    k.cyl('y', 0.13, 0.55, body, -0.48, -0.4, 0, { seg: 22, open: true });                       /* the suction branch, down */
+    flange(-0.48, -0.7, 0, 0.19, 'y');
+    k.cone([-0.48, -0.1, 0], [0, 1, 0], 0.05, 0.14, suc);                                        /* what is sucked in */
+    k.cone([-0.48, -0.45, 0], [0, 1, 0], 0.05, 0.14, suc);
+    k.anchor('label', [-0.48, -0.7, 0]);
+    sub('throat');
+    k.cyl('x', 0.05, 0.55, body, 0.1, 0, 0, { seg: 20, open: true });                            /* the mixing throat */
+    k.cyl('x', 0.07, 0.04, fl, -0.18, 0, 0, { seg: 20 });
+    k.cone([0.2, 0, 0], [1, 0, 0], 0.035, 0.12, mix);
+    k.anchor('label', [0.1, 0.1, 0]);
+    sub('diffuser');
+    k.cyl('x', 0.05, 0.95, body, 0.88, 0, 0, { seg: 24, open: true, r2: 0.15 });                 /* the diffuser widening to the discharge */
+    flange(1.37, 0, 0, 0.23, 'x');
+    k.cone([1.0, 0, 0], [1, 0, 0], 0.07, 0.16, mix);
+    k.cone([0.62, 0, 0], [1, 0, 0], 0.045, 0.12, mix);
+    k.anchor('label', [1.1, 0.16, 0]);
+    k.cur = self;
+    [0.25, 1.0].forEach(function (x) { k.box(0.16, 0.5, 0.3, k.mat('saddle'), x, -0.43, 0); });
+    k.box(2.0, 0.04, 0.4, k.mat('foundation'), 0.15, -0.55 - 0.13, 0);
+    k.anchor('label', [0.2, 0.3, 0]);
+  });
+
+  /* a shell-and-tube cargo heater cut open along its length: the tube bundle between two tube sheets, the baffles, the
+     shell with its steam (hot water) inlet on top and outlet below, the channel head with the cargo inlet and outlet and
+     its pass partition, the return head. at = the axis's centre; the axis runs along x, 0.95 m above the base */
+  define('shell_tube_heater', function (k, p) {
+    var self = k.cur, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)];
+    var ex = cut ? { clip: cut, double: true } : { double: true }, i, j, ay = 0.95;
+    var body = M(k, p, 'steel_mid', ex), fl = k.mat('flange'), ste = k.mat('stainless', ex), lag = k.mat('insulation', ex), dark = k.mat('steel_dark', ex);
+    var cold = k.mat('cold'), hot = k.mat('red');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('shell');
+    k.cyl('x', 0.5, 2.5, body, 0, ay, 0, { seg: 36, open: true });
+    for (i = 0; i < 6; i++) { k.ring('x', 0.512, 0.012, k.mat('steel_dark'), -1.0 + i * 0.4, ay, 0, { seg: 36 }); }   /* the lagging's bands */
+    k.cyl('x', 0.54, 2.3, lag, 0.0, ay, 0, { seg: 36, open: true });                            /* the lagging */
+    [-0.8, 0.8].forEach(function (x) { k.box(0.2, 0.42, 0.7, k.mat('saddle'), x, 0.21, 0); k.box(0.34, 0.05, 0.8, k.mat('foundation'), x, 0.02, 0); });
+    k.cyl('y', 0.11, 0.4, body, -0.7, ay + 0.65, 0, { seg: 20 }); k.cyl('y', 0.18, 0.04, fl, -0.7, ay + 0.85, 0, { seg: 20 });   /* the steam inlet */
+    k.cyl('y', 0.08, 0.35, body, 0.8, 0.28 - 0.05, 0, { seg: 16 }); k.cyl('y', 0.14, 0.04, fl, 0.8, 0.0 + 0.05, 0, { seg: 16, keep: false });   /* condensate outlet */
+    k.cone([-0.7, ay + 0.62, 0], [0, -1, 0], 0.07, 0.16, hot);
+    k.anchor('label', [-0.7, ay + 0.9, 0]);
+    sub('channel');
+    k.cyl('x', 0.5, 0.5, body, -1.5, ay, 0, { seg: 36, open: true });
+    k.cyl('x', 0.58, 0.06, fl, -1.24, ay, 0, { seg: 36 });
+    k.cyl('x', 0.58, 0.06, fl, -1.78, ay, 0, { seg: 36 });
+    k.cyl('x', 0.5, 0.03, dark, -1.8, ay, 0, { seg: 36 });                                       /* the channel cover */
+    k.box(0.03, 0.02, 0.98, dark, -1.5, ay, 0);                                                  /* the pass partition */
+    k.box(0.45, 0.02, 0.96, dark, -1.5, ay + 0.0, 0);
+    k.cyl('y', 0.1, 0.35, body, -1.5, ay + 0.65, 0, { seg: 18 }); k.cyl('y', 0.17, 0.04, fl, -1.5, ay + 0.84, 0, { seg: 18 });     /* cargo in */
+    k.cyl('y', 0.1, 0.35, body, -1.5, ay - 0.65, 0, { seg: 18 }); k.cyl('y', 0.17, 0.04, fl, -1.5, ay - 0.84, 0, { seg: 18 });     /* cargo out */
+    k.cone([-1.5, ay + 0.64, 0], [0, -1, 0], 0.07, 0.16, cold);
+    k.cone([-1.5, ay - 0.62, 0], [0, -1, 0], 0.07, 0.16, k.mat('lng'));
+    k.anchor('label', [-1.5, ay + 0.9, 0]);
+    sub('return');
+    k.cyl('x', 0.5, 0.35, body, 1.55, ay, 0, { seg: 36, open: true });
+    k.cyl('x', 0.58, 0.06, fl, 1.27, ay, 0, { seg: 36 });
+    var hg = new T.SphereGeometry(0.5, 32, 8, 0, Math.PI * 2, 0, Math.PI / 2); hg.scale(1, 0.45, 1); hg.rotateZ(-Math.PI / 2);
+    k.add(hg, body, 1.72, ay, 0);
+    k.anchor('label', [1.7, ay + 0.5, 0]);
+    sub('tubes');
+    k.cyl('x', 0.5, 0.07, ste, -1.2, ay, 0, { seg: 36 });                                        /* the tube sheets */
+    k.cyl('x', 0.5, 0.07, ste, 1.25, ay, 0, { seg: 36 });
+    var pos = [];
+    for (i = -4; i <= 4; i++) { for (j = -4; j <= 4; j++) { if (Math.sqrt(i * i + j * j) * 0.095 < 0.4 && Math.abs(j) > 0) { pos.push([0, ay + j * 0.095 - (j > 0 ? 0.0 : 0), i * 0.095]); } } }
+    var tg = new T.CylinderGeometry(0.02, 0.02, 2.5, 8); tg.rotateZ(-Math.PI / 2);
+    k.many(tg, ste, pos);                                                                         /* the tube bundle */
+    sub('baffles');
+    [-0.65, 0.0, 0.65].forEach(function (x, n) {                                                  /* each baffle leaves a window (top, bottom, top) */
+      var g = new T.CylinderGeometry(0.47, 0.47, 0.02, 32, 1, false, 0, Math.PI * 2); g.rotateZ(-Math.PI / 2);
+      var m = k.add(g, dark, x, ay + (n % 2 ? 0.0 : 0.0), 0);
+    });
+    k.cur = self;
+    k.anchor('label', [0, ay + 0.9, 0]);
+  });
+
+  /* a reliquefaction plant on its skid: the boil-off gas compressor with its motor, the intercooler above, the
+     horizontal condenser (cold, lagged), the receiver (separator) standing, the expansion valve and the lines that join
+     them, in a frame with a platform and handrails. at = the skid's centre on the floor; 6.4 x 3.2 m; the gas
+     comes in at the compressor (-x) and the liquid leaves the receiver (+x) */
+  define('reliquefaction_plant', function (k, p) {
+    var self = k.cur, i, dark = k.mat('steel_dark'), ste = k.mat('steel'), pm = k.mat('pipe'), found = k.mat('foundation'), fl = k.mat('flange');
+    var body = M(k, p, 'steel_mid'), gas = k.mat('gas'), cold = k.mat('cold'), lag = k.mat('insulation'), mot = k.mat('engine'), red = k.mat('red');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    k.box(6.4, 0.18, 0.2, found, 0, 0.09, 1.5); k.box(6.4, 0.18, 0.2, found, 0, 0.09, -1.5);       /* the skid frame */
+    for (i = 0; i < 5; i++) { k.box(0.16, 0.16, 3.2, found, -3.1 + i * 1.55, 0.09, 0); }
+    [[-3.1, 1.5], [3.1, 1.5], [-3.1, -1.5], [3.1, -1.5], [0, 1.5], [0, -1.5]].forEach(function (c) { k.box(0.14, 3.0, 0.14, dark, c[0], 1.68, c[1]); });
+    k.box(6.4, 0.12, 0.14, dark, 0, 3.12, 1.5); k.box(6.4, 0.12, 0.14, dark, 0, 3.12, -1.5);         /* the top frame */
+    k.box(0.14, 0.12, 3.14, dark, -3.1, 3.12, 0); k.box(0.14, 0.12, 3.14, dark, 3.1, 3.12, 0);
+    k.box(6.2, 0.04, 0.04, k.mat('yellow'), 0, 1.2, 1.5); k.box(6.2, 0.04, 0.04, k.mat('yellow'), 0, 1.65, 1.5);   /* handrails */
+    k.box(2.2, 0.04, 1.4, k.mat('floor_dark'), -1.4, 2.0, -0.1);                                    /* the platform */
+    sub('compressor');
+    k.box(2.0, 0.1, 1.0, found, -2.0, 0.05, 0.1);                                                    /* the compressor's bedplate */
+    k.box(1.0, 0.62, 0.8, body, -1.65, 0.45, 0.1); k.box(1.04, 0.08, 0.84, dark, -1.65, 0.8, 0.1);   /* the crankcase and its top plate */
+    for (i = 0; i < 3; i++) { k.box(0.04, 0.5, 0.82, dark, -1.95 + i * 0.3, 0.45, 0.1); }              /* its stiffening ribs */
+    k.box(0.4, 0.3, 0.05, k.mat('trim'), -1.65, 0.5, 0.52);                                         /* the inspection cover */
+    [[-2.0, 0.17], [-1.4, 0.12]].forEach(function (c) {
+      k.box(0.3, 0.3, 0.3, dark, c[0], 1.0, 0.1);                                                     /* the crosshead guide (distance piece) */
+      k.cyl('y', c[1], 0.62, red, c[0], 1.4, 0.1, { seg: 20 });                                       /* a stage cylinder */
+      k.ring('y', c[1] + 0.005, 0.012, ste, c[0], 1.18, 0.1, { seg: 20 }); k.ring('y', c[1] + 0.005, 0.012, ste, c[0], 1.62, 0.1, { seg: 20 });
+      k.cyl('y', c[1] + 0.05, 0.16, ste, c[0], 1.78, 0.1, { seg: 20 });                               /* the cooler head ... */
+      for (var f = 0; f < 5; f++) { k.ring('y', c[1] + 0.055, 0.012, ste, c[0], 1.72 + f * 0.03, 0.1, { seg: 20 }); }   /* ... with its fins */
+      k.cyl('x', 0.06, 0.34, k.mat('engine'), c[0], 1.7, 0.1 + c[1] + 0.1, { seg: 12 });             /* the valve cover */
+    });
+    k.cyl('x', 0.45, 0.6, mot, -2.7, 0.62, 0.1, { seg: 28 });                                         /* the motor */
+    for (i = 0; i < 4; i++) { k.ring('x', 0.455, 0.014, k.mat('engine_dark'), -2.9 + i * 0.13, 0.62, 0.1, { seg: 28 }); }
+    k.box(0.5, 0.1, 0.7, dark, -2.7, 0.12, 0.1); k.box(0.26, 0.22, 0.24, k.mat('cabinet'), -2.65, 1.14, 0.1);   /* its feet and terminal box */
+    k.cyl('x', 0.2, 0.28, k.mat('yellow'), -2.27, 0.62, 0.1, { seg: 18 });                            /* the coupling guard */
+    k.cyl('x', 0.08, 0.5, ste, -2.3, 0.62, 0.1, { seg: 10 });                                         /* the shaft through the coupling */
+    k.cyl('x', 0.38, 0.1, dark, -1.08, 0.62, 0.1, { seg: 24 });                                       /* the flywheel */
+    k.anchor('label', [-1.7, 1.95, 0.1]);
+    sub('cooler');
+    k.cyl('x', 0.3, 1.5, k.mat('shell'), -1.4, 2.35, 0.2, { seg: 24 });                              /* the intercooler */
+    k.cyl('x', 0.33, 0.06, fl, -2.12, 2.35, 0.2, { seg: 24 }); k.cyl('x', 0.33, 0.06, fl, -0.68, 2.35, 0.2, { seg: 24 });
+    k.cyl('x', 0.36, 0.3, k.mat('shell'), -2.35, 2.35, 0.2, { seg: 24 });
+    k.anchor('label', [-1.4, 2.8, 0.2]);
+    sub('condenser');
+    k.cyl('x', 0.52, 2.6, lag, 1.2, 0.85, 0.3, { seg: 30 });                                         /* the condenser, lagged */
+    k.cyl('x', 0.54, 0.08, fl, -0.12, 0.85, 0.3, { seg: 30 }); k.cyl('x', 0.54, 0.08, fl, 2.52, 0.85, 0.3, { seg: 30 });
+    for (i = 0; i < 4; i++) { k.ring('x', 0.525, 0.012, ste, 0.2 + i * 0.7, 0.85, 0.3, { seg: 30 }); }
+    k.cyl('y', 0.1, 0.45, ste, 0.6, 1.5, 0.3, { seg: 14 }); k.cyl('y', 0.1, 0.45, ste, 1.9, 0.2, 0.3, { seg: 14 });   /* the cooling water nozzles */
+    k.anchor('label', [1.3, 1.5, 0.3]);
+    sub('receiver');
+    k.cyl('y', 0.42, 1.9, k.mat('shell'), 2.6, 1.15, -0.8, { seg: 28 });                              /* the receiver (separator) */
+    var rg = new T.SphereGeometry(0.42, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2); rg.scale(1, 0.5, 1);
+    k.add(rg, k.mat('shell'), 2.6, 2.1, -0.8);
+    k.cyl('y', 0.05, 0.3, ste, 2.6, 0.12, -0.8, { seg: 8 });
+    k.box(0.1, 0.5, 0.02, k.mat('glass'), 2.2, 1.2, -0.8);                                           /* its level glass */
+    k.anchor('label', [2.6, 2.4, -0.8]);
+    k.cur = self;
+    k.run([[-1.4, 2.05, 0.2], [-1.4, 1.84, 0.1]], 0.05, gas);                                        /* the lines: gas stage to stage... */
+    k.run([[-1.4, 1.84, 0.1], [-0.7, 1.84, 0.1], [-0.7, 2.35, 0.2]], 0.05, gas);
+    k.run([[-2.35, 2.35, 0.2], [-2.35, 2.1, 0.2], [-2.0, 2.1, 0.1], [-2.0, 1.86, 0.1]], 0.05, gas);
+    k.run([[-0.68, 2.35, 0.2], [0.6, 2.35, 0.3], [0.6, 1.5, 0.3]], 0.06, gas);                      /* ... then to the condenser */
+    k.run([[1.9, 0.2, 0.3], [1.9, 0.12, 0.3], [2.6, 0.12, 0.3], [2.6, 0.12, -0.8]], 0.05, cold);    /* the liquid to the receiver */
+    k.run([[-3.1, 0.3, 0.9], [-2.0, 0.3, 0.9], [-2.0, 0.5, 0.5]], 0.07, gas);                       /* the boil-off in */
+    k.cyl('x', 0.22, 0.28, ste, 2.35, 0.12, 0.3, { seg: 14 });
+    k.cone([2.35, 0.12, 0.3], [1, 0, 0], 0.17, 0.2, red);                                            /* the expansion valve */
+    k.cyl('y', 0.03, 0.3, ste, 2.35, 0.32, 0.3, { seg: 6 }); k.ring('y', 0.1, 0.015, red, 2.35, 0.46, 0.3, { seg: 14 });
+    k.run([[2.6, 2.1, -0.8], [2.6, 2.4, -0.8], [3.4, 2.4, -0.8], [3.4, 0.6, -0.8]], 0.05, gas);      /* the vapour back, and the liquid out */
+    k.run([[2.6, 0.0, -0.8], [3.4, 0.0, -0.8]], 0.05, cold);
+    k.anchor('label', [0, 3.3, 0]);
+  });
+
+  /* a reciprocating (oil-free) boil-off compressor cut open: the crankcase, the crankshaft with its crank webs, the
+     crossheads, the first-stage (large) and second-stage (small) cylinders with piston, rod, rings and the suction and
+     discharge valves in the head, the cooling jackets. at = the crankcase's floor centre; the shaft runs along x.
+     the state "<id>.on" turns the crank and moves the pistons */
+  define('recip_compressor', function (k, p) {
+    var self = k.cur, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)], i;
+    var ex = cut ? { clip: cut, double: true } : { double: true };
+    var cas = M(k, p, 'steel', ex), dark = k.mat('steel_dark', ex), red = k.mat('red', ex), blue = k.mat('engine'), ste = k.mat('stainless'), fl = k.mat('flange');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('crankcase');
+    k.box(1.7, 0.7, 0.8, cas, 0, 0.5, 0); k.box(1.9, 0.1, 1.0, k.mat('foundation'), 0, 0.05, 0);
+    k.box(1.74, 0.04, 0.84, dark, 0, 0.87, 0);
+    k.cyl('x', 0.06, 1.9, ste, 0, 0.5, 0, { seg: 12 });                                              /* the crankshaft */
+    k.cyl('z', 0.34, 0.1, dark, 0.95, 0.5, 0, { seg: 24 }); k.cyl('x', 0.38, 0.16, dark, 1.05, 0.5, 0, { seg: 28 });   /* the flywheel */
+    k.anchor('label', [0.5, 0.2, 0.4]);
+    var cx = [-0.45, 0.45], cr = [0.18, 0.13], pins = [], rods = [], heads = [], crossy = 0.95;
+    for (i = 0; i < 2; i++) {
+      var x = cx[i];
+      k.box(0.34, 0.28, 0.34, dark, x, 1.01, 0);                                                      /* the distance piece / crosshead guide */
+      k.cyl('y', cr[i], 0.85, red, x, 1.55, 0, { seg: 28, open: true });                              /* the cylinder with its water jacket */
+      k.cyl('y', cr[i] + 0.04, 0.06, red, x, 1.98, 0, { seg: 28 });
+      k.cyl('y', cr[i] + 0.03, 0.05, fl, x, 1.12, 0, { seg: 28 });
+      k.cyl('y', cr[i] + 0.03, 0.05, fl, x, 1.99 + 0.02, 0, { seg: 28 });
+      k.cyl('y', cr[i] * 0.55, 0.12, blue, x + cr[i] * 0.9 * 0, 2.1, 0, { seg: 16 });                 /* the valve cover (suction and discharge valves) */
+      k.cyl('y', cr[i] * 0.3, 0.1, ste, x - cr[i] * 0.4, 2.0, 0.0, { seg: 12 });
+      k.cyl('y', cr[i] * 0.3, 0.1, ste, x + cr[i] * 0.4, 2.0, 0.0, { seg: 12 });                      /* the valve discs seen in the cut */
+      k.cyl('x', 0.07, 0.34, blue, x + cr[i] + 0.15, 2.0, -cr[i] * 0.2, { seg: 14 });                 /* the gas nozzles */
+    }
+    sub('pistons');
+    var mv = [];
+    for (i = 0; i < 2; i++) {
+      var g = k.push([cx[i], 0, 0]);
+      k.cyl('y', cr[i] * 0.92, 0.2, ste, 0, 1.3, 0, { seg: 24, keep: true });                           /* the piston */
+      for (var r = 0; r < 3; r++) { k.ring('y', cr[i] * 0.93, 0.008, dark, 0, 1.24 + r * 0.05, 0, { seg: 24, keep: true }); }
+      k.cyl('y', 0.03, 0.6, ste, 0, 1.0, 0, { seg: 8, keep: true });                                    /* the piston rod */
+      k.box(0.16, 0.1, 0.14, dark, 0, 0.72, 0, { keep: true });                                         /* the crosshead */
+      k.pop(); mv.push(g);
+      rods.push(k.add(new T.CylinderGeometry(0.018, 0.018, 1, 8), ste, 0, 0, 0, { keep: true }));
+      pins.push(k.ball(0.04, dark, 0, 0, 0, { seg: 10, keep: true }));
+      k.cyl('x', 0.14, 0.04, dark, cx[i] - 0.1, 0.5, 0, { seg: 20 });
+    }
+    k.anchor('label', [cx[1], 1.5, 0]);
+    k.cur = self;
+    var cr0 = 0.1, lr = 0.5;
+    function turn(a) {
+      for (var n = 0; n < 2; n++) {
+        var th = a + n * 1.6, px = cx[n], py = 0.5 + cr0 * Math.cos(th), pz = cr0 * Math.sin(th);
+        var yc = 0.5 + cr0 * Math.cos(th) + Math.sqrt(lr * lr - Math.pow(cr0 * Math.sin(th), 2));
+        mv[n].position.y = yc - 0.62 - 0.0 + 0.0; pins[n].position.set(px, py, pz);
+        var dx = new T.Vector3(0, yc - py, -pz), len = dx.length();
+        rods[n].scale.set(1, len, 1); rods[n].position.set(px, (yc + py) / 2, pz / 2 * 0 + (-0)); rods[n].position.z = pz / 2 * 1;
+        rods[n].quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dx.normalize());
+      }
+    }
+    turn(0.0);
+    k.state(self.id + '.on', 0, function () {});
+    k.anim(self.id, function (t, on) { if (!on) { return false; } turn(reduce ? 0 : t * 4); return !reduce; });
+  });
+
+  /* a twin-rotor screw compressor cut open: the casing with the male (4 lobes) and female (6 lobes) rotors meshing on
+     the helix, the suction port at the motor end, the discharge port at the far end, the slide valve for capacity
+     control, the motor and the oil sump below. at = the casing's floor centre; the rotors run along x; the state
+     "<id>.on" turns them */
+  define('screw_compressor', function (k, p) {
+    var self = k.cur, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)], i, a;
+    var ex = cut ? { clip: cut, double: true } : { double: true };
+    var cas = M(k, p, 'steel_dark', ex), rot = k.mat('stainless', ex), fl = k.mat('flange'), mot = k.mat('engine'), dark = k.mat('steel_black');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    var y1 = 0.98, y2 = 0.7, L = 1.1, M_ = 30;
+    sub('casing');
+    k.box(3.4, 0.14, 0.9, k.mat('foundation'), 0.3, 0.07, 0);
+    k.cyl('x', 0.28, L + 0.2, cas, 0.05, y1, 0, { seg: 28, open: true });                              /* the casing: two bores that meet */
+    k.cyl('x', 0.24, L + 0.2, cas, 0.05, y2, 0, { seg: 28, open: true });
+    k.cyl('x', 0.33, 0.08, fl, -0.58, y1, 0, { seg: 24 }); k.cyl('x', 0.33, 0.08, fl, 0.68, y1, 0, { seg: 24 });
+    k.cyl('x', 0.29, 0.08, fl, -0.58, y2, 0, { seg: 24 }); k.cyl('x', 0.29, 0.08, fl, 0.68, y2, 0, { seg: 24 });
+    k.cyl('y', 0.18, 0.5, k.mat('steel_mid'), -0.25, y1 + 0.5, 0, { seg: 18 });                           /* the suction port */
+    k.cyl('y', 0.26, 0.05, fl, -0.25, y1 + 0.76, 0, { seg: 18 });
+    k.cyl('x', 0.14, 0.5, k.mat('steel_mid'), 0.9, y1 - 0.05, 0, { seg: 18 });                             /* the discharge port, axial */
+    k.cyl('x', 0.2, 0.05, fl, 1.16, y1 - 0.05, 0, { seg: 18 });
+    k.cyl('x', 0.27, 0.34, cas, -0.9, (y1 + y2) / 2, 0, { seg: 20, open: true });                          /* the bearing and seal housing */
+    k.cyl('x', 0.2, 0.5, k.mat('steel_mid'), 0.55, y2 - 0.55, 0, { seg: 20, open: true });                  /* the slide valve's cylinder */
+    k.box(0.6, 0.12, 0.3, k.mat('steel_dark'), 0.1, (y1 + y2) / 2 - 0.3, 0.0);
+    k.anchor('label', [-0.25, y1 + 0.85, 0]);
+    var spin = [];
+    function rotor(cy, R, lobes, sgn, lab) {
+      sub(lab);
+      var g = k.push([0, cy, 0]), pos = [], n, m, th, xx;
+      k.cyl('x', R * 0.55, L, rot, 0.05, 0, 0, { seg: 20, keep: true });                                    /* the rotor's core */
+      for (n = 0; n < lobes; n++) {
+        for (m = 0; m < M_; m++) {
+          xx = 0.05 - L / 2 + (m + 0.5) * L / M_;
+          th = n / lobes * Math.PI * 2 + sgn * (m / M_) * Math.PI * (lobes === 4 ? 1.5 : 1.0);
+          pos.push({ at: [xx, Math.cos(th) * R * 0.8, Math.sin(th) * R * 0.8], rx: th });
+        }
+      }
+      var im = k.many(new T.BoxGeometry(L / M_ * 1.3, R * 0.55, R * (lobes === 4 ? 0.62 : 0.4)), rot, pos);
+      im.userData.keep = true; k.pop(); spin.push(g); return g;
+    }
+    var gm = rotor(y1, 0.27, 4, 1, 'male'), gf = rotor(y2, 0.22, 6, -1, 'female');
+    k.cyl('x', 0.06, 0.5, rot, -0.75, y1, 0, { seg: 12 }); k.cyl('x', 0.05, 0.4, rot, -0.75, y2, 0, { seg: 12 });
+    sub('drive');
+    k.cyl('x', 0.45, 1.1, mot, -1.8, y1 - 0.15, 0, { seg: 30 });
+    for (i = 0; i < 8; i++) { k.ring('x', 0.455, 0.012, k.mat('engine_dark'), -2.25 + i * 0.13, y1 - 0.15, 0, { seg: 28 }); }
+    k.cyl('x', 0.1, 0.5, k.mat('steel_mid'), -1.0, y1 - 0.15, 0, { seg: 14 });                              /* coupling */
+    k.cyl('x', 0.36, 0.12, dark, -2.4, y1 - 0.15, 0, { seg: 24 });
+    k.box(0.32, 0.26, 0.24, k.mat('cabinet'), -1.9, y1 + 0.45, 0.2);
+    k.anchor('label', [-1.8, y1 + 0.7, 0]);
+    sub('oil');
+    k.cyl('x', 0.3, 1.6, k.mat('shell'), 0.5, 0.42, 0.0, { seg: 26 });
+    k.cyl('y', 0.04, 0.3, k.mat('steel_mid'), 0.5, 0.62, 0.0, { seg: 8 });
+    k.anchor('label', [0.9, 0.3, 0.25]);
+    k.cur = self;
+    k.state(self.id + '.on', 0, function () {});
+    k.anim(self.id, function (t, on) {
+      if (!on) { return false; }
+      gm.rotation.x = reduce ? 0 : t * 2; gf.rotation.x = reduce ? 0 : -t * 2 * 4 / 6; return !reduce;
+    });
+  });
+
+  /* a vacuum relief valve on a cargo tank's vent line, cut open: the flange to the tank, the body with its seat, the
+     spring-loaded disc that opens INWARD when the tank pressure falls below the air outside, the guide stem, the
+     flame screen and the weather hood on top. at = the flange's underside; the state "<id>.open" (0..1) draws the
+     disc in and shows the air entering */
+  define('vacuum_relief_valve', function (k, p) {
+    var self = k.cur, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)], i;
+    var ex = cut ? { clip: cut, double: true } : { double: true };
+    var body = M(k, p, 'steel_mid', ex), fl = k.mat('flange'), dark = k.mat('steel_dark'), ste = k.mat('steel'), mid = k.mat('steel_mid');
+    k.cyl('y', 0.32, 0.05, fl, 0, 0.025, 0, { seg: 30 });                                         /* the flange to the tank */
+    for (i = 0; i < 12; i++) { var a = i / 12 * 6.283; k.ball(0.014, ste, Math.cos(a) * 0.27, 0.055, Math.sin(a) * 0.27, { seg: 5 }); }
+    k.cyl('y', 0.2, 0.22, body, 0, 0.16, 0, { seg: 28, open: true });                              /* the neck */
+    k.cyl('y', 0.3, 0.3, body, 0, 0.4, 0, { seg: 30, open: true });                                /* the valve body */
+    k.cyl('y', 0.14, 0.06, dark, 0, 0.27, 0, { seg: 20, open: true });                             /* the seat ring */
+    k.cyl('y', 0.31, 0.04, fl, 0, 0.57, 0, { seg: 30 });
+    var mv = k.push([0, 0, 0]);
+    k.cyl('y', 0.18, 0.03, dark, 0, 0.3, 0, { seg: 24, keep: true });                              /* the disc, seated from above */
+    k.cyl('y', 0.2, 0.012, k.mat('rubber'), 0, 0.282, 0, { seg: 24, keep: true });                  /* its soft seal */
+    k.cyl('y', 0.025, 0.46, ste, 0, 0.2, 0, { seg: 8, keep: true });                               /* the stem */
+    for (i = 0; i < 7; i++) { k.ring('y', 0.075, 0.008, ste, 0, 0.1 + i * 0.026, 0, { seg: 10, keep: true }); }   /* the spring below it */
+    k.pop();
+    k.cyl('y', 0.06, 0.02, dark, 0, 0.06, 0, { seg: 10 });                                         /* the spring's seat, fixed */
+    k.seg([-0.18, 0.06, 0], [0.18, 0.06, 0], 0.012, dark); k.seg([0, 0.06, -0.18], [0, 0.06, 0.18], 0.012, dark);   /* the guide spider */
+    k.cyl('y', 0.26, 0.16, k.mat('steel_black', ex), 0, 0.66, 0, { seg: 28, open: true });         /* the flame screen */
+    for (i = 0; i < 10; i++) { k.ring('y', 0.262, 0.005, ste, 0, 0.6 + i * 0.016, 0, { seg: 28 }); }
+    k.cyl('y', 0.34, 0.03, k.mat('steel', ex), 0, 0.77, 0, { seg: 30, r2: 0.04 });                  /* the weather hood */
+    k.cyl('y', 0.04, 0.07, ste, 0, 0.8, 0, { seg: 8 });
+    var air = [];
+    for (i = 0; i < 2; i++) { air.push(k.cone([0.4 - i * 0.05, 0.64 - i * 0.18, 0.1], [-1, -0.2, 0], 0.05, 0.14, k.mat('lng'), { keep: true })); }
+    air.push(k.cone([0.0, 0.5, 0.0], [0, -1, 0], 0.05, 0.14, k.mat('lng'), { keep: true }));
+    if (cut) { k.lines([-0.3, 0.25, 0, -0.3, 0.55, 0, 0.3, 0.25, 0, 0.3, 0.55, 0], '#3f4a54'); }
+    k.anchor('label', [0, 0.85, 0]);
+    k.anchor('disc', [0.1, 0.3, 0]);
+    k.state(self.id + '.open', 0, function (v) { mv.position.y = -0.06 * v; air.forEach(function (c) { c.visible = v > 0.05; }); });
+  });
+
+  /* the tank level instruments on a cargo tank's top, with the liquid in a cut-away tank: the float level gauge
+     (still pipe, float and head), the independent high-level alarm switch (float on a rod, amber lamp) and the
+     independent overfill sensor (second float, red lamp, cuts the loading by ESD). at = the tank top's centre. the
+     state "<id>.level" (0..1) raises the liquid; the floats rise with it and each switch's lamp lights at its level */
+  define('level_switch_set', function (k, p) {
+    var self = k.cur, H = num(p.h, 3.4), i, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)];
+    var ex = cut ? { clip: cut, double: true } : { double: true };
+    var ste = k.mat('steel'), dark = k.mat('steel_dark'), fl = k.mat('flange'), pm = k.mat('pipe'), blk = k.mat('steel_black');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    k.box(3.4, 0.06, 1.8, k.mat('deck', ex), 0, 0.03, 0);                                           /* the tank top */
+    var sh = k.mat('steel', ex), ins = k.mat('insulation', ex);
+    k.box(3.4, H, 0.1, sh, 0, -H / 2, -0.9);                                                         /* the tank's wall, cut: steel with its insulation */
+    k.box(3.4, H, 0.16, ins, 0, -H / 2, -1.03);
+    k.box(0.1, H, 1.8, sh, -1.7, -H / 2, 0); k.box(3.5, 0.1, 1.8, sh, 0, -H - 0.05, 0);              /* the end wall and the bottom */
+    var liq = k.box(3.3, 1, 1.7, k.mat('lng', { opacity: 0.72, clip: cut || undefined }), 0, -H + 0.5, 0.0, { cast: false, keep: true });
+    var top = k.box(3.3, 0.02, 1.7, k.mat('cold', { opacity: 0.9, clip: cut || undefined }), 0, -H + 1, 0, { cast: false, keep: true });
+    k.box(3.3, 0.05, 0.02, k.mat('amber'), 0, -1.2, -0.83);                                           /* the alarm levels marked on the wall */
+    k.box(3.3, 0.05, 0.02, k.mat('red'), 0, -0.7, -0.83);
+    function housing(x, lamp, nm) {
+      k.cyl('y', 0.3, 0.06, fl, x, 0.09, 0, { seg: 24 });                                             /* the flange on the tank top */
+      k.cyl('y', 0.2, 0.26, k.mat('steel_mid'), x, 0.25, 0, { seg: 20 });                              /* the neck */
+      k.box(0.5, 0.42, 0.36, k.mat('steel_mid'), x, 0.6, 0);                                           /* the switch housing */
+      k.box(0.54, 0.05, 0.4, dark, x, 0.84, 0);
+      k.cyl('z', 0.1, 0.06, lamp, x, 0.62, 0.2, { seg: 16 });                                          /* the lamp */
+      k.cyl('y', 0.06, 0.14, dark, x + 0.18, 0.94, 0, { seg: 10 });                                    /* the cable gland */
+    }
+    function cage(x, y0, y1) {
+      k.ring('y', 0.19, 0.02, dark, x, y1, 0, { seg: 20 }); k.ring('y', 0.19, 0.02, dark, x, y0, 0, { seg: 20 });
+      for (i = 0; i < 6; i++) { var a = i / 6 * 6.283; k.cyl('y', 0.016, y1 - y0, dark, x + Math.cos(a) * 0.19, (y0 + y1) / 2, Math.sin(a) * 0.19, { seg: 5 }); }
+      k.cyl('y', 0.035, 0.12 - y1, ste, x, (0.12 + y1) / 2, 0, { seg: 8 });                            /* the stem from the housing down to the cage */
+    }
+    sub('gauge');
+    housing(-1.05, k.mat('green'), 'gauge');
+    k.cyl('y', 0.13, H - 0.2, k.mat('stainless', ex), -1.05, -(H - 0.2) / 2 + 0.0, 0, { seg: 16, open: true });   /* the still pipe */
+    var gf = k.cyl('y', 0.11, 0.28, k.mat('amber'), -1.05, -H + 0.5, 0, { seg: 16, keep: true });    /* the float inside it */
+    k.anchor('label', [-1.05, 1.0, 0]);
+    sub('high');
+    housing(0.1, k.mat('amber', { emissive: '#e8a020', emissiveIntensity: 0.0 }), 'high');
+    cage(0.1, -1.55, -0.9);
+    var hf = k.cyl('y', 0.14, 0.26, k.mat('stainless'), 0.1, -1.4, 0, { seg: 18, keep: true });     /* the float rises on the stem */
+    k.anchor('label', [0.1, 1.0, 0]);
+    sub('overfill');
+    housing(1.1, k.mat('red', { emissive: '#e03a2a', emissiveIntensity: 0.0 }), 'overfill');
+    cage(1.1, -1.05, -0.4);
+    var of = k.cyl('y', 0.14, 0.26, k.mat('stainless'), 1.1, -0.9, 0, { seg: 18, keep: true });
+    k.anchor('label', [1.1, 1.0, 0]);
+    var hl = hf, ol = of;
+    k.cur = self;
+    function lamp(c, on) { c.material = c.material; }
+    var lh = k.cyl('z', 0.1, 0.06, k.mat('amber', { emissive: '#e8a020', emissiveIntensity: 1.5 }), 0.1, 0.62, 0.2, { seg: 16, keep: true });
+    var lo = k.cyl('z', 0.1, 0.06, k.mat('red', { emissive: '#e03a2a', emissiveIntensity: 1.5 }), 1.1, 0.62, 0.2, { seg: 16, keep: true });
+    k.run([[0.28, 0.94, 0.0], [0.28, 1.15, 0.0], [1.28, 1.15, 0.0], [1.28, 0.94, 0.0]], 0.02, k.mat('pipe'));    /* the cable to the alarm panel */
+    function lvl(v) {
+      var y = -H + 0.3 + v * (H - 0.5);
+      liq.scale.y = Math.max(0.01, y + H); liq.position.y = -H + (y + H) / 2; top.position.y = y;
+      gf.position.y = Math.min(y, -0.3); hf.position.y = Math.min(Math.max(y, -1.42), -0.98);
+      of.position.y = Math.min(Math.max(y, -0.92), -0.52);
+      lh.visible = y > -1.2; lo.visible = y > -0.7;
+    }
+    k.state(self.id + '.level', 0.3, lvl);
+  });
+
+  /* ---- the gas measuring instruments (batch 3): a rounded body, letters drawn as strokes, seven-segment readings ----
+     The hand instruments are drawn ten times their real size (scale 0.1 is true size) so the display reads; the
+     cabinet is true size. Facing +z. */
+  var GL = {
+    O: [[[0, 0], [0.6, 0], [0.6, 1], [0, 1], [0, 0]]], L: [[[0, 1], [0, 0], [0.6, 0]]],
+    E: [[[0.6, 1], [0, 1], [0, 0], [0.6, 0]], [[0, 0.5], [0.45, 0.5]]],
+    H: [[[0, 0], [0, 1]], [[0.6, 0], [0.6, 1]], [[0, 0.5], [0.6, 0.5]]],
+    S: [[[0.6, 1], [0, 1], [0, 0.5], [0.6, 0.5], [0.6, 0], [0, 0]]], C: [[[0.6, 1], [0, 1], [0, 0], [0.6, 0]]],
+    V: [[[0, 1], [0.3, 0], [0.6, 1]]], A: [[[0, 0], [0.3, 1], [0.6, 0]], [[0.12, 0.35], [0.48, 0.35]]],
+    P: [[[0, 0], [0, 1], [0.6, 1], [0.6, 0.5], [0, 0.5]]], M: [[[0, 0], [0, 1], [0.3, 0.45], [0.6, 1], [0.6, 0]]],
+    G: [[[0.6, 1], [0, 1], [0, 0], [0.6, 0], [0.6, 0.45], [0.3, 0.45]]], I: [[[0.3, 0], [0.3, 1]]],
+    R: [[[0, 0], [0, 1], [0.6, 1], [0.6, 0.5], [0, 0.5]], [[0.25, 0.5], [0.6, 0]]],
+    N: [[[0, 0], [0, 1], [0.6, 0], [0.6, 1]]], T: [[[0, 1], [0.6, 1]], [[0.3, 1], [0.3, 0]]],
+    U: [[[0, 1], [0, 0], [0.6, 0], [0.6, 1]]], D: [[[0, 0], [0, 1], [0.4, 1], [0.6, 0.8], [0.6, 0.2], [0.4, 0], [0, 0]]],
+    F: [[[0, 0], [0, 1], [0.6, 1]], [[0, 0.5], [0.45, 0.5]]], K: [[[0, 0], [0, 1]], [[0.6, 1], [0, 0.45]], [[0.15, 0.6], [0.6, 0]]],
+    '%': [[[0, 0], [0.6, 1]], [[0, 1], [0.18, 1]], [[0.42, 0], [0.6, 0]]],
+    B: [[[0, 0], [0, 1], [0.5, 1], [0.6, 0.85], [0.6, 0.65], [0.5, 0.5], [0, 0.5]], [[0.5, 0.5], [0.6, 0.35], [0.6, 0.15], [0.5, 0], [0, 0]]],
+    X: [[[0, 0], [0.6, 1]], [[0, 1], [0.6, 0]]], Y: [[[0, 1], [0.3, 0.5], [0.6, 1]], [[0.3, 0.5], [0.3, 0]]],
+    '-': [[[0.05, 0.5], [0.55, 0.5]]], '/': [[[0, 0], [0.6, 1]]]
+  };
+  var SEGS = [[[0, 1], [0.6, 1]], [[0.6, 1], [0.6, 0.5]], [[0.6, 0.5], [0.6, 0]], [[0, 0], [0.6, 0]], [[0, 0.5], [0, 0]], [[0, 1], [0, 0.5]], [[0, 0.5], [0.6, 0.5]]];
+  var DIG = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'];
+  function glyphLines(ch) {
+    if (GL[ch]) { return GL[ch]; }
+    var d = ch >= '0' && ch <= '9' ? DIG[ch.charCodeAt(0) - 48] : '';
+    return d.split('').map(function (c) { return SEGS[c.charCodeAt(0) - 97]; });
+  }
+  function stroke(k, mat, a, b, t, keep) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, e = t * 0.4 / l;
+    return k.seg([a[0] - dx * e, a[1] - dy * e, a[2] - dz * e], [b[0] + dx * e, b[1] + dy * e, b[2] + dz * e], t / 2, mat, { seg: 5, cast: false, recv: false, keep: !!keep });
+  }
+  /* letters and figures drawn as strokes, centred on (x, y), h high; align "l" / "r" puts x at the left / right end */
+  function text(k, s, x, y, z, h, mat, o) {
+    var adv = h * 0.92, w = (s.length - 1) * adv + h * 0.6, t = h * 0.15, i;
+    var x0 = o && o.align === 'l' ? x : (o && o.align === 'r' ? x - w : x - w / 2);
+    function draw(pl) { for (var j = 0; j < pl.length - 1; j++) { stroke(k, mat, [x0 + i * adv + pl[j][0] * h, y + (pl[j][1] - 0.5) * h, z], [x0 + i * adv + pl[j + 1][0] * h, y + (pl[j + 1][1] - 0.5) * h, z], t); } }
+    for (i = 0; i < s.length; i++) { glyphLines(s.charAt(i)).forEach(draw); }
+  }
+  /* n seven-segment digits whose segments are shown or hidden; returns set("20.9") - right-aligned, a "." lights the point after the figure before it */
+  function readout(k, n, x, y, z, h, mat) {
+    var adv = h * 0.95, x0 = x - (n - 1) * adv / 2, t = h * 0.15, slots = [], i, j, s, cx;
+    for (i = 0; i < n; i++) {
+      cx = x0 + i * adv; s = [];
+      for (j = 0; j < 7; j++) { s.push(stroke(k, mat, [cx + (SEGS[j][0][0] - 0.3) * h, y + (SEGS[j][0][1] - 0.5) * h, z], [cx + (SEGS[j][1][0] - 0.3) * h, y + (SEGS[j][1][1] - 0.5) * h, z], t, true)); }
+      slots.push({ sg: s, dot: k.ball(t * 0.8, mat, cx + 0.47 * h, y - h / 2, z, { seg: 6, cast: false, recv: false, keep: true }) });
+    }
+    return function (str) {
+      var ch = [], dots = [], c, off, m;
+      for (c = 0; c < str.length; c++) { if (str.charAt(c) === '.') { dots[ch.length - 1] = true; } else { ch.push(str.charAt(c)); } }
+      off = n - ch.length;
+      slots.forEach(function (sl, q) {
+        var cc = ch[q - off], on = cc === '-' ? 'g' : (cc >= '0' && cc <= '9' ? DIG[cc.charCodeAt(0) - 48] : '');
+        sl.sg.forEach(function (m0, g) { m0.visible = on.indexOf(String.fromCharCode(97 + g)) >= 0; });
+        sl.dot.visible = !!dots[q - off];
+      });
+    };
+  }
+  /* a rounded block of w x h x d, corners r, centred */
+  function rbox(k, w, h, d, r, mat, x, y, z, o) {
+    var bt = Math.min(r * 0.3, d * 0.2), a = w / 2 - bt, b = h / 2 - bt, rr = Math.max(0.001, r - bt), sh = new T.Shape();
+    sh.moveTo(-a + rr, -b); sh.lineTo(a - rr, -b); sh.quadraticCurveTo(a, -b, a, -b + rr); sh.lineTo(a, b - rr);
+    sh.quadraticCurveTo(a, b, a - rr, b); sh.lineTo(-a + rr, b); sh.quadraticCurveTo(-a, b, -a, b - rr); sh.lineTo(-a, -b + rr); sh.quadraticCurveTo(-a, -b, -a + rr, -b);
+    var g = new T.ExtrudeGeometry(sh, { depth: d - 2 * bt, bevelEnabled: true, bevelThickness: bt, bevelSize: bt, bevelSegments: 1, curveSegments: 4 });
+    g.translate(0, 0, -(d - 2 * bt) / 2);
+    return k.add(g, mat, x, y, z, o);
+  }
+  /* a lamp or a valve coil with a light of its own: the state sets its glow with glow() */
+  function lampMat(k, color, glowHex, ei) {
+    var m = k.S.lite ? new T.MeshLambertMaterial({ color: k.col(color), emissive: k.col(glowHex), emissiveIntensity: ei })
+      : new T.MeshStandardMaterial({ color: k.col(color), roughness: 0.4, metalness: 0, emissive: k.col(glowHex), emissiveIntensity: ei });
+    return k.reg(m);
+  }
+  function glow(m, ei, color, glowHex, k) {
+    m.emissiveIntensity = ei;
+    if (color) { m.color.copy(k.col(color)); m.emissive.copy(k.col(glowHex)); }
+    if (m.userData.c0) { m.userData.c0.copy(m.color); }
+    if (m.userData.e0) { m.userData.e0.copy(m.emissive); }
+    if (m.userData.ei0 != null) { m.userData.ei0 = ei; }
+  }
+  function fix1(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+
+  /* a portable oxygen analyser (drawn 10 times real size): rubber-booted body, the sensor head, the display with the
+     % O2 reading, a sample hose with its probe lying on the deck. States "<id>.reading" (0 = 20.9 % air, 1 = 5.0 % inerted
+     atmosphere) and "<id>.alarm" (the red low-oxygen lamps). Sub-parts: body, display, sensor, hose */
+  define('oxygen_meter', function (k, p) {
+    var self = k.cur, W = 0.9, H = 1.5, D = 0.4, zf = D / 2 + 0.012, zs = zf + 0.034, ste = k.mat('stainless');
+    var boot = k.mat({ color: '#303b46', rough: 0.78, metal: 0.05 }), grip = k.mat({ color: '#4a5662', rough: 0.85, metal: 0.05 }), blk = k.mat('steel_black');
+    var ink = k.mat({ color: '#16221a', rough: 0.7, metal: 0 }), lcd = k.mat({ color: '#a9c18c', rough: 0.25, metal: 0 });
+    var wht = k.mat({ color: '#eef2f5', rough: 0.5, metal: 0 }), blu = k.mat({ color: '#2a7fc0', rough: 0.5, metal: 0.05 });
+    var led = lampMat(k, '#9c2a22', '#ff3a2a', 0);
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('body');
+    rbox(k, W, H, D, 0.14, boot, 0, H / 2, 0);
+    [-1, 1].forEach(function (e) { [0.2, H - 0.2].forEach(function (y) { rbox(k, 0.2, 0.34, D + 0.05, 0.07, grip, e * (W / 2 - 0.05), y, 0); }); });
+    rbox(k, 0.7, 0.12, 0.02, 0.03, blu, 0, 0.97, zf);
+    text(k, 'O2', 0, 0.97, zf + 0.022, 0.08, wht);
+    [-1, 1].forEach(function (e) { rbox(k, 0.18, 0.08, 0.14, 0.04, led, e * 0.3, H + 0.02, 0.04, { cast: false }); });   /* the low-oxygen lamps */
+    [-1, 1].forEach(function (e) { rbox(k, 0.12, 0.06, 0.04, 0.02, blk, e * 0.27, 0.2, zf + 0.0); k.cyl('z', 0.065, 0.03, k.mat('steel_dark'), e * 0.27, 0.2, zf + 0.025, { seg: 20 }); });
+    k.cyl('z', 0.1, 0.04, k.mat('steel_dark'), 0, 0.2, zf + 0.025, { seg: 24 });                                     /* the buttons */
+    k.ring('z', 0.075, 0.012, k.mat('green'), 0, 0.2, zf + 0.047, { seg: 20 });
+    k.cyl('y', 0.05, 0.14, ste, -0.28, H + 0.07, 0, { seg: 12 });                                                      /* the sample inlet */
+    k.ring('y', 0.055, 0.012, ste, -0.28, H + 0.1, 0, { seg: 12 }); k.ring('y', 0.055, 0.012, ste, -0.28, H + 0.05, 0, { seg: 12 });
+    k.anchor('label', [0, H + 0.12, 0]);
+    sub('sensor');
+    k.cyl('z', 0.19, 0.04, blk, 0, 1.24, zf + 0.012, { seg: 28 });                                                     /* the sensor head: housing, ring, cap */
+    k.ring('z', 0.17, 0.02, ste, 0, 1.24, zf + 0.034, { seg: 28 });
+    k.cyl('z', 0.13, 0.03, k.mat('glass', { opacity: 0.55 }), 0, 1.24, zf + 0.04, { seg: 24, cast: false });
+    k.cyl('z', 0.06, 0.04, k.mat('steel_dark'), 0, 1.24, zf + 0.04, { seg: 14 });
+    k.anchor('label', [0, 1.24, zf + 0.06]);
+    sub('display');
+    rbox(k, 0.76, 0.5, 0.03, 0.05, blk, 0, 0.6, zf);
+    rbox(k, 0.66, 0.4, 0.02, 0.03, lcd, 0, 0.6, zf + 0.012);
+    var set = readout(k, 3, -0.07, 0.62, zs, 0.19, ink);
+    text(k, '%', 0.26, 0.72, zs, 0.1, ink); text(k, 'O2', 0.26, 0.52, zs, 0.09, ink);
+    k.anchor('label', [0.4, 0.6, zf + 0.03]);
+    sub('hose');
+    var rub = k.mat('rubber');
+    k.tube([[-0.28, H + 0.12, 0], [-0.28, 1.75, 0], [-0.5, 1.82, 0.1], [-0.9, 1.3, 0.3], [-1.1, 0.7, 0.6], [-1.3, 0.08, 1.0], [-1.6, 0.06, 1.4]], 0.05, rub, { seg: 10 });
+    k.seg([-1.6, 0.07, 1.4], [-1.9, 0.07, 1.7], 0.075, blk, { seg: 12 });                                              /* the probe's handle */
+    k.seg([-1.9, 0.07, 1.7], [-2.5, 0.07, 2.3], 0.035, ste, { seg: 10 });                                               /* the probe tube */
+    k.ball(0.055, k.mat('steel_dark'), -2.54, 0.07, 2.34, { seg: 10 });
+    k.anchor('label', [-1.2, 0.7, 0.6]);
+    k.cur = self; k.anchor('label', [0, H * 0.5, 0]);
+    k.state(self.id + '.reading', 0, function (v) { set(fix1(20.9 - v * 15.9)); });
+    k.state(self.id + '.alarm', 0, function (v) { glow(led, v * 1.8); });
+  });
+
+  /* a portable combustible gas indicator, the catalytic explosimeter (drawn 10 times real size): yellow face plate with
+     the % LEL reading and the buttons, the sensor head with its flame-arrester cap on top, the sample line with the
+     aspirator bulb in it and the probe. States "<id>.reading" (0..1 = 0..100 % LEL), "<id>.alarm" (red lamp),
+     "<id>.squeeze" (the bulb pressed). Sub-parts: body, head, display, bulb, line */
+  define('explosimeter', function (k, p) {
+    var self = k.cur, W = 0.86, H = 1.9, D = 0.46, zf = D / 2 + 0.012, zs = zf + 0.056, ste = k.mat('stainless'), dk = k.mat('steel_dark');
+    var boot = k.mat({ color: '#20272e', rough: 0.8, metal: 0.05 }), yel = k.mat({ color: '#f0c419', rough: 0.5, metal: 0 }), blk = k.mat('steel_black');
+    var ink = k.mat({ color: '#16221a', rough: 0.7, metal: 0 }), lcd = k.mat({ color: '#a9c18c', rough: 0.25, metal: 0 }), wht = k.mat({ color: '#eef2f5', rough: 0.5, metal: 0 });
+    var led = lampMat(k, '#9c2a22', '#ff3a2a', 0), rub = k.mat({ color: '#3a444e', rough: 0.85, metal: 0.05 });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('body');
+    rbox(k, W, H, D, 0.16, boot, 0, H / 2, 0);
+    rbox(k, 0.76, 1.1, 0.03, 0.22, yel, 0, 1.17, zf);
+    rbox(k, 0.62, 0.2, 0.02, 0.03, wht, 0, 0.38, zf); text(k, 'CH4', 0, 0.38, zf + 0.022, 0.11, ink);   /* the gas it is set for */
+    rbox(k, 0.3, 0.18, 0.2, 0.07, led, -0.26, H + 0.04, 0, { cast: false });                                       /* the alarm lamp */
+    k.cyl('z', 0.12, 0.05, k.mat('red'), 0, 0.93, zf + 0.03, { seg: 28 });                                           /* the buttons */
+    k.ring('z', 0.125, 0.012, wht, 0, 0.93, zf + 0.056, { seg: 28 });
+    [-1, 1].forEach(function (e) { k.cyl('z', 0.075, 0.05, blk, e * 0.27, 0.9, zf + 0.03, { seg: 20 }); });
+    k.anchor('label', [0, 0.38, zf + 0.04]);
+    sub('head');
+    k.cyl('y', 0.21, 0.26, blk, 0.12, H + 0.13, 0, { seg: 28 });                                                      /* the sensor head: threaded boss, cap, gauze */
+    [0.06, 0.13, 0.2].forEach(function (dy) { k.ring('y', 0.21, 0.012, k.mat('steel_mid'), 0.12, H + dy, 0, { seg: 28 }); });
+    k.cyl('y', 0.16, 0.04, ste, 0.12, H + 0.28, 0, { seg: 28 });
+    [0.06, 0.11].forEach(function (r) { k.ring('y', r, 0.008, dk, 0.12, H + 0.305, 0, { seg: 20 }); });
+    k.cyl('y', 0.06, 0.12, dk, 0.12, H + 0.36, 0, { seg: 12 });
+    k.anchor('label', [0.12, H + 0.36, 0]);
+    sub('display');
+    rbox(k, 0.62, 0.46, 0.03, 0.05, blk, 0, 1.42, zf + 0.02);
+    rbox(k, 0.54, 0.38, 0.02, 0.03, lcd, 0, 1.42, zf + 0.034);
+    var set = readout(k, 3, 0.0, 1.46, zs, 0.19, ink);
+    text(k, '% LEL', 0, 1.29, zs, 0.065, ink);
+    k.anchor('label', [0.38, 1.42, zf + 0.03]);
+    sub('bulb');
+    var g = k.push([-2.0, 0.3, 1.4]);
+    k.ball(0.3, rub, 0, 0, 0, { seg: 20, keep: true }).scale.set(1.5, 1, 1);                                          /* the aspirator bulb, ribbed, with a valve nipple each end */
+    [-0.25, 0, 0.25].forEach(function (x) { var r = 0.3 * Math.sqrt(1 - Math.pow(x / 0.45, 2)); k.ring('x', r, 0.014, k.mat('steel_black'), x, 0, 0, { seg: 20, keep: true }); });
+    k.cyl('x', 0.06, 0.2, dk, 0.52, 0, 0, { seg: 10, keep: true }); k.cyl('x', 0.06, 0.2, dk, -0.52, 0, 0, { seg: 10, keep: true });
+    k.pop();
+    k.anchor('label', [-2.0, 0.65, 1.4]);
+    sub('line');
+    var hose = k.mat('rubber');
+    k.tube([[0.12, H + 0.4, 0], [0.12, 2.6, 0], [-0.35, 2.85, 0.2], [-0.95, 2.2, 0.5], [-1.2, 1.1, 0.9], [-1.2, 0.4, 1.3], [-1.45, 0.3, 1.4]], 0.05, hose, { seg: 10 });
+    k.tube([[-2.55, 0.3, 1.4], [-2.85, 0.2, 1.65], [-3.0, 0.07, 2.0], [-3.1, 0.07, 2.4]], 0.05, hose, { seg: 10 });
+    k.seg([-3.1, 0.07, 2.4], [-3.3, 0.07, 2.85], 0.075, blk, { seg: 12 });
+    k.seg([-3.3, 0.07, 2.85], [-3.7, 0.07, 3.6], 0.035, ste, { seg: 10 });
+    k.ball(0.055, dk, -3.74, 0.07, 3.67, { seg: 10 });
+    k.anchor('label', [-3.3, 0.1, 2.85]);
+    k.cur = self; k.anchor('label', [0, H * 0.5, 0]);       /* the instrument's own name: in its body */
+    k.state(self.id + '.reading', 0, function (v) { set(String(Math.round(v * 100))); });
+    k.state(self.id + '.alarm', 0, function (v) { glow(led, v * 1.8); });
+    k.state(self.id + '.squeeze', 0, function (v) { g.scale.set(1 + 0.12 * v, 1 - 0.32 * v, 1 - 0.32 * v); });
+  });
+
+  /* a personal four-gas detector that clips to the overalls (drawn 10 times real size): the display with O2, LEL, H2S and
+     CO in four fields, the red alarm lamps, the gas inlet slots on top, the buttons and the clip on the back. States
+     "<id>.reading" (0 = clean air, 1 = a hazardous mix) and "<id>.alarm" (the lamps). Sub-parts: body, display, leds, inlet, clip */
+  define('multigas_detector', function (k, p) {
+    var self = k.cur, W = 0.9, H = 1.25, D = 0.38, zf = D / 2 + 0.012, zs = zf + 0.034, ste = k.mat('steel'), dk = k.mat('steel_dark');
+    var yel = k.mat({ color: '#e8b923', rough: 0.55, metal: 0 }), bump = k.mat({ color: '#2c363f', rough: 0.8, metal: 0.05 }), blk = k.mat('steel_black');
+    var ink = k.mat({ color: '#16221a', rough: 0.7, metal: 0 }), lcd = k.mat({ color: '#a9c18c', rough: 0.25, metal: 0 }), wht = k.mat({ color: '#eef2f5', rough: 0.5, metal: 0 });
+    var led = lampMat(k, '#9c2a22', '#ff3a2a', 0), sets = {}, i;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('body');
+    rbox(k, W, H, D, 0.14, yel, 0, H / 2, 0);
+    [-1, 1].forEach(function (e) { rbox(k, 0.2, 0.3, D + 0.04, 0.07, bump, e * (W / 2 - 0.05), 0.17, 0); });
+    k.cyl('z', 0.1, 0.04, blk, -0.17, 0.3, zf + 0.012, { seg: 24 }); k.ring('z', 0.075, 0.012, wht, -0.17, 0.3, zf + 0.034, { seg: 20 });
+    k.cyl('z', 0.1, 0.04, blk, 0.17, 0.3, zf + 0.012, { seg: 24 }); k.ring('z', 0.075, 0.012, k.mat('amber'), 0.17, 0.3, zf + 0.034, { seg: 20 });
+    text(k, '4 GAS', 0, 0.12, zf + 0.012, 0.06, blk);
+    k.anchor('label', [0, 0.12, zf + 0.03]);
+    sub('leds');
+    [-1, 1].forEach(function (e) { rbox(k, 0.12, 0.1, 0.06, 0.04, led, e * 0.36, 0.1, zf + 0.01, { cast: false }); });
+    k.anchor('label', [0.36, 0.1, zf + 0.04]);
+    sub('inlet');
+    [-1, 0, 1].forEach(function (e) { for (i = 0; i < 4; i++) { k.box(0.2, 0.02, 0.018, blk, e * 0.27, H + 0.004, -0.07 + i * 0.045, { ry: 0.5 }); } });
+    k.anchor('label', [0, H + 0.03, 0]);
+    sub('display');
+    rbox(k, 0.78, 0.7, 0.03, 0.06, blk, 0, 0.8, zf);
+    rbox(k, 0.7, 0.6, 0.02, 0.03, lcd, 0, 0.8, zf + 0.012);
+    k.box(0.012, 0.52, 0.006, ink, 0, 0.8, zs - 0.01); k.box(0.62, 0.012, 0.006, ink, 0, 0.82, zs - 0.01);
+    [['CO', -0.175, 1.04, 0.93], ['H2S', 0.175, 1.04, 0.93], ['O2', -0.175, 0.76, 0.64], ['LEL', 0.175, 0.76, 0.64]].forEach(function (q) {
+      text(k, q[0], q[1] - 0.15, q[2], zs, 0.065, ink, { align: 'l' });
+      sets[q[0]] = readout(k, 3, q[1], q[3], zs, 0.12, ink);
+    });
+    k.anchor('label', [0.43, 1.18, zf + 0.03]);
+    sub('clip');
+    rbox(k, 0.5, 1.5, 0.06, 0.04, ste, 0, 0.75, -D / 2 - 0.03);                                                      /* the back plate stands above the case */
+    rbox(k, 0.3, 0.14, 0.1, 0.04, dk, 0, 1.43, -D / 2 - 0.06);                                                      /* the thumb tab that opens the clip */
+    k.cyl('x', 0.04, 0.44, dk, 0, 0.42, -D / 2 - 0.1, { seg: 10 });                                                  /* the spring and the jaw */
+    rbox(k, 0.44, 0.5, 0.03, 0.03, dk, 0, 0.3, -D / 2 - 0.15).rotation.x = 0.22;
+    k.anchor('label', [0, 1.43, -D / 2 - 0.1]);
+    k.cur = self; k.anchor('label', [0, H * 0.5, 0]);
+    k.state(self.id + '.reading', 0, function (v) {
+      sets.O2(fix1(20.9 - v * 1.9)); sets.LEL(String(Math.round(v * 15))); sets.H2S(String(Math.round(v * 12))); sets.CO(String(Math.round(v * 45)));
+    });
+    k.state(self.id + '.alarm', 0, function (v) { glow(led, v * 1.8); });
+  });
+
+  /* a portable infrared hydrocarbon meter for the inert atmosphere (the tankscope; drawn 10 times real size): the display
+     with the % vol reading and its bar, the keys, a carry handle, a pump bay with a clear cover and the pump inside,
+     and the long sample line with its filter and weighted probe coiled on the deck. States "<id>.reading" (0..1 =
+     0.0..5.0 % vol) and "<id>.on" (the pump runs). Sub-parts: case, display, pump, line */
+  define('tankscope', function (k, p) {
+    var self = k.cur, W = 1.2, H = 2.2, D = 0.62, UB = 0.85, zf = D / 2 + 0.012, zs = zf + 0.034, ste = k.mat('stainless'), dk = k.mat('steel_dark'), i;
+    var boot = k.mat({ color: '#2e3944', rough: 0.78, metal: 0.05 }), blk = k.mat('steel_black'), wht = k.mat({ color: '#eef2f5', rough: 0.5, metal: 0 });
+    var blu = k.mat({ color: '#2a7fc0', rough: 0.5, metal: 0.05 }), ink = k.mat({ color: '#16221a', rough: 0.7, metal: 0 });
+    var lcd = k.mat({ color: '#a9c18c', rough: 0.25, metal: 0 }, { emissive: '#7fa35a', emissiveIntensity: 0.25 }), off = k.mat({ color: '#8fa874', rough: 0.3, metal: 0 });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('case');
+    rbox(k, W, H - UB, D, 0.14, boot, 0, UB + (H - UB) / 2, 0);
+    [-1, 1].forEach(function (e) { k.cyl('y', 0.04, 0.3, dk, e * 0.38, H + 0.15, 0, { seg: 10 }); });                    /* the carry handle */
+    k.cyl('x', 0.045, 0.84, dk, 0, H + 0.3, 0, { seg: 12 });
+    rbox(k, 1.0, 0.12, 0.02, 0.03, blu, 0, 1.05, zf); text(k, 'IR HC METER', 0, 1.05, zf + 0.022, 0.07, wht);
+    [-1, 0, 1].forEach(function (e) { k.cyl('z', 0.1, 0.05, dk, e * 0.32, 1.3, zf + 0.012, { seg: 20 }); k.ring('z', 0.1, 0.012, ste, e * 0.32, 1.3, zf + 0.04, { seg: 20 }); });          /* the keys */
+    k.ring('z', 0.06, 0.012, k.mat('green'), 0, 1.3, zf + 0.04, { seg: 20 });
+    k.anchor('label', [0.32, 1.3, zf + 0.05]);
+    sub('display');
+    rbox(k, 0.98, 0.62, 0.03, 0.06, blk, 0, 1.82, zf);
+    rbox(k, 0.88, 0.52, 0.02, 0.03, lcd, 0, 1.82, zf + 0.012);
+    var set = readout(k, 3, -0.16, 1.85, zs, 0.22, ink);
+    text(k, 'HC', 0.31, 2.0, zs, 0.08, ink); text(k, '%', 0.31, 1.87, zs, 0.08, ink); text(k, 'VOL', 0.31, 1.74, zs, 0.07, ink);
+    var bar = [];
+    for (i = 0; i < 10; i++) { k.box(0.05, 0.04, 0.006, off, -0.34 + i * 0.075, 1.62, zs - 0.012, { cast: false }); bar.push(k.box(0.05, 0.04, 0.008, ink, -0.34 + i * 0.075, 1.62, zs - 0.008, { cast: false })); }
+    k.anchor('label', [0.49, 1.82, zf + 0.03]);
+    sub('pump');
+    k.box(W, 0.06, D, boot, 0, 0.03, 0); k.box(W, 0.82, 0.04, boot, 0, 0.44, -D / 2 + 0.02);
+    [-1, 1].forEach(function (e) { k.box(0.05, 0.82, D, boot, e * (W / 2 - 0.025), 0.44, 0); });
+    k.cyl('x', 0.14, 0.4, k.mat('engine'), -0.25, 0.42, -0.05, { seg: 20 });                                              /* the pump: motor, head, rotor */
+    k.cyl('z', 0.2, 0.12, ste, 0.2, 0.42, -0.05, { seg: 28 });
+    k.ring('z', 0.2, 0.02, k.mat('steel_mid'), 0.2, 0.42, 0.02, { seg: 28 });
+    var rotor = k.push([0.2, 0.42, 0.03]);
+    for (i = 0; i < 3; i++) { k.box(0.3, 0.05, 0.02, dk, 0, 0, 0, { rz: i * 1.047, keep: true }); }
+    k.cyl('z', 0.04, 0.04, blk, 0, 0, 0, { seg: 10, keep: true });
+    k.pop();
+    k.tube([[0.2, 0.6, -0.05], [0.35, 0.7, -0.05], [0.5, 0.7, -0.05], [0.65, 0.7, 0]], 0.03, k.mat('rubber'), { seg: 8 });   /* inlet and exhaust tubes */
+    k.tube([[0.2, 0.24, -0.05], [0.2, 0.14, -0.05], [-0.55, 0.14, -0.05], [-0.68, 0.14, 0]], 0.03, k.mat('rubber'), { seg: 8 });
+    k.box(W - 0.04, 0.8, 0.02, k.mat('glass', { opacity: 0.2 }), 0, 0.43, D / 2 - 0.01, { cast: false });                  /* the clear cover */
+    k.cyl('x', 0.07, 0.2, ste, -W / 2 - 0.05, 0.14, 0, { seg: 12 });
+    k.anchor('label', [0.2, 0.42, D / 2]);
+    sub('line');
+    var gl = k.mat('glass', { opacity: 0.3 });
+    k.cyl('x', 0.07, 0.2, ste, W / 2 + 0.05, 0.7, 0, { seg: 12 });                                                        /* the inlet, the filter, the hose */
+    k.cyl('x', 0.1, 0.3, gl, W / 2 + 0.3, 0.7, 0, { seg: 16, cast: false }); k.cyl('x', 0.06, 0.26, k.mat('insulation'), W / 2 + 0.3, 0.7, 0, { seg: 12 });
+    var C = [1.9, 1.5], pts = [[1.1, 0.7, 0], [1.4, 0.55, 0.15], [1.6, 0.2, 0.45], [1.7, 0.07, 0.8]], a;
+    for (i = 0; i < 14; i++) { a = -1.85 + i * 0.55; pts.push([C[0] + (0.73 - i * 0.028) * Math.cos(a), 0.07, C[1] + (0.73 - i * 0.028) * Math.sin(a)]); }
+    k.tube(pts, 0.05, k.mat('rubber'), { seg: 10 });
+    var e1 = pts[pts.length - 1], e0 = pts[pts.length - 2], dx = e1[0] - e0[0], dz = e1[2] - e0[2], dl = Math.sqrt(dx * dx + dz * dz);
+    k.seg(e1, [e1[0] + dx / dl * 0.3, 0.07, e1[2] + dz / dl * 0.3], 0.085, ste, { seg: 12 });                           /* the weighted probe */
+    k.anchor('label', [1.7, 0.1, 0.8]);
+    k.cur = self; k.anchor('label', [0, H * 0.5, 0]);
+    k.state(self.id + '.reading', 0, function (v) {
+      set(fix1(v * 5)); bar.forEach(function (b, n) { b.visible = n < Math.round(v * 10); });
+    });
+    k.state(self.id + '.on', 0, function () { });
+    k.anim(self.id, function (t, on) {
+      if (!on) { return false; }
+      rotor.rotation.z = reduce ? 0 : -t * 9;
+      return !reduce;
+    });
+  });
+
+  /* the fixed gas detection cabinet of the cargo control room (true size): the display with the selected point and its
+     % LEL, the lamp of each sample point, ALARM and FAULT lamps, the point selector, test and acknowledge keys; below,
+     the service bay open: sampling pump, sensor, solenoid valve and flame arrester of each line, and the eight sample
+     lines running out along the deck to their points. States "<id>.point" (0..1 = point 1..8: the selector and the valve
+     that is open) and "<id>.alarm" (gas at point 3: its lamp and the ALARM lamp red, the reading rises).
+     Sub-parts: display, lamps, selector, pump, lines */
+  define('gas_detection_panel', function (k, p) {
+    var self = k.cur, W = 1.2, D = 0.5, UB = 0.85, UT = 1.9, zf = D / 2 + 0.012, zs = zf + 0.034, i;
+    var cab = k.mat({ color: '#dfe4e8', rough: 0.5, metal: 0.1 }), blk = k.mat('steel_black'), dk = k.mat('steel_dark'), ste = k.mat('stainless'), pm = k.mat('pipe');
+    var ink = k.mat({ color: '#16221a', rough: 0.7, metal: 0 }), lcd = k.mat({ color: '#a9c18c', rough: 0.25, metal: 0 }), wht = k.mat({ color: '#eef2f5', rough: 0.5, metal: 0 });
+    var plate = k.mat({ color: '#24425e', rough: 0.5, metal: 0.1 }), lampOn = '#2bd68a', pointLamp = [], coil = [], xs = [];
+    for (i = 0; i < 8; i++) { xs.push(-0.5 + i * 0.1); }
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    k.box(W, UB, 0.03, cab, 0, UB / 2, -D / 2 + 0.015);                                                                  /* the service bay, front open */
+    [-1, 1].forEach(function (e) { k.box(0.03, UB, D, cab, e * (W / 2 - 0.015), UB / 2, 0); });
+    k.box(W, 0.03, D, cab, 0, 0.015, 0);
+    rbox(k, W, UT - UB, D, 0.03, cab, 0, UB + (UT - UB) / 2, 0);
+    rbox(k, 1.0, 0.09, 0.015, 0.02, plate, 0, 1.845, zf); text(k, 'GAS DETECTION', 0, 1.845, zf + 0.012, 0.05, wht);
+    k.anchor('label', [0, 1.9, zf]);
+    sub('display');
+    rbox(k, 0.62, 0.3, 0.03, 0.03, blk, -0.2, 1.6, zf);
+    rbox(k, 0.56, 0.24, 0.02, 0.02, lcd, -0.2, 1.6, zf + 0.012);
+    text(k, 'PT', -0.455, 1.67, zs, 0.05, ink, { align: 'l' });
+    var setPt = readout(k, 1, -0.41, 1.58, zs, 0.1, ink), setVal = readout(k, 3, -0.12, 1.62, zs, 0.13, ink);
+    text(k, '% LEL', -0.12, 1.51, zs, 0.04, ink);
+    k.anchor('label', [-0.52, 1.6, zf + 0.03]);
+    sub('lamps');
+    for (i = 0; i < 8; i++) {
+      var lm = lampMat(k, '#1f8a5a', lampOn, 0.55); pointLamp.push(lm);
+      k.cyl('z', 0.035, 0.02, lm, xs[i], 1.32, zf + 0.01, { seg: 16, cast: false });
+      k.ring('z', 0.037, 0.006, ste, xs[i], 1.32, zf + 0.02, { seg: 16 });
+      text(k, String(i + 1), xs[i], 1.385, zs, 0.04, blk);
+    }
+    var alm = lampMat(k, '#7a2a24', '#ff3a2a', 0), flt = lampMat(k, '#a8741a', '#ffb02e', 0);
+    k.cyl('z', 0.05, 0.02, alm, -0.4, 1.2, zf + 0.01, { seg: 18, cast: false }); text(k, 'ALARM', -0.4, 1.12, zs, 0.04, blk);
+    k.cyl('z', 0.05, 0.02, flt, -0.15, 1.2, zf + 0.01, { seg: 18, cast: false }); text(k, 'FAULT', -0.15, 1.12, zs, 0.04, blk);
+    k.cyl('z', 0.07, 0.02, blk, 0.07, 1.2, zf + 0.01, { seg: 18 });                                                      /* the sounder */
+    [0.03, 0.05].forEach(function (r) { k.ring('z', r, 0.004, dk, 0.07, 1.2, zf + 0.022, { seg: 16 }); });
+    k.anchor('label', [-0.56, 1.32, zf + 0.03]);
+    sub('selector');
+    var kz = zf + 0.01, kx = 0.42, ky = 1.5, pointer;
+    k.cyl('z', 0.1, 0.05, blk, kx, ky, kz + 0.02, { seg: 28 });
+    k.ring('z', 0.1, 0.008, ste, kx, ky, kz + 0.046, { seg: 28 });
+    pointer = k.push([kx, ky, kz + 0.05]);
+    k.box(0.016, 0.085, 0.012, wht, 0, 0.05, 0, { keep: true });
+    k.pop();
+    for (i = 0; i < 8; i++) {
+      var an = (135 - i * 270 / 7) * Math.PI / 180;
+      text(k, String(i + 1), kx - 0.17 * Math.sin(an), ky + 0.17 * Math.cos(an), zs, 0.04, blk);
+      k.box(0.008, 0.03, 0.006, blk, kx - 0.125 * Math.sin(an), ky + 0.125 * Math.cos(an), zs, { rz: an });
+    }
+    text(k, 'POINT', kx, 1.33, zs, 0.04, blk);
+    [0.3, 0.5].forEach(function (x) { k.cyl('z', 0.045, 0.03, dk, x, 1.15, zf + 0.012, { seg: 16 }); });                    /* the keys */
+    text(k, 'TEST', 0.3, 1.07, zs, 0.04, blk); text(k, 'ACK', 0.5, 1.07, zs, 0.04, blk);
+    k.anchor('label', [0.58, ky, zf + 0.03]);
+    sub('pump');
+    k.cyl('x', 0.1, 0.3, k.mat('engine'), 0.3, 0.2, -0.12, { seg: 18 });                                                  /* the diaphragm pump and its motor */
+    k.cyl('x', 0.11, 0.1, ste, 0.5, 0.2, -0.12, { seg: 18 });
+    k.box(0.2, 0.15, 0.12, dk, 0.37, 0.62, -0.12);                                                                       /* the sensor */
+    k.cyl('z', 0.03, 0.02, k.mat('green'), 0.37, 0.62, -0.05, { seg: 10 });
+    k.run([[-0.5, 0.78, -0.12], [0.37, 0.78, -0.12]], 0.022, pm);                                                         /* the manifold */
+    k.run([[0.37, 0.78, -0.12], [0.37, 0.7, -0.12]], 0.022, pm);
+    k.run([[0.37, 0.54, -0.12], [0.37, 0.4, -0.12], [0.5, 0.4, -0.12], [0.5, 0.31, -0.12]], 0.022, pm);                   /* sensor to the pump */
+    k.run([[0.5, 0.09, -0.12], [0.5, 0.05, -0.12], [0.5, 0.05, 0.4], [0.95, 0.05, 0.4]], 0.022, pm);                       /* the pump's exhaust leaves the cabinet */
+    k.cone([1.05, 0.05, 0.4], [1, 0, 0], 0.04, 0.1, k.mat('amber'));
+    k.anchor('label', [0.4, 0.2, -0.05]);
+    for (i = 0; i < 8; i++) {
+      var cm = lampMat(k, '#2c363f', lampOn, 0); coil.push(cm);
+      k.box(0.07, 0.14, 0.07, cm, xs[i], 0.6, -0.12);                                                                     /* the solenoid valve of line i */
+      k.cyl('y', 0.025, 0.06, dk, xs[i], 0.68, -0.12, { seg: 10 });
+      k.run([[xs[i], 0.71, -0.12], [xs[i], 0.78, -0.12]], 0.015, pm);
+      k.cyl('y', 0.032, 0.1, ste, xs[i], 0.4, -0.12, { seg: 12 });                                                        /* its flame arrester */
+      k.ring('y', 0.032, 0.006, dk, xs[i], 0.4, -0.12, { seg: 12 });
+      k.run([[xs[i], 0.53, -0.12], [xs[i], 0.45, -0.12]], 0.015, pm);
+    }
+    sub('lines');
+    for (i = 0; i < 8; i++) {
+      var zi = 0.45 + i * 0.07;
+      k.tube([[xs[i], 0.35, -0.12], [xs[i], 0.05, -0.12], [xs[i], 0.05, 0.1], [xs[i], 0.05, zi - 0.05], [xs[i] - 0.05, 0.05, zi], [-0.7, 0.05, zi], [-1.55, 0.05, zi]], 0.015, k.mat(i === 2 ? 'amber' : 'pipe'), { seg: 6 });
+      k.cyl('x', 0.032, 0.1, ste, -1.6, 0.05, zi, { seg: 10 });
+      k.cone([-1.72, 0.05, zi], [-1, 0, 0], 0.03, 0.08, k.mat('steel_dark'));
+      var tg = k.push([-1.78, 0.01, zi]); tg.rotation.x = -Math.PI / 2;
+      text(k, String(i + 1), 0, 0, 0, 0.045, wht, { align: 'r' });
+      k.pop();
+    }
+    k.anchor('label', [-1.3, 0.05, 0.9]);
+    k.cur = self;
+    var st = { pt: 0, al: 0 };
+    function show() {
+      var idx = Math.round(st.pt * 7), a = st.al > 0.5;
+      setPt(String(idx + 1)); setVal(a && idx === 2 ? '32' : '0');
+      pointer.rotation.z = (135 - idx * 270 / 7) * Math.PI / 180;
+      coil.forEach(function (m, n) { glow(m, n === idx ? 0.9 : 0); });
+      glow(pointLamp[2], a ? 1.1 : 0.55, a ? '#c4352a' : '#1f8a5a', a ? '#ff3a2a' : lampOn, k);
+      glow(alm, a ? 1.8 : 0);
+    }
+    k.state(self.id + '.point', 0, function (v) { st.pt = v; show(); });
+    k.state(self.id + '.alarm', 0, function (v) { st.al = v; show(); });
+  });
+
+  /* a box of colorimetric gas detector tubes and the hand bellows pump (drawn 10 times real size): the carton with its lid
+     open on ten glass tubes (white pre-layer, yellow reagent), the box label with the gas and the expiry date, and the
+     bellows pump with one tube fitted - its printed scale and the stain that creeps along it. States "<id>.squeeze"
+     (0..1, the bellows pressed in) and "<id>.stain" (0..1, the length of the stain). Sub-parts: box, label, tubes, pump, tube */
+  define('detector_tube_set', function (k, p) {
+    var self = k.cur, i, BW = 1.5, BD = 1.15, r = 0.05, TL = 1.1, ste = k.mat('stainless'), blk = k.mat('steel_black');
+    var card = k.mat({ color: '#c9a46a', rough: 0.88, metal: 0 }), cardD = k.mat({ color: '#b08a52', rough: 0.88, metal: 0 });
+    var wht = k.mat({ color: '#f4f6f7', rough: 0.6, metal: 0 }), ink = k.mat({ color: '#1d252c', rough: 0.7, metal: 0 }), red = k.mat({ color: '#b4453a', rough: 0.6, metal: 0 });
+    var gl = k.mat('glass', { opacity: 0.38 }), pre = k.mat({ color: '#f0f0ea', rough: 0.8, metal: 0 }), yel = k.mat({ color: '#e8d046', rough: 0.8, metal: 0 });
+    var brown = k.mat({ color: '#7b4a26', rough: 0.8, metal: 0 }), rub = k.mat({ color: '#3b4a58', rough: 0.85, metal: 0.05 });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    function dtube(x0, y, z, keep) {                                                              /* a glass tube along +x: pre-layer, reagent, sealed ends */
+      k.cyl('x', r, TL, gl, x0 + TL / 2, y, z, { seg: 10, cast: false, keep: keep });
+      k.cyl('x', r * 0.72, TL * 0.3, pre, x0 + TL * 0.2, y, z, { seg: 8, cast: false, keep: keep });
+      k.cyl('x', r * 0.72, TL * 0.45, yel, x0 + TL * 0.57, y, z, { seg: 8, cast: false, keep: keep });
+      k.cyl('x', r * 0.72, TL * 0.2, pre, x0 + TL * 0.9, y, z, { seg: 8, cast: false, keep: keep });
+    }
+    sub('box');
+    k.box(BW, 0.04, BD, card, 0, 0.02, 0); k.box(BW, 0.34, 0.04, cardD, 0, 0.19, -BD / 2 + 0.02); k.box(BW, 0.34, 0.04, card, 0, 0.19, BD / 2 - 0.02);
+    [-1, 1].forEach(function (e) { k.box(0.04, 0.34, BD, cardD, e * (BW / 2 - 0.02), 0.19, 0); });
+    var lid = k.push([0, 0.36, -BD / 2]);
+    k.box(BW, 0.03, BD, card, 0, 0, BD / 2, { keep: true }); k.box(BW, 0.2, 0.03, cardD, 0, -0.1, BD - 0.015, { keep: true });
+    k.box(BW - 0.2, 0.005, BD - 0.2, wht, 0, -0.018, BD / 2, { keep: true });
+    k.pop(); lid.rotation.x = -1.95;
+    k.box(BW + 0.01, 0.07, 0.045, red, 0, 0.33, BD / 2 - 0.02);
+    k.anchor('label', [0.5, 0.4, -BD / 2]);
+    sub('label');
+    rbox(k, 1.2, 0.3, 0.012, 0.02, wht, 0, 0.18, BD / 2 + 0.006);
+    text(k, 'H2S TUBES', 0, 0.245, BD / 2 + 0.02, 0.075, ink);
+    text(k, 'EXP 06 2027', 0, 0.105, BD / 2 + 0.02, 0.075, red);
+    k.anchor('label', [-0.62, 0.18, BD / 2 + 0.03]);
+    sub('tubes');
+    for (i = 0; i < 10; i++) { dtube(-TL / 2 - 0.05, 0.09, -0.45 + i * 0.1); }
+    k.anchor('label', [0, 0.15, -0.1]);
+    sub('pump');
+    var px = 1.0, py = 0.33, pz = 1.9, bell = k.push([px, py, pz]);                              /* the head on the left, the bellows run to +x */
+    for (i = 0; i < 7; i++) { k.cyl('x', 0.33, 0.1, rub, 0.06 + i * 0.18, 0, 0, { seg: 20, keep: true }); k.cyl('x', 0.25, 0.09, rub, 0.15 + i * 0.18, 0, 0, { seg: 20, keep: true }); }
+    k.cyl('x', 0.35, 0.07, blk, 1.28, 0, 0, { seg: 24, keep: true });
+    k.pop();
+    k.cyl('x', 0.34, 0.12, blk, px - 0.06, py, pz, { seg: 24 });                                   /* the pump head, the tube holder */
+    k.ring('x', 0.34, 0.02, k.mat({ color: '#2a7fc0', rough: 0.5, metal: 0.05 }), px - 0.12, py, pz, { seg: 24 });
+    k.cyl('x', 0.12, 0.22, ste, px - 0.22, py, pz, { seg: 16 });
+    k.cyl('x', 0.07, 0.1, k.mat('steel_dark'), px - 0.37, py, pz, { seg: 12 });
+    k.anchor('label', [px + 0.6, py + 0.34, pz]);
+    sub('tube');
+    var tx = px - 0.4 - TL;                                                                         /* the fitted tube points away from the head */
+    dtube(tx, py, pz, false);
+    var stn = k.push([tx + TL * 0.8, py, pz]);
+    k.cyl('x', r * 0.74, 1, brown, -0.5, 0, 0, { seg: 8, cast: false, keep: true }); k.pop();
+    for (i = 0; i < 5; i++) {
+      k.box(0.008, 0.02, 0.01, ink, tx + TL - 0.2 - i * 0.2, py + r, pz + 0.01, { cast: false });
+      text(k, String(i), tx + TL - 0.2 - i * 0.2, py + 0.01, pz + r + 0.004, 0.04, ink);
+    }
+    k.anchor('label', [tx + 0.5, py + 0.07, pz]);
+    k.cur = self;
+    k.state(self.id + '.squeeze', 0, function (v) { bell.scale.x = 1 - 0.5 * v; });
+    k.state(self.id + '.stain', 0, function (v) { stn.scale.x = Math.max(0.001, v * TL * 0.45); });
+  });
+
+  /* -------------------------------------------------------------------- batch 4: people, deck equipment, effects */
+
+  /* a rounded limb from a to b: a sphere-ended cylinder r0 at a, r1 at b (a lathe turned onto the line) */
+  function capsule(k, a, b, r0, r1, mat, o) {
+    var dv = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = dv.length(), pts = [], i, t, n = 4;
+    for (i = 0; i <= n; i++) { t = -Math.PI / 2 + i / n * Math.PI / 2; pts.push(new T.Vector2(Math.max(1e-4, r0 * Math.cos(t)), r0 * Math.sin(t))); }
+    for (i = 0; i <= n; i++) { t = i / n * Math.PI / 2; pts.push(new T.Vector2(Math.max(1e-4, r1 * Math.cos(t)), L + r1 * Math.sin(t))); }
+    var m = k.add(new T.LatheGeometry(pts, (o && o.seg) || 12), mat, a[0], a[1], a[2], o);
+    if (L > 1e-6) { m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dv.normalize()); }
+    return m;
+  }
+  function lerp3(a, b, u) { return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]; }
+  /* ISO 14726 pipe identification: the main colour of what a pipe carries */
+  var ISO14726 = { fire: '#a52019', sea: '#3d7f3a', fresh: '#2a5fa0', air: '#8fc3e0', steam: '#b9bec2', gas: '#b08a3e', oil: '#7a5230', foam: '#a52019' };
+  /* soft round sprites as one draw: centres, colours, alphas and sizes per sprite; returns the buffers to fill */
+  function sprites(k, N, opts) {
+    var pg0 = new T.PlaneGeometry(1, 1), cg = new T.InstancedBufferGeometry();
+    cg.index = pg0.index; cg.setAttribute('position', pg0.getAttribute('position')); cg.setAttribute('uv', pg0.getAttribute('uv'));
+    var aC = new T.InstancedBufferAttribute(new Float32Array(N * 3), 3), aK = new T.InstancedBufferAttribute(new Float32Array(N * 3), 3),
+      aA = new T.InstancedBufferAttribute(new Float32Array(N), 1), aS = new T.InstancedBufferAttribute(new Float32Array(N), 1);
+    [aC, aK, aA, aS].forEach(function (a) { a.setUsage(T.DynamicDrawUsage); });
+    cg.setAttribute('iCenter', aC); cg.setAttribute('iCol', aK); cg.setAttribute('iA', aA); cg.setAttribute('iSize', aS);
+    cg.instanceCount = N;
+    k.track(cg); k.track(pg0);
+    var m = new T.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: true, side: T.DoubleSide,
+      vertexShader: 'attribute vec3 iCenter; attribute vec3 iCol; attribute float iA; attribute float iSize; varying vec2 vUv; varying float vA; varying vec3 vC;\n' +
+        'void main(){ vUv = uv; vA = iA; vC = iCol; vec4 mv = modelViewMatrix * vec4(iCenter, 1.0);\n  mv.xy += position.xy * iSize; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'varying vec2 vUv; varying float vA; varying vec3 vC;\n' +
+        'void main(){ vec2 d = vUv - 0.5; float r2 = dot(d, d) * 4.0; float a = exp(-r2 * ' + ((opts && opts.soft) || '2.6') + ') * (1.0 - smoothstep(0.7, 1.0, r2));\n  gl_FragColor = vec4(vC, vA * a); }'
+    });
+    k.S.mats.push(m);
+    var mesh = new T.Mesh(cg, m);
+    mesh.frustumCulled = false; mesh.renderOrder = (opts && opts.order) || 10; mesh.userData.noPick = true; mesh.userData.keep = true;
+    k.g.add(mesh);
+    return { mesh: mesh, c: aC, k: aK, a: aA, s: aS, done: function () { aC.needsUpdate = aK.needsUpdate = aA.needsUpdate = aS.needsUpdate = true; } };
+  }
+
+  /* a crew member (true size, h 1.8): boots, boiler suit with reflective tape, gloves, head and hard hat, facing +z.
+     pose "stand" (default), "reach" (right hand forward, at work on something) or "kneel" (on the right knee). gear
+     "scba": the breathing apparatus (see scba_wearer). color = the suit, helmet = the hard hat. at = between the feet */
+  var WPOSE = {
+    stand: { hip: 0.92, k: [[-0.1, 0.5, 0.03], [0.1, 0.5, 0.03]], a: [[-0.11, 0.1, 0], [0.11, 0.1, 0]], foot: ['flat', 'flat'],
+             e: [[-0.26, 1.17, -0.02], [0.26, 1.17, -0.02]], w: [[-0.28, 0.91, 0.05], [0.28, 0.91, 0.05]] },
+    reach: { hip: 0.92, k: [[-0.1, 0.5, 0.06], [0.1, 0.5, -0.02]], a: [[-0.11, 0.1, 0.12], [0.11, 0.1, -0.1]], foot: ['flat', 'flat'],
+             e: [[-0.26, 1.17, -0.02], [0.3, 1.3, 0.2]], w: [[-0.28, 0.91, 0.05], [0.28, 1.4, 0.46]] },
+    kneel: { hip: 0.52, k: [[-0.1, 0.5, 0.45], [0.11, 0.07, 0.04]], a: [[-0.11, 0.1, 0.44], [0.11, 0.11, -0.42]], foot: ['flat', 'toe'],
+             e: [[-0.24, 0.8, 0.17], [0.24, 0.8, 0.17]], w: [[-0.16, 0.6, 0.4], [0.16, 0.6, 0.4]] }
+  };
+  function worker(k, p, gear) {
+    var self = k.cur, f = num(p.h, 1.8) / 1.8, P = WPOSE[p.pose] || WPOSE.stand, s, x, H, K, A, E, W, Sh, dir;
+    var cov = M(k, p, 'overall'), boot = k.mat({ color: '#25292d', rough: 0.75, metal: 0.05 }), skin = k.mat('skin');
+    var glove = k.mat({ color: gear === 'scba' ? '#2b333c' : '#c9973a', rough: 0.85, metal: 0 });
+    var tape = k.mat({ color: '#dfe4e8', rough: 0.3, metal: 0.45 }), hat = k.mat(p.helmet ? { color: p.helmet, rough: 0.4, metal: 0 } : 'helmet');
+    var ink = k.mat({ color: '#2a2a2a', rough: 0.6, metal: 0 });
+    k.push([0, 0, 0], 0, f);
+    var hipY = P.hip, sh = hipY + 0.53, bot = hipY + 0.06, hy = sh + 0.2;
+    for (s = 0; s < 2; s++) {
+      x = s ? 0.1 : -0.1; H = [x, hipY, 0]; K = P.k[s]; A = P.a[s];
+      capsule(k, H, K, 0.084, 0.06, cov); capsule(k, lerp3(K, A, 0.02), lerp3(K, A, 0.45), 0.058, 0.06, cov); capsule(k, lerp3(K, A, 0.45), A, 0.06, 0.045, cov);
+      k.seg(lerp3(K, A, 0.6), lerp3(K, A, 0.7), 0.058, tape, { seg: 12, open: true });            /* the tape round the shin */
+      if (P.foot[s] === 'toe') { rbox(k, 0.12, 0.12, 0.27, 0.035, boot, A[0], 0.08, A[2] - 0.08, { rx: -1.1 }); }
+      else {
+        k.cyl('y', 0.058, 0.15, boot, A[0], A[1] + 0.01, A[2], { seg: 12 });
+        rbox(k, 0.115, 0.09, 0.28, 0.04, boot, A[0], 0.06, A[2] + 0.06);
+        k.box(0.125, 0.025, 0.3, k.mat({ color: '#141618', rough: 0.9, metal: 0 }), A[0], 0.0125, A[2] + 0.06);   /* the sole */
+      }
+    }
+    rbox(k, 0.36, 0.2, 0.25, 0.07, cov, 0, hipY + 0.03, 0);                                        /* the hips */
+    var tg = new T.CylinderGeometry(0.2, 0.168, sh - bot, 16), tm = k.add(tg, cov, 0, (sh + bot) / 2, 0.005);
+    tm.scale.z = 0.62;
+    var dome = k.add(new T.SphereGeometry(0.2, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), cov, 0, sh, 0.005);
+    dome.scale.set(1, 0.42, 0.62);
+    [sh - 0.21, bot + 0.1].forEach(function (y) {                                                    /* the tape round chest and waist */
+      var rr = 0.168 + 0.032 * (y - bot) / (sh - bot) + 0.006, b0 = k.add(new T.CylinderGeometry(rr, rr, 0.05, 16, 1, true), tape, 0, y, 0.005);
+      b0.scale.z = 0.63;
+    });
+    for (s = 0; s < 2; s++) {
+      x = s ? 1 : -1; Sh = [x * 0.2, sh - 0.04, 0]; E = P.e[s]; W = P.w[s];
+      k.ball(0.072, cov, Sh[0], Sh[1], Sh[2], { seg: 12 });
+      capsule(k, Sh, E, 0.064, 0.052, cov); capsule(k, E, W, 0.05, 0.043, cov);
+      dir = new T.Vector3(W[0] - E[0], W[1] - E[1], W[2] - E[2]).normalize();
+      k.cyl('y', 0.05, 0.05, glove, W[0] + dir.x * 0.01, W[1] + dir.y * 0.01, W[2] + dir.z * 0.01, { seg: 10 }).quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);   /* cuff */
+      var hc = [W[0] + dir.x * 0.08, W[1] + dir.y * 0.08, W[2] + dir.z * 0.08];
+      var hd = k.ball(0.05, glove, hc[0], hc[1], hc[2], { seg: 10 });
+      hd.scale.set(0.7, 1.35, 1.05); hd.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
+      k.seg([hc[0] - x * 0.01, hc[1], hc[2] + 0.02], [hc[0] + dir.x * 0.03 - x * 0.03, hc[1] + dir.y * 0.03, hc[2] + dir.z * 0.03 + 0.05], 0.018, glove, { seg: 6 });   /* thumb */
+      if (s === 1 && p.tool === 'radio') {                                                            /* a hand-held radio in the right hand */
+        rbox(k, 0.06, 0.14, 0.035, 0.012, k.mat('steel_black'), hc[0], hc[1] + 0.04, hc[2] + 0.03);
+        k.cyl('y', 0.007, 0.12, k.mat('steel_black'), hc[0] + 0.015, hc[1] + 0.17, hc[2] + 0.03, { seg: 6 });
+      }
+    }
+    k.cyl('y', 0.052, 0.12, skin, 0, sh + 0.05, 0.01, { seg: 12 });
+    var col0 = k.ring('y', 0.085, 0.025, cov, 0, sh + 0.04, 0.0, { seg: 16 }); col0.scale.z = 0.8;       /* collar */
+    var head = k.ball(0.1, skin, 0, hy, 0.01, { seg: 18 }); head.scale.set(0.92, 1.12, 1.02);
+    k.ball(0.022, skin, 0, hy - 0.015, 0.112, { seg: 8 });                                            /* nose, ears, eyes */
+    [-1, 1].forEach(function (e) { k.ball(0.026, skin, e * 0.094, hy, 0.0, { seg: 8 }).scale.set(0.5, 1, 0.8); k.ball(0.011, ink, e * 0.036, hy + 0.025, 0.1, { seg: 6 }); });
+    var hd0 = k.add(new T.SphereGeometry(0.122, 18, 7, 0, Math.PI * 2, 0, Math.PI / 2), hat, 0, hy + 0.055, 0.0);
+    hd0.scale.set(1, 0.92, 1.12);
+    k.cyl('y', 0.13, 0.014, hat, 0, hy + 0.05, 0.02, { seg: 22 }).scale.z = 1.18;                   /* brim */
+    k.box(0.028, 0.02, 0.24, hat, 0, hy + 0.16, 0.0);                                                 /* ridge */
+    k.anchor('label', [0, hy + 0.2, 0]);
+    if (gear === 'scba') {
+      var blk = k.mat('steel_black'), rub = k.mat('rubber'), ste = k.mat('steel'), cy = sh - 0.27;
+      k.cur = self; k.sub(subId(k, p, 'set'), { pick: true });
+      rbox(k, 0.3, 0.56, 0.04, 0.03, blk, 0, cy, -0.15);                                                /* back plate */
+      var cm = k.mat({ color: p.cylinder || '#d9d4c3', rough: 0.4, metal: 0.25 });                        /* composite cylinder, valve down */
+      k.cyl('y', 0.085, 0.46, cm, 0, cy + 0.03, -0.26, { seg: 18 });
+      k.ball(0.085, cm, 0, cy + 0.26, -0.26, { seg: 14 }).scale.y = 0.6;
+      k.ball(0.085, cm, 0, cy - 0.2, -0.26, { seg: 14 }).scale.y = 0.6;
+      k.cyl('y', 0.087, 0.07, k.mat('amber'), 0, cy + 0.12, -0.26, { seg: 18, open: true });
+      k.cyl('y', 0.03, 0.08, ste, 0, cy - 0.27, -0.26, { seg: 10 });
+      k.ring('z', 0.045, 0.01, blk, 0, cy - 0.3, -0.21, { seg: 14 });                                   /* the cylinder valve's handwheel */
+      k.box(0.08, 0.05, 0.06, blk, 0.05, cy - 0.31, -0.18);                                             /* the reducer */
+      [-1, 1].forEach(function (e) {
+        k.run([[e * 0.1, cy + 0.25, -0.15], [e * 0.11, sh + 0.03, -0.08], [e * 0.11, sh + 0.01, 0.07], [e * 0.1, sh - 0.22, 0.135], [e * 0.1, bot + 0.1, 0.12]], 0.02, rub, { seg: 6 });
+      });
+      var belt = k.ring('y', 0.18, 0.024, rub, 0, bot + 0.08, 0.005, { seg: 20 }); belt.scale.z = 0.66;
+      k.box(0.1, 0.06, 0.03, blk, 0, bot + 0.08, 0.13);                                                 /* buckle */
+      k.anchor('label', [0.11, sh + 0.05, -0.06]);                                                      /* on the shoulder strap: seen from the front and the back */
+      k.cur = self; k.sub(subId(k, p, 'gauge'), { pick: true });
+      var gy0 = sh - 0.17;
+      k.tube([[-0.11, sh + 0.0, -0.05], [-0.15, sh - 0.06, 0.13], [-0.15, gy0 + 0.05, 0.18]], 0.013, rub, { seg: 6 });
+      k.cyl('z', 0.048, 0.04, blk, -0.15, gy0, 0.18, { seg: 18 });
+      k.cyl('z', 0.04, 0.006, k.mat('trim'), -0.15, gy0, 0.202, { seg: 18 });
+      k.box(0.005, 0.03, 0.004, k.mat('red'), -0.15, gy0 + 0.006, 0.207, { rz: -0.6 });
+      k.anchor('label', [-0.15, gy0, 0.21]);
+      k.cur = self; k.sub(subId(k, p, 'mask'), { pick: true });
+      var rim = k.ring('z', 0.085, 0.017, rub, 0, hy - 0.01, 0.085, { seg: 22 }); rim.scale.set(1, 1.28, 1);
+      var vis = k.ball(0.088, k.mat('glass', { opacity: 0.45 }), 0, hy + 0.005, 0.07, { seg: 16, cast: false }); vis.scale.set(1, 1.25, 0.55);
+      k.cyl('z', 0.042, 0.06, blk, 0, hy - 0.07, 0.14, { seg: 14 });                                     /* demand valve */
+      k.cyl('z', 0.03, 0.02, k.mat('steel_dark'), 0, hy - 0.07, 0.175, { seg: 14 });
+      var strap = k.ring('y', 0.105, 0.012, rub, 0, hy + 0.0, 0.0, { seg: 18 }); strap.scale.z = 1.05;
+      k.tube([[0.03, hy - 0.08, 0.16], [0.09, sh - 0.06, 0.18], [0.16, sh - 0.3, 0.15], [0.15, bot + 0.12, 0.12]], 0.016, rub, { seg: 6 });
+      k.anchor('label', [0, hy + 0.02, 0.12]);
+      k.cur = self;
+    }
+    k.pop();
+  }
+  define('worker', function (k, p) { worker(k, p, p.gear || 'none'); });
+  /* a crew member in self-contained breathing apparatus: full-face mask with demand valve and head harness, back plate
+     with the cylinder (valve down), shoulder straps and belt, pressure gauge on the chest hose. Sub-parts: mask, set, gauge */
+  define('scba_wearer', function (k, p) { worker(k, p, 'scba'); });
+
+  /* a gas carrier's cargo manifold at the ship's side, true size: the lines across the deck from their headers (liquid
+     header low, vapour header high), each with its manifold valve and hydraulic actuator (open / shut indicator), a
+     pressure gauge, a drain cock, the ochre ISO 14726 band and a name plate, the reducer spool and the presentation
+     flange with its blank, the stainless drip tray under the flanges, the deck and the side rail. lines "LVL" (L liquid,
+     V vapour, left to right), spacing 2, h 1.1 (flange centre over the deck), rl / rv (pipe radii). The ship's side is
+     at +z. at = the deck under the middle line's flange. Sub-parts: liquid, vapour, valves, gauges, flanges, tray.
+     States "<id>.shut" (the valves' indicators), "<id>.blank" (1: blanks on, 0: off) */
+  define('cargo_manifold', function (k, p) {
+    var self = k.cur, kinds = String(p.lines || 'LVL').toUpperCase().replace(/[^LV]/g, '').split(''), sp = num(p.spacing, 2.0), h = num(p.h, 1.1);
+    /* run: the flange-to-header depth (4.4; under 4 the short form for a small deck: no spool, the valve and the gauge
+       closer in); headers false: the lines go down through the deck instead of into the headers */
+    var n = kinds.length, ext = (n - 1) * sp, zf = 0, zr = 1.15, RUN = Math.max(2.2, num(p.run, 4.4)), short = RUN < 4, hd = p.headers !== false;
+    var zi = -RUN, zm = short ? zf : -0.9, zv = short ? zi * 0.62 : zi + 1.9, zg = short ? zi * 0.3 : zv + 0.95;
+    var grey = M(k, p, 'pipe'), ochre = k.mat({ color: ISO14726.gas, rough: 0.55, metal: 0.1 }), fl = k.mat('flange'), dk = k.mat('steel_dark');
+    var blk = k.mat('steel_black'), ste = k.mat('stainless'), wht = k.mat('trim'), act = k.mat({ color: '#d9a62a', rough: 0.5, metal: 0.15 });
+    var ind = lampMat(k, '#2f9e5b', '#2f9e5b', 0.4), bolts = [], posts = [], arms = [], blanks = [], i, x, r, c, ink = k.mat({ color: '#1d2730', rough: 0.6, metal: 0 });
+    function R(cc) { return cc === 'V' ? num(p.rv, 0.14) : num(p.rl, 0.21); }
+    function sub(nm) { k.cur = self; return k.sub(subId(k, p, nm), { pick: true }); }
+    function flange(x0, y0, z0, rr, mat, th) {
+      var j, nb = rr > 0.17 ? 16 : 12, a;
+      k.cyl('z', rr * 1.7, th || 0.07, mat || fl, x0, y0, z0, { seg: 28 });
+      for (j = 0; j < nb; j++) { a = (j + 0.5) / nb * Math.PI * 2; bolts.push([x0 + Math.cos(a) * rr * 1.45, y0 + Math.sin(a) * rr * 1.45, z0]); }
+    }
+    if (p.deck !== false) {
+      k.box(ext + 6, 0.06, RUN + 2.9, k.mat('deck'), 0, -0.03, (0.5 - RUN) / 2);
+      for (x = -ext / 2 - 2.9; x <= ext / 2 + 2.95; x += 1.2) { posts.push([x, 0.55, zr]); }
+      k.many(new T.CylinderGeometry(0.028, 0.028, 1.1, 8), dk, posts);
+      k.cyl('x', 0.032, ext + 6, dk, 0, 1.1, zr, { seg: 8 }); k.cyl('x', 0.022, ext + 6, dk, 0, 0.58, zr, { seg: 8 });
+      k.box(ext + 6, 0.12, 0.012, dk, 0, 0.06, zr);
+    }
+    var Ls = [], Vs = [];
+    for (i = 0; i < n; i++) { (kinds[i] === 'V' ? Vs : Ls).push(-ext / 2 + i * sp); }
+    if (Ls.length && hd) {                                                                                 /* the liquid header, low */
+      sub('liquid');
+      var lx0 = Math.min.apply(null, Ls) - 1.6, lx1 = Math.max.apply(null, Ls) + 1.6, rh = R('L') * 1.05;
+      k.cyl('x', rh, lx1 - lx0, grey, (lx0 + lx1) / 2, 0.55, zi, { seg: 20 });
+      flange(lx0, 0.55, zi, rh, fl); flange(lx1, 0.55, zi, rh, fl);
+      [lx0, lx1].forEach(function (xe) { k.cyl('x', rh * 1.7, 0.05, dk, xe + (xe < 0 ? -0.06 : 0.06), 0.55, zi, { seg: 28 }); });
+      for (x = lx0 + 0.6; x < lx1; x += 2.2) { k.box(0.16, 0.55 - rh, 0.3, dk, x, (0.55 - rh) / 2, zi); }
+    }
+    if (Vs.length && hd) {                                                                                 /* the vapour header, high */
+      sub('vapour');
+      var vx0 = Math.min.apply(null, Vs) - 1.6, vx1 = Math.max.apply(null, Vs) + 1.6, rv = R('V') * 1.05, vy = h + 0.85;
+      k.cyl('x', rv, vx1 - vx0, grey, (vx0 + vx1) / 2, vy, zi, { seg: 18 });
+      flange(vx0, vy, zi, rv, fl); flange(vx1, vy, zi, rv, fl);
+      [vx0, vx1].forEach(function (xe) { k.cyl('x', rv * 1.7, 0.05, dk, xe + (xe < 0 ? -0.06 : 0.06), vy, zi, { seg: 28 }); });
+      [vx0 + 0.5, vx1 - 0.5].forEach(function (xp) { k.box(0.12, vy - rv, 0.12, dk, xp, (vy - rv) / 2, zi); k.box(0.4, 0.04, 0.3, dk, xp, vy - rv - 0.02, zi); });
+    }
+    for (i = 0; i < n; i++) {
+      c = kinds[i]; x = -ext / 2 + i * sp; r = R(c);
+      var rp = short ? r : r * 0.78, yh = !hd ? 0 : (c === 'V' ? h + 0.85 : 0.55), zend = short ? zf - 0.035 : zm;
+      sub(c === 'V' ? 'vapour' : 'liquid');
+      k.cyl('z', r, zend - zi, grey, x, h, (zi + zend) / 2, { seg: 22 });
+      k.ball(r * 1.02, grey, x, h, zi, { seg: 18 });
+      k.cyl('y', r, Math.abs(h - yh), grey, x, (h + yh) / 2, zi, { seg: 22 });
+      if (!hd) { k.cyl('y', r * 1.6, 0.08, dk, x, 0.04, zi, { seg: 22 }); }                                  /* the deck penetration */
+      k.cyl('z', r + 0.006, short ? 0.2 : 0.3, ochre, x, h, short ? zg + 0.41 : zg - 0.55, { seg: 22, open: true });   /* ISO 14726 band: liquefied gas */
+      (short ? [(zi + zv - 0.33) / 2, -0.45] : [zi + 1.0, zm - 0.85]).forEach(function (zs) { k.box(0.14, h - r, 0.14, dk, x, (h - r) / 2, zs); k.box(r * 2.2, 0.05, 0.2, dk, x, h - r - 0.025, zs); });
+      if ((c === 'L' && x === Ls[0]) || (c === 'V' && x === Vs[0])) { k.anchor('label', [x, h + r + 0.02, short ? (zv + 0.33 + zg) / 2 : zv - 0.75]); }
+      sub('valves');                                                                                         /* manifold ball valve: flanged body, bonnet, actuator */
+      flange(x, h, zv - 0.33, r, fl); flange(x, h, zv + 0.33, r, fl);
+      k.cyl('z', r * 1.45, 0.56, dk, x, h, zv, { seg: 24 });
+      var vb = k.ball(r * 1.55, dk, x, h, zv, { seg: 20 }); vb.scale.set(1, 1, 0.75);
+      k.box(r * 1.6, r * 0.9, r * 1.6, dk, x, h + r * 1.2, zv);
+      k.cyl('y', 0.05, 0.28, ste, x, h + r * 1.3 + 0.14, zv, { seg: 10 });
+      rbox(k, 0.42, 0.3, 0.42, 0.06, act, x, h + r * 1.3 + 0.42, zv);
+      k.cyl('x', 0.07, 0.62, act, x, h + r * 1.3 + 0.42, zv, { seg: 14 });                                 /* the cylinder pair */
+      k.cyl('y', 0.11, 0.05, blk, x, h + r * 1.3 + 0.6, zv, { seg: 18 });
+      arms.push(k.box(0.04, 0.025, 0.19, ind, x, h + r * 1.3 + 0.635, zv, { keep: true }));
+      [-1, 1].forEach(function (e) { k.tube([[x + e * 0.31, h + r * 1.3 + 0.42, zv], [x + e * 0.4, h + r * 1.3 + 0.2, zv + 0.1], [x + e * 0.3, 0.05, zv + 0.25]], 0.014, blk, { seg: 6 }); });
+      if (x === -ext / 2) { k.anchor('label', [x, h + r * 1.3 + 0.66, zv]); }
+      sub('gauges');                                                                                        /* pressure gauge and drain cock */
+      k.cyl('y', 0.018, 0.26, ste, x, h + r + 0.13, zg, { seg: 8 });
+      k.box(0.06, 0.05, 0.06, dk, x, h + r + 0.12, zg);
+      k.cyl('z', 0.075, 0.045, blk, x, h + r + 0.32, zg, { seg: 20 });
+      k.cyl('z', 0.064, 0.006, wht, x, h + r + 0.32, zg + 0.025, { seg: 20 });
+      k.box(0.006, 0.05, 0.004, k.mat('red'), x + 0.012, h + r + 0.335, zg + 0.03, { rz: -0.5 });
+      var zd = short ? zg - 0.22 : zg + 0.45;                                                             /* the drain cock */
+      k.cyl('y', 0.025, 0.22, grey, x, h - r - 0.1, zd, { seg: 8 });
+      k.box(0.07, 0.07, 0.07, dk, x, h - r - 0.2, zd);
+      k.box(0.16, 0.02, 0.03, k.mat('red'), x + 0.07, h - r - 0.2, zd);
+      if (x === -ext / 2) { k.anchor('label', [x, h + r + 0.4, zg]); }
+      sub('flanges');                                                                                       /* the spool: ship's flange pair, reducer, presentation flange, blank */
+      if (!short) {
+        flange(x, h, zm - 0.04, r, fl); flange(x, h, zm + 0.04, r, fl);
+        k.cyl('z', r * 1.62, 0.012, k.mat({ color: '#30363b', rough: 0.8, metal: 0 }), x, h, zm, { seg: 24 });
+        k.cyl('z', r, 0.25, grey, x, h, zm + 0.2, { seg: 22 });
+        k.cyl('z', r, 0.35, grey, x, h, zm + 0.5, { seg: 22, r2: rp });
+        k.cyl('z', rp, zf - zm - 0.7, grey, x, h, (zm + 0.68 + zf) / 2, { seg: 22 });
+      }
+      flange(x, h, zf, rp, fl);
+      blanks.push(k.cyl('z', rp * 1.7, 0.05, k.mat({ color: '#b6402e', rough: 0.6, metal: 0.2 }), x, h, zf + 0.06, { seg: 28, keep: true }));
+      sub(c === 'V' ? 'vapour' : 'liquid');
+      rbox(k, 0.46, 0.3, 0.02, 0.03, wht, x, h + 0.62, zr + 0.03);                                          /* the name plate on the rail */
+      k.box(0.025, 0.55, 0.025, k.mat('steel_dark'), x, h + 0.25, zr + 0.01);
+      text(k, c === 'V' ? 'V' + (Vs.length > 1 ? Vs.indexOf(x) + 1 : '') : 'L' + (Ls.length > 1 ? Ls.indexOf(x) + 1 : ''), x, h + 0.62, zr + 0.045, 0.16, ink);   /* L1, V, L2 */
+    }
+    k.cur = self;
+    sub('flanges'); k.anchor('label', [-ext / 2, h + R(kinds[0]) * 1.4, zf]);
+    k.cur = self; k.anchor('label', [-ext / 2, h + R(kinds[0]), short ? zg - 0.2 : (zv + zg) / 2]);      /* the manifold as a whole: on its first line's pipe */
+    k.cur = self;
+    var bg = new T.CylinderGeometry(0.016, 0.016, 0.2, 6); bg.rotateX(Math.PI / 2);
+    k.many(bg, k.mat('steel_dark'), bolts, { cast: false });
+    sub('tray');                                                                                            /* the drip tray under the flanges */
+    var tx0 = -ext / 2 - 0.9, tx1 = ext / 2 + 0.9, tz0 = short ? -0.7 : zm - 0.55, tz1 = zf + (short ? 0.7 : 0.5), tw = tx1 - tx0, td = tz1 - tz0, th = 0.22;
+    k.box(tw, 0.02, td, ste, (tx0 + tx1) / 2, 0.03, (tz0 + tz1) / 2);
+    k.box(tw, th, 0.02, ste, (tx0 + tx1) / 2, th / 2 + 0.02, tz0); k.box(tw, th, 0.02, ste, (tx0 + tx1) / 2, th / 2 + 0.02, tz1);
+    k.box(0.02, th, td, ste, tx0, th / 2 + 0.02, (tz0 + tz1) / 2); k.box(0.02, th, td, ste, tx1, th / 2 + 0.02, (tz0 + tz1) / 2);
+    [tz0, tz1].forEach(function (zz) { k.box(tw + 0.06, 0.03, 0.07, ste, (tx0 + tx1) / 2, th + 0.035, zz); });   /* the lip */
+    [tx0, tx1].forEach(function (xx) { k.box(0.07, 0.03, td + 0.06, ste, xx, th + 0.035, (tz0 + tz1) / 2); });
+    k.cyl('y', 0.035, 0.12, ste, tx1 - 0.3, 0.1, tz1 - 0.3, { seg: 10 });
+    k.anchor('label', [tx1 - 0.2, th + 0.02, tz1]);
+    k.cur = self;
+    k.state(self.id + '.shut', 0, function (v) {
+      glow(ind, 0.5, v > 0.5 ? '#c8382b' : '#2f9e5b', v > 0.5 ? '#c8382b' : '#2f9e5b', k);
+      arms.forEach(function (a) { a.rotation.y = v * Math.PI / 2; });
+    });
+    k.state(self.id + '.blank', 1, function (v) { blanks.forEach(function (o) { o.visible = v > 0.5; }); });
+  });
+
+  /* a portable dew-point meter (drawn 10 times real size): the hand-held body with the display (dew point in degrees C),
+     the keys, the stainless sample cell on top with inlet and outlet, the flow meter (glass tube and float) on its side,
+     and the sample hose to its quick coupling on the deck. States "<id>.reading" (0 = +10 to 1 = -60 C), "<id>.flow"
+     (the float rises). Sub-parts: body, display, cell, flowmeter, hose */
+  define('dew_point_meter', function (k, p) {
+    var self = k.cur, W = 1.1, H = 2.3, D = 0.55, zf = D / 2 + 0.01, ste = k.mat('stainless');
+    var body = k.mat({ color: p.color || '#2f5f8a', rough: 0.55, metal: 0.05 }), boot = k.mat({ color: '#2a3138', rough: 0.85, metal: 0.03 });
+    var blk = k.mat('steel_black'), lcd = k.mat({ color: '#b5c79a', rough: 0.25, metal: 0 }), ink = k.mat({ color: '#16221a', rough: 0.7, metal: 0 });
+    var wht = k.mat({ color: '#eef2f5', rough: 0.5, metal: 0 }), rub = k.mat('rubber');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('body');
+    rbox(k, W, H, D, 0.16, body, 0, H / 2 + 0.04, 0);
+    rbox(k, W + 0.08, 0.3, D + 0.08, 0.12, boot, 0, 0.15, 0); rbox(k, W + 0.08, 0.26, D + 0.08, 0.12, boot, 0, H - 0.08, 0);
+    text(k, 'HYGROMETER', 0, 0.5, zf + 0.02, 0.075, wht);
+    var keys = [[-0.27, 0.86], [0, 0.86], [0.27, 0.86], [-0.27, 0.68], [0, 0.68], [0.27, 0.68]];
+    keys.forEach(function (q, j) { rbox(k, 0.2, 0.11, 0.05, 0.03, j === 1 ? k.mat('green') : blk, q[0], q[1], zf + 0.01); });
+    k.anchor('label', [0.45, 0.5, zf]);
+    sub('display');
+    rbox(k, 0.88, 0.66, 0.03, 0.05, blk, 0, 1.45, zf);
+    rbox(k, 0.76, 0.54, 0.02, 0.03, lcd, 0, 1.45, zf + 0.012);
+    var zs = zf + 0.03, set = readout(k, 4, -0.08, 1.5, zs, 0.145, ink);
+    k.ring('z', 0.018, 0.006, ink, 0.22, 1.58, zs, { seg: 10 }); text(k, 'C', 0.28, 1.53, zs, 0.09, ink);
+    text(k, 'TD', -0.25, 1.27, zs, 0.08, ink);
+    k.anchor('label', [0.4, 1.45, zf + 0.03]);
+    sub('cell');
+    var cy = H + 0.04 + 0.12;
+    k.cyl('x', 0.16, 0.56, ste, 0, cy, 0, { seg: 22 });
+    [-0.3, 0.3].forEach(function (xx) { k.cyl('x', 0.13, 0.05, k.mat('steel_dark'), xx, cy, 0, { seg: 6 }); });
+    k.cyl('x', 0.05, 0.22, ste, -0.42, cy, 0, { seg: 10 }); k.cyl('x', 0.04, 0.2, ste, 0.42, cy, 0, { seg: 10 });
+    k.ring('x', 0.06, 0.014, k.mat('steel_dark'), -0.5, cy, 0, { seg: 12 });
+    k.anchor('label', [0, cy + 0.17, 0]);
+    sub('flowmeter');
+    var fx = W / 2 + 0.2;
+    k.box(0.06, 1.2, 0.2, k.mat('steel_dark'), W / 2 + 0.06, 1.55, 0);
+    [0.95, 2.15].forEach(function (yb) { k.box(fx - W / 2, 0.08, 0.12, k.mat('steel_dark'), (fx + W / 2) / 2, yb, 0); });   /* the brackets */
+    k.cyl('y', 0.08, 0.1, blk, fx, 2.15, 0, { seg: 14 }); k.cyl('y', 0.08, 0.1, blk, fx, 0.95, 0, { seg: 14 });
+    k.cyl('y', 0.055, 1.1, k.mat('glass', { opacity: 0.4 }), fx, 1.55, 0, { seg: 16, cast: false });
+    var ticks = []; for (var t0 = 0; t0 < 8; t0++) { ticks.push([fx, 1.1 + t0 * 0.12, 0.05]); }
+    k.many(new T.BoxGeometry(0.06, 0.008, 0.008), ink, ticks, { cast: false });
+    var flt = k.ball(0.045, k.mat('red'), fx, 1.08, 0, { seg: 10, keep: true });
+    k.run([[0.42 + 0.1, cy, 0], [fx, cy, 0], [fx, 2.2, 0]], 0.03, ste, { seg: 8 });
+    k.anchor('label', [fx + 0.06, 1.55, 0]);
+    sub('hose');
+    k.tube([[-0.52, cy, 0], [-0.9, cy - 0.05, 0.1], [-1.25, 1.4, 0.4], [-1.35, 0.5, 0.8], [-1.5, 0.08, 1.2], [-1.9, 0.07, 1.5]], 0.045, rub, { seg: 10 });
+    k.seg([-1.9, 0.08, 1.5], [-2.15, 0.08, 1.7], 0.08, ste, { seg: 14 });
+    k.ring('y', 0.085, 0.015, k.mat('steel_dark'), -2.0, 0.08, 1.58, { seg: 14 }).rotation.set(Math.PI / 2, 0, -0.66);
+    k.anchor('label', [-1.3, 0.6, 0.8]);
+    k.cur = self;
+    k.state(self.id + '.reading', num(p.reading, 0.7), function (v) { var dp = 10 - v * 70; set((dp < 0 ? '-' : '') + fix1(Math.abs(dp))); });
+    k.state(self.id + '.flow', 1, function (v) { flt.position.y = 1.08 + v * 0.55; });
+  });
+
+  /* a jet fire from a pressurised gas line, true size: the line on its pipe supports ends in an open flange (the failed
+     joint), and the flame leaves it along dir as a long teardrop: a white-yellow core at the flange, an orange body,
+     a red-orange tip. len 2.6 (flame length), h 1.2 (line height), dir [1, 0, 0] (level; an upward part leans the flame
+     up), bend [x, y, z] (a push on
+     the flame, a spray or the wind: the tip leans that way), smoke (true: soot off the tip). at = the deck under the flange. The
+     state "<id>.on" (default 1) burns it; it flickers when the scene moves. Sub-parts: line, flame */
+  define('jet_flame', function (k, p) {
+    var self = k.cur, L = num(p.len, 2.6), h = num(p.h, 1.2), r = num(p.r, 0.15), dk = k.mat('steel_dark'), fl = k.mat('flange');
+    var dir = new T.Vector3().fromArray(v3(p.dir, [1, 0, 0])).normalize(), bend = new T.Vector3().fromArray(v3(p.bend, [0, 0, 0]));
+    if (Math.abs(dir.y) > 0.01) { bend.y += dir.y * 1.2; dir.y = 0; if (dir.lengthSq() < 1e-6) { dir.set(1, 0, 0); } dir.normalize(); }   /* the line lies level: an upward "dir" leans the flame up from the flange */
+    var lite = k.S.lite, N = lite ? 40 : 80, NS = p.smoke === true ? (lite ? 14 : 26) : 0, i;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('line');
+    var back = dir.clone().multiplyScalar(-1), yaw = Math.atan2(back.z, back.x), lineLen = num(p.line, 3.2);
+    k.push([0, h, 0], -yaw / DEG);
+    var gm = M(k, p, 'pipe');
+    k.cyl('x', r, lineLen, gm, lineLen / 2 + 0.04, 0, 0, { seg: 20 });
+    k.cyl('x', r * 1.7, 0.06, fl, 0.03, 0, 0, { seg: 26 });                                              /* the line's flange, its gasket blown, the spool gone */
+    k.cyl('x', r * 1.6, 0.012, k.mat({ color: '#1e1e1e', rough: 0.9, metal: 0 }), -0.006, 0, 0, { seg: 24 });
+    k.cyl('x', r * 0.92, 0.04, k.mat({ color: '#141414', rough: 0.95, metal: 0 }), -0.01, 0, 0, { seg: 20 });   /* the scorched mouth */
+    var bl = [], j; for (j = 0; j < 12; j++) { bl.push({ at: [0.03, Math.sin(j / 12 * 6.283) * r * 1.45, Math.cos(j / 12 * 6.283) * r * 1.45], rz: Math.PI / 2 }); }
+    k.many(new T.CylinderGeometry(0.016, 0.016, 0.2, 6), dk, bl);
+    k.cyl('x', r + 0.006, 0.25, k.mat({ color: ISO14726.gas, rough: 0.55, metal: 0.1 }), 1.0, 0, 0, { seg: 20, open: true });
+    [0.7, lineLen - 0.3].forEach(function (xs) { k.box(0.14, h - r, 0.14, dk, xs, -(h - r) / 2 - r, 0); k.box(0.2, 0.05, r * 2.4, dk, xs, -r - 0.025, 0); k.box(0.4, 0.03, 0.4, dk, xs, -h + 0.015, 0); });
+    k.anchor('label', [lineLen * 0.6, r + 0.05, 0]);
+    k.pop();
+    sub('flame');
+    var org = new T.Vector3(0, h, 0).addScaledVector(dir, 0.05), sp = sprites(k, N + NS, { soft: '2.2' });
+    var ph = [], rnd = seeded(hashId(self.id) + 3), col = new T.Color(), cA = new T.Color('#fff6d8'), cB = new T.Color('#ffc23a'), cC = new T.Color('#f2721c'), cD = new T.Color('#e0521c'), cS = new T.Color('#3b3835');
+    for (i = 0; i < N + NS; i++) { ph.push([rnd(), rnd() * 6.283, Math.sqrt(rnd()), rnd()]); }
+    var side = new T.Vector3().crossVectors(dir, Math.abs(dir.y) > 0.9 ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 1, 0)).normalize(), up2 = new T.Vector3().crossVectors(side, dir).normalize();
+    function at(s) { return org.clone().addScaledVector(dir, s * L).addScaledVector(bend, s * s * L); }
+    var tmp = new T.Vector3();
+    function place(t) {
+      for (i = 0; i < N + NS; i++) {
+        /* the flame: a tight bright jet at the flange that widens and billows; smoke rolls off its tip */
+        var f = ph[i], smoke = i >= N, s = smoke ? 0.75 + ((f[0] + t * 0.18) % 1) * 0.5 : Math.pow((f[0] + t * 0.55) % 1, 1.6) * 1.0;
+        var wdt = smoke ? 0.2 * L : (0.01 + 0.1 * Math.pow(Math.sin(Math.PI * Math.min(1, s) * 0.82), 1.3)) * L, q = at(s), rr = wdt * Math.sqrt(f[2]) * 0.55;   /* a long teardrop */
+        tmp.copy(q).addScaledVector(side, Math.cos(f[1]) * rr).addScaledVector(up2, Math.sin(f[1]) * rr + (smoke ? (s - 0.75) * L * 0.12 : 0));
+        sp.c.setXYZ(i, tmp.x, tmp.y, tmp.z);
+        if (smoke) { col.copy(cS); sp.a.setX(i, 0.3 * Math.min(1, (s - 0.75) * 6) * (1 - (s - 0.75) / 0.5)); sp.s.setX(i, wdt * 1.2); }
+        else {
+          if (s < 0.15) { col.copy(cA).lerp(cB, s / 0.15); } else if (s < 0.55) { col.copy(cB).lerp(cC, (s - 0.15) / 0.4); } else { col.copy(cC).lerp(cD, Math.min(1, (s - 0.55) / 0.45)); }
+          var flick = 0.8 + 0.2 * Math.sin(t * 9 + f[3] * 20), edge = 1 - f[2] * 0.5;
+          if (f[2] > 0.6 && s > 0.12) { col.lerp(cC, 0.5); }                                               /* the outer sheath runs more orange */
+          sp.a.setX(i, 0.22 * (s > 0.8 ? (1 - s) * 5 : 1) * flick * edge); sp.s.setX(i, Math.max(0.04, wdt * (0.3 + f[3] * 0.25)));   /* licks over the layers */
+        }
+        sp.k.setXYZ(i, col.r, col.g, col.b);
+      }
+      sp.done();
+    }
+    place(0);
+    /* the body: three nested teardrops along the jet (outer red-orange, body orange-yellow, core white-yellow), each
+       fading at its edges and its tip, bent like the jet */
+    var qd = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), dir), qi = qd.clone().invert(), bl0 = bend.clone().applyQuaternion(qi);
+    function teardrop(len, rm, c0, c1, a0, order) {
+      var pts = [], n = 22, u, rr;
+      for (j = 0; j <= n; j++) {
+        u = j / n;
+        rr = (r * 0.75 + (rm - r * 0.75) * Math.sin(Math.min(u / 0.35, 1) * Math.PI / 2)) * (u < 0.35 ? 1 : Math.pow(Math.cos((u - 0.35) / 0.65 * Math.PI / 2), 0.8));
+        pts.push(new T.Vector2(Math.max(0.002, rr), u * len));
+      }
+      var g = new T.LatheGeometry(pts, lite ? 14 : 22), pa = g.getAttribute('position'), q;
+      for (q = 0; q < pa.count; q++) { u = pa.getY(q) / L; pa.setXYZ(q, pa.getX(q) + bl0.x * u * u * L, pa.getY(q) + bl0.y * u * u * L, pa.getZ(q) + bl0.z * u * u * L); }
+      g.computeVertexNormals();
+      var m = new T.ShaderMaterial({
+        transparent: true, depthWrite: false, side: T.FrontSide,
+        uniforms: { cA: { value: new T.Color(c0) }, cB: { value: new T.Color(c1) }, uA: { value: a0 }, uL: { value: len } },
+        vertexShader: 'varying float vT; varying vec3 vN; varying vec3 vV; uniform float uL;\n' +
+          'void main(){ vT = position.y / uL; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'varying float vT; varying vec3 vN; varying vec3 vV; uniform vec3 cA; uniform vec3 cB; uniform float uA;\n' +
+          'void main(){ float e = smoothstep(0.05, 0.45, abs(dot(vN, vV))); vec3 c = mix(cA, cB, smoothstep(0.0, 1.0, vT));\n' +
+          '  gl_FragColor = vec4(c, uA * e * (1.0 - smoothstep(0.93, 1.0, vT)) * smoothstep(0.0, 0.04, vT)); }'
+      });
+      k.reg(m);
+      var mesh = k.add(g, m, org.x, org.y, org.z, { cast: false, recv: false, keep: true, order: order });
+      mesh.quaternion.copy(qd);
+      return mesh;
+    }
+    var layers = [teardrop(L, 0.1 * L, '#ff8a24', '#c8361a', 0.92, 10), teardrop(L * 0.8, 0.065 * L, '#ffcf4a', '#f2761e', 0.95, 11),
+      teardrop(L * 0.45, 0.032 * L, '#fffbe8', '#ffd86a', 1.0, 12)];
+    var glowM = lampMat(k, '#ffd27a', '#ffb347', 1.4);                                                   /* the flange face lit by the fire */
+    var sheath = k.add(new T.RingGeometry(r * 0.95, r * 1.6, 24), glowM, org.x - dir.x * 0.02, org.y, org.z - dir.z * 0.02, { cast: false, keep: true });
+    sheath.lookAt(org.clone().add(dir));
+    var hot = null;
+    if (!lite) { hot = new T.PointLight(0xff8a3a, 0, L * 2.2, 2); hot.position.copy(at(0.4)); k.g.add(hot); }
+    var mid = at(0.45); k.anchor('label', [mid.x, mid.y + L * 0.06, mid.z]);
+    k.cur = self;
+    k.state(self.id + '.on', num(p.on, 1), function (v) {
+      sp.mesh.visible = sheath.visible = v > 0.5; layers.forEach(function (m) { m.visible = v > 0.5; });
+      if (hot) { hot.intensity = v > 0.5 ? 2.2 : 0; }
+    });
+    k.anim(self.id, function (t, on) {
+      if (!on) { return false; }
+      place(reduce ? 0 : t);
+      layers.forEach(function (m, n) { var w0 = 1 + 0.06 * Math.sin(t * (11 + n * 3) + n); m.scale.set(w0, 1 + 0.04 * Math.sin(t * 7 + n), w0); });
+      return !reduce;
+    });
+  });
+
+  /* a ship's oxygen resuscitator open in its case, true size: the case with its lid up, the medical oxygen cylinder
+     (white), the regulator with its contents gauge and flow selector, the oxygen tube to the bag-valve-mask (self-
+     inflating bag, valve, clear mask with its cushion), the reservoir bag and a row of airways. at = the floor under the
+     case's centre. States "<id>.open" (the lid, default 1), "<id>.flow" (the gauge needle, 0..1). Sub-parts: case,
+     cylinder, regulator, bag, mask, airways */
+  define('oxygen_resuscitator', function (k, p) {
+    var self = k.cur, W = 0.62, D = 0.46, Hc = 0.16, t = 0.012, cs = k.mat({ color: p.color || '#e2672a', rough: 0.55, metal: 0.05 });
+    var foam = k.mat({ color: '#3a3f45', rough: 0.95, metal: 0 }), blk = k.mat('steel_black'), ste = k.mat('stainless'), wht = k.mat({ color: '#f1f3f4', rough: 0.4, metal: 0.1 });
+    var grn = k.mat({ color: '#3f9e63', rough: 0.5, metal: 0 }), clear = k.mat('glass', { opacity: 0.5 }), rub = k.mat('rubber');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('case');
+    rbox(k, W, 0.03, D, 0.03, cs, 0, 0.015, 0);
+    k.box(W, Hc, t, cs, 0, Hc / 2, D / 2 - t / 2); k.box(W, Hc, t, cs, 0, Hc / 2, -D / 2 + t / 2);
+    k.box(t, Hc, D, cs, W / 2 - t / 2, Hc / 2, 0); k.box(t, Hc, D, cs, -W / 2 + t / 2, Hc / 2, 0);
+    k.box(W - 2 * t, 0.05, D - 2 * t, foam, 0, 0.055, 0);
+    [-0.18, 0.18].forEach(function (x) { k.box(0.07, 0.03, 0.02, blk, x, Hc - 0.03, D / 2 + 0.008); });       /* the catches */
+    k.box(0.16, 0.025, 0.025, blk, 0, Hc - 0.02, D / 2 + 0.03);                                            /* the handle */
+    var lid = k.push([0, Hc, -D / 2]);
+    k.box(W, t, D, cs, 0, 0, D / 2, { keep: true }); k.box(W, 0.05, t, cs, 0, -0.025, D - t / 2, { keep: true });
+    k.box(W - 0.05, 0.03, D - 0.05, foam, 0, -0.02, D / 2, { keep: true });                               /* the lid's foam and its instruction card */
+    k.box(0.3, 0.003, 0.2, k.mat({ color: '#f1f3f4', rough: 0.8, metal: 0 }), 0, -0.036, D * 0.55, { keep: true });
+    var tg0 = k.push([0, -0.039, D * 0.62]); tg0.rotation.x = Math.PI / 2;
+    text(k, 'OXYGEN', 0, 0, 0, 0.04, k.mat({ color: '#1f6b3e', rough: 0.6, metal: 0 }));
+    k.pop();
+    k.pop();
+    k.anchor('label', [W / 2 - 0.05, Hc, D / 2]);
+    sub('cylinder');
+    var cyY = 0.08 + 0.055, cz = -0.14;
+    k.cyl('x', 0.055, 0.34, wht, -0.08, cyY, cz, { seg: 20 });
+    k.ball(0.055, wht, -0.25, cyY, cz, { seg: 14 }).scale.x = 0.6;
+    var shd = k.ball(0.055, wht, 0.09, cyY, cz, { seg: 14 }); shd.scale.x = 0.75;                           /* white shoulder: medical oxygen */
+    k.cyl('x', 0.02, 0.05, ste, 0.15, cyY, cz, { seg: 10 });
+    text(k, 'O2', -0.1, cyY + 0.0, cz + 0.057, 0.04, k.mat({ color: '#2a2a2a', rough: 0.6, metal: 0 }));
+    [-0.2, 0.0].forEach(function (xs) {                                                                    /* the cradle in the foam and the straps */
+      k.box(0.05, 0.05, 0.14, foam, xs, 0.105, cz);
+      k.add(new T.TorusGeometry(0.058, 0.007, 4, 16, Math.PI), k.mat({ color: '#2b3a4a', rough: 0.8, metal: 0 }), xs, cyY, cz, { ry: Math.PI / 2 });
+    });
+    k.anchor('label', [-0.12, cyY + 0.06, cz]);
+    sub('regulator');
+    rbox(k, 0.08, 0.07, 0.08, 0.015, k.mat('steel_mid'), 0.21, cyY, cz);
+    k.cyl('y', 0.035, 0.025, blk, 0.21, cyY + 0.05, cz, { seg: 18 });                                     /* contents gauge, face up */
+    k.cyl('y', 0.029, 0.004, wht, 0.21, cyY + 0.064, cz, { seg: 18 });
+    var ndl = k.box(0.003, 0.002, 0.024, k.mat('red'), 0.21, cyY + 0.068, cz - 0.008, { keep: true });
+    k.cyl('x', 0.026, 0.03, k.mat('green'), 0.265, cyY, cz, { seg: 16 });                                  /* flow selector */
+    k.anchor('label', [0.21, cyY + 0.07, cz]);
+    sub('bag');
+    var by = 0.135, bz = 0.05;
+    var bag = k.ball(0.06, grn, -0.08, by, bz, { seg: 18 }); bag.scale.set(1.9, 0.85, 1);                /* self-inflating bag */
+    k.cyl('x', 0.024, 0.07, k.mat('steel_dark'), 0.075, by, bz, { seg: 12 });                             /* patient valve */
+    k.cyl('x', 0.02, 0.05, blk, -0.2, by, bz, { seg: 12 });                                                /* intake valve */
+    var res = k.ball(0.045, k.mat({ color: '#8fd0a4', rough: 0.4, metal: 0 }), -0.25, 0.1, -0.01, { seg: 12 }); res.scale.set(1.0, 0.45, 1.4);   /* reservoir bag */
+    k.seg([-0.225, by, bz], [-0.25, 0.11, 0.02], 0.01, blk, { seg: 6 });
+    k.tube([[0.27, cyY, cz], [0.28, 0.11, -0.02], [0.2, 0.09, 0.0], [-0.12, 0.092, -0.0], [-0.24, 0.1, -0.02]], 0.006, k.mat({ color: '#7fd39a', rough: 0.4, metal: 0 }), { seg: 6 });
+    k.box(0.4, 0.02, 0.1, foam, -0.06, 0.085, bz);                                                         /* the cut-out it lies in */
+    k.anchor('label', [-0.07, by + 0.05, bz]);
+    sub('mask');
+    var mx0 = 0.22, mz0 = 0.1, my0 = 0.095;                                                                 /* laid cushion down in its own recess */
+    k.box(0.15, 0.02, 0.16, foam, mx0, 0.085, mz0);
+    var cu = k.ring('y', 0.058, 0.014, k.mat({ color: '#2f3b46', rough: 0.7, metal: 0 }), mx0, my0 + 0.01, mz0, { seg: 18 }); cu.scale.z = 1.15;
+    var mk = k.add(new T.SphereGeometry(0.058, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), clear, mx0, my0 + 0.012, mz0, { cast: false });
+    mk.scale.set(1, 0.7, 1.15);
+    k.cyl('y', 0.016, 0.03, k.mat('steel_dark'), mx0, my0 + 0.065, mz0, { seg: 10 });                     /* the connector to the valve */
+    k.anchor('label', [mx0, my0 + 0.07, mz0]);
+    sub('airways');
+    var cols = ['#e3e3e3', '#3a8fd1', '#2b2b2b', '#4caf50', '#e0c330', '#d33b2f'];
+    k.box(0.36, 0.02, 0.07, foam, -0.09, 0.085, 0.172);
+    cols.forEach(function (c0, j) {
+      var a = k.add(new T.TorusGeometry(0.016 + j * 0.0028, 0.0045, 6, 12, Math.PI * 1.1), k.mat({ color: c0, rough: 0.5, metal: 0 }), -0.23 + j * 0.055, 0.1, 0.172);
+      a.rotation.x = -Math.PI / 2;
+    });
+    k.anchor('label', [-0.09, 0.11, 0.172]);
+    k.cur = self;
+    k.state(self.id + '.open', num(p.open, 1), function (v) { lid.rotation.x = -v * 1.75; });
+    k.state(self.id + '.flow', 0.8, function (v) { ndl.rotation.y = 1.2 - v * 2.4; });
+  });
+
+  /* an independent type C cargo tank cut open, true size: the cylindrical pressure shell with dished heads on two
+     saddles, a window cut in the near side that shows the shell plate's thickness, the insulation (option), the inside
+     with the liquid at its level, the pump column to the sump and the dome on top. Opaque - it never reads as glass. r 3,
+     len 14, insulation 0.2 (0: none), level 0.55 (of the diameter), cut 0.45 (window length, of len). at = the floor under
+     the tank's centre. Sub-parts: shell, insulation, saddles, dome, liquid, pump. State "<id>.level" */
+  define('tank_c_section', function (k, p) {
+    var self = k.cur, r = num(p.r, 3), len = num(p.len, 14), ti = num(p.insulation, 0.2), tw = Math.max(0.03, r * 0.012), cl = num(p.cut, 0.45) * len;
+    var yc = r + ti + 0.9, a0 = -0.17 * Math.PI, aL = 0.58 * Math.PI, seg = 48, ia = 0.06;                             /* the window: the near side, from under the middle to near the top */
+    var shM = M(k, p, 'tank'), inM = k.reg(k.S.lite ? new T.MeshLambertMaterial({ color: k.col('#7f8b96'), side: T.BackSide })
+      : new T.MeshStandardMaterial({ color: k.col('#7f8b96'), roughness: 0.7, metalness: 0.3, side: T.BackSide }));
+    var cutM = k.mat({ color: '#4c5660', rough: 0.5, metal: 0.5 }), insM = k.mat('insulation'), cladM = k.mat({ color: '#c9d0d6', rough: 0.4, metal: 0.55 });
+    var x0 = -cl / 2, x1 = cl / 2, full = Math.PI * 2;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    /* a cylinder band along x from xa to xb; with win, all round but the window from angle f0 over fl (angles in the
+       y-z plane from +z towards +y: a point is y = r sin f, z = r cos f) */
+    function band(rr, xa, xb, mat, win, o, f0, fl) {
+      var g;
+      if (!win) { g = new T.CylinderGeometry(rr, rr, xb - xa, seg, 1, true); }
+      else { g = new T.CylinderGeometry(rr, rr, xb - xa, seg, 1, true, -f0, full - fl); }
+      g.rotateZ(-Math.PI / 2);
+      return k.add(g, mat, (xa + xb) / 2, yc, 0, o);
+    }
+    /* the cut faces of a layer from rIn to rOut: the two ends of the window and its two long edges */
+    function edges(rIn, rOut, mat, xa, xb, f0, fl) {
+      [xa, xb].forEach(function (xe) {
+        var g = new T.RingGeometry(rIn, rOut, 32, 1, f0, fl); g.rotateY(-Math.PI / 2);
+        k.add(g, mat, xe, yc, 0, { cast: false });
+      });
+      [f0, f0 + fl].forEach(function (a) {
+        var rm = (rIn + rOut) / 2, t0 = 0.002 + (rOut - rIn);
+        k.box(xb - xa, t0, t0, mat, (xa + xb) / 2, yc + Math.sin(a) * rm, Math.cos(a) * rm, { rx: -a });
+      });
+    }
+    var ends = [-len / 2, x0, x1, len / 2];
+    sub('shell');
+    band(r, ends[0], ends[1], shM); band(r, ends[2], ends[3], shM); band(r, x0, x1, shM, true, null, a0, aL);
+    band(r - tw, ends[0], ends[3], inM, false, { cast: false });
+    [-1, 1].forEach(function (e) {
+      var hg = new T.SphereGeometry(r + ti, seg, 16, 0, Math.PI * 2, 0, Math.PI / 2); hg.rotateZ(-e * Math.PI / 2); hg.scale(0.45, 1, 1);
+      k.add(hg, ti > 0 ? cladM : shM, e * len / 2, yc, 0);
+      var hi = new T.SphereGeometry(r - tw, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2); hi.rotateZ(-e * Math.PI / 2); hi.scale(0.43, 1, 1);
+      k.add(hi, inM, e * len / 2, yc, 0, { cast: false });                                                  /* the heads seen from inside */
+    });
+    edges(r - tw, r, cutM, x0, x1, a0, aL);
+    k.anchor('label', ti > 0 ? [x0 * 0.4, yc + Math.sin(a0) * (r - tw / 2), Math.cos(a0) * (r - tw / 2)] : [-len * 0.38, yc + r, 0]);   /* on the cut plate under the window */
+    if (ti > 0) {
+      sub('insulation');                                                                                    /* cladding and insulation cut back further than the shell */
+      var cx0 = x0 - 0.6, cx1 = x1 + 0.6;
+      band(r + ti, ends[0], cx0, cladM); band(r + ti, cx1, ends[3], cladM);
+      band(r + ti, cx0, cx1, cladM, true, null, a0 - ia, aL + 2 * ia);
+      edges(r + 0.004, r + ti, insM, cx0, cx1, a0 - ia, aL + 2 * ia);
+      var fa = a0 + aL + ia;
+      k.anchor('label', [x1 + 0.3, yc + Math.sin(fa) * (r + ti * 0.5), Math.cos(fa) * (r + ti * 0.5)]);
+    }
+    sub('saddles');
+    [-len * 0.3, len * 0.3].forEach(function (xs) {
+      var Rc = r + ti + 0.06, hw = Rc * 0.8, s0 = Math.sqrt(Rc * Rc - hw * hw), yE = yc - s0, sh = new T.Shape();
+      sh.moveTo(-hw * 1.08, 0); sh.lineTo(hw * 1.08, 0); sh.lineTo(hw * 1.08, yE); sh.lineTo(hw, yE);
+      sh.absarc(0, yc, Rc, Math.atan2(-s0, hw), Math.atan2(-s0, -hw), true); sh.lineTo(-hw * 1.08, yE); sh.lineTo(-hw * 1.08, 0);
+      var sg = new T.ExtrudeGeometry(sh, { depth: 0.45, bevelEnabled: false, curveSegments: 24 }); sg.translate(0, 0, -0.225); sg.rotateY(Math.PI / 2);
+      k.add(sg, k.mat('saddle'), xs, 0, 0);
+      k.box(0.9, 0.08, hw * 2.4, k.mat('saddle'), xs, 0.04, 0);
+      var cg = new T.CylinderGeometry(Rc - 0.03, Rc - 0.03, 0.47, 32, 1, true, Math.PI * 0.22, Math.PI * 0.56); cg.rotateZ(-Math.PI / 2);
+      k.add(cg, k.mat({ color: '#8a6a3e', rough: 0.85, metal: 0 }, { double: true }), xs, yc, 0);   /* the hardwood chock */
+      [-1, 1].forEach(function (e) { k.box(0.04, yE * 0.9, 0.3, k.mat('saddle'), xs + e * 0.25, yE * 0.45, 0); });   /* the web stiffeners */
+    });
+    k.anchor('label', [len * 0.3, (yc - r) * 0.5, r * 0.75]);
+    sub('liquid');
+    var lm = k.mat({ color: p.liquid_color || '#9ec9e3', rough: 0.2, metal: 0 }, { opacity: 0.72 }), ri = r - tw - 0.01;   /* see-through, so the column shows in it */
+    var lc = k.clip([0, -1, 0], 0), lmC = k.mat({ color: p.liquid_color || '#9ec9e3', rough: 0.2, metal: 0 }, { clip: [lc], opacity: 0.72 });
+    var lgeo = new T.CylinderGeometry(ri, ri, len - 0.02, seg, 1, false); lgeo.rotateZ(-Math.PI / 2);
+    k.add(lgeo, lmC, 0, yc, 0, { cast: false });
+    var surf = k.box(len - 0.05, 0.01, 1, lm, 0, yc, 0, { cast: false, keep: true });
+    k.anchor('label', [x0 * 0.3, yc - r * 0.25, r * 0.55]);
+    sub('pump');
+    var px = x0 + cl * 0.62;                                                                                  /* the column hangs from the dome to the sump */
+    k.cyl('y', 0.16, 2 * r - 0.6, k.mat('pipe'), px, yc + 0.25, 0, { seg: 16 });
+    k.cyl('y', 0.3, 0.55, k.mat('steel_dark'), px, yc - r + 0.5, 0, { seg: 18 });
+    k.cyl('y', 0.36, 0.14, k.mat('steel_dark'), px, yc - r + 0.17, 0, { seg: 18, r2: 0.3 });
+    [-0.6, 0.6].forEach(function (dz) { k.seg([px, yc - r + 0.1, dz], [px, yc - r + 0.6, 0], 0.03, k.mat('steel_dark'), { seg: 6 }); });
+    k.anchor('label', [px, yc + r * 0.55, 0.17]);                                                             /* on the column above the liquid */
+    sub('dome');
+    var dx = px, dy = yc + r + ti;
+    k.cyl('y', 0.6, 0.8, ti > 0 ? cladM : shM, dx, dy + 0.2, 0, { seg: 28 });
+    k.cyl('y', 0.7, 0.08, k.mat('flange'), dx, dy + 0.62, 0, { seg: 28 });
+    [[-0.35, 0.18, 0.12], [0.3, -0.2, 0.1], [0.1, 0.35, 0.08]].forEach(function (q) { k.cyl('y', q[2], 0.4, k.mat('pipe'), dx + q[0], dy + 0.86, q[1], { seg: 12 }); k.cyl('y', q[2] * 1.7, 0.04, k.mat('flange'), dx + q[0], dy + 1.06, q[1], { seg: 16 }); });
+    k.anchor('label', [dx, dy + 1.1, 0]);
+    k.cur = self;
+    k.state(self.id + '.level', num(p.level, 0.55), function (v) {
+      var y = yc - ri + 2 * ri * clamp(v, 0, 1); lc.set(y);
+      var w0 = 2 * Math.sqrt(Math.max(0, ri * ri - (y - yc) * (y - yc)));
+      surf.position.y = y; surf.scale.z = Math.max(0.001, w0); surf.visible = v > 0.01 && v < 0.99;
+    });
+  });
+
+  /* a marine loading arm on a jetty, true size: the riser on its base, the base swivel and trunnion, the inboard arm
+     with its tail beam and main counterweight, the pantograph sheaves and rod to the apex, the outboard arm hanging to the
+     triple swivel, the emergency release coupling (ERC, yellow) and the quick connect coupler (QCDC) at the end. The arm
+     works in its x-y plane: reach [dx, dy] puts the coupler's face dx out along +x and dy above the base; h 6.5 (riser),
+     l1 8, l2 8.5 (arm lengths). at = the jetty deck under the riser. Sub-parts: riser, inboard, outboard, counterweight,
+     coupler */
+  define('loading_arm', function (k, p) {
+    var self = k.cur, h = num(p.h, 6.5), L1 = num(p.l1, 8), L2 = num(p.l2, 8.5), rch = v3(p.reach ? [p.reach[0], p.reach[1], 0] : null, [11, 3, 0]);
+    var arm = M(k, p, 'cabinet'), dk = k.mat('steel_dark'), fl = k.mat('flange'), yel = k.mat({ color: '#e0b02a', rough: 0.5, metal: 0.15 }), r = 0.2;
+    var blk = k.mat('steel_black');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    var P0 = new T.Vector3(0, h + 0.5, 0), Tc = new T.Vector3(rch[0] - 1.97, rch[1] + 1.0, 0);      /* the arm's foot (trunnion) and the swivel's top */
+    var dv = Tc.clone().sub(P0), d = Math.min(dv.length(), L1 + L2 - 0.01);
+    var base = Math.atan2(dv.y, dv.x), ca = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1), a1 = base + Math.acos(ca);
+    var A = P0.clone().add(new T.Vector3(Math.cos(a1) * L1, Math.sin(a1) * L1, 0));                  /* the apex, elbow up */
+    var T1 = A.clone().add(Tc.clone().sub(A).normalize().multiplyScalar(L2));
+    function V(v) { return [v.x, v.y, v.z]; }
+    sub('riser');
+    k.box(1.6, 0.3, 1.6, k.mat('foundation'), 0, 0.15, 0);
+    k.cyl('y', r * 1.15, h, arm, 0, h / 2 + 0.3, 0, { seg: 20 });
+    k.cyl('y', r * 1.9, 0.08, fl, 0, 0.42, 0, { seg: 24 });
+    k.cyl('x', r * 1.15, 1.6, arm, -0.8, 1.0, 0, { seg: 20 });                                         /* the product line in from the jetty */
+    k.ball(r * 1.18, arm, 0, 1.0, 0, { seg: 16 });
+    k.cyl('y', r * 2.2, 0.35, dk, 0, h + 0.15, 0, { seg: 28 });                                      /* the base swivel */
+    [-1, 1].forEach(function (e) { k.box(0.12, 0.7, 0.12, dk, 0, h + 0.15, e * 0.42); });              /* the trunnion cheeks */
+    k.anchor('label', [0, h * 0.55, 0]);
+    sub('inboard');
+    k.ball(r * 1.3, dk, P0.x, P0.y, 0, { seg: 16 });
+    k.seg(V(P0), V(A), r, arm, { seg: 18 });
+    k.ball(r * 1.35, dk, A.x, A.y, A.z, { seg: 16 });                                                   /* the apex swivel */
+    k.cyl('z', r * 1.6, 0.1, fl, A.x, A.y, 0.18, { seg: 22 });
+    k.anchor('label', V(lerp3(V(P0), V(A), 0.5)).map(function (q, i) { return i === 1 ? q + r * 1.6 : q; }));
+    sub('counterweight');
+    var u1 = A.clone().sub(P0).normalize(), back = P0.clone().addScaledVector(u1, -3.2), ang = Math.atan2(u1.y, u1.x);
+    var tail = k.box(3.4, 0.32, 0.32, dk, (P0.x + back.x) / 2, (P0.y + back.y) / 2, 0); tail.rotation.z = ang;   /* the tail beam, one piece with the inboard arm */
+    var cw = k.box(1.3, 1.1, 1.0, yel, back.x, back.y, 0); cw.rotation.z = ang;
+    k.box(1.32, 0.12, 1.02, k.mat('steel_black'), back.x, back.y, 0).rotation.z = ang;                 /* its black band */
+    var perp = new T.Vector3(-u1.y, u1.x, 0).multiplyScalar(-0.55);
+    k.cyl('z', 0.55, 0.14, dk, P0.x, P0.y, -0.4, { seg: 22 });                                          /* the pantograph sheave on the trunnion */
+    var zr0 = new T.Vector3(0, 0, -0.4);
+    k.seg(V(P0.clone().add(perp).add(zr0)), V(A.clone().add(perp).add(zr0)), 0.07, dk, { seg: 8 });    /* the pantograph rod to the apex sheave */
+    k.cyl('z', 0.5, 0.14, dk, A.x, A.y, -0.4, { seg: 22 });
+    k.anchor('label', [back.x, back.y + 0.6, 0]);
+    sub('outboard');
+    k.seg(V(A), V(T1), r, arm, { seg: 18 });
+    k.anchor('label', lerp3(V(A), V(T1), 0.5));
+    sub('coupler');                                                                                      /* triple swivel, ERC, QCDC */
+    var tx = T1.x, ty = T1.y;
+    var cy = ty - 1.0;
+    k.ball(r * 1.4, dk, tx, ty, 0, { seg: 14 });
+    k.cyl('y', r, 0.9, arm, tx, ty - 0.5, 0, { seg: 16 });
+    k.ball(r * 1.4, dk, tx, cy, 0, { seg: 14 });
+    k.cyl('x', r, 0.4, arm, tx + 0.25, cy, 0, { seg: 16 });
+    k.cyl('x', r * 1.8, 0.1, fl, tx + 0.48, cy, 0, { seg: 22 });
+    k.cyl('x', r * 2.1, 0.32, yel, tx + 0.7, cy, 0, { seg: 24 });                                         /* ERC: two ball valves, the collar between */
+    k.cyl('x', r * 2.25, 0.16, k.mat('steel_black'), tx + 0.94, cy, 0, { seg: 24 });
+    k.cyl('x', r * 2.1, 0.32, yel, tx + 1.18, cy, 0, { seg: 24 });
+    [-1, 1].forEach(function (e) { k.box(0.5, 0.1, 0.12, k.mat('steel_black'), tx + 0.94, cy + e * r * 2.2, 0); });   /* the collar's release cylinders */
+    k.cyl('x', r * 1.8, 0.1, fl, tx + 1.4, cy, 0, { seg: 22 });
+    k.cyl('x', r * 1.2, 0.45, k.mat('steel_mid'), tx + 1.68, cy, 0, { seg: 18 });                         /* QCDC body and its jaws */
+    var jaws = []; for (var j = 0; j < 6; j++) { var ja = j / 6 * Math.PI * 2; jaws.push({ at: [tx + 1.85, cy + Math.sin(ja) * r * 1.75, Math.cos(ja) * r * 1.75], rx: ja }); }
+    k.many(new T.BoxGeometry(0.34, 0.12, 0.18), blk, jaws);
+    k.cyl('x', r * 1.7, 0.06, fl, tx + 1.94, cy, 0, { seg: 22 });
+    k.anchor('label', [tx + 0.94, cy + r * 2.3, 0]);
+    k.cur = self;
+  });
+
+  /* a sea surface, true size: a wide sheet with low swell, the colour of open water; slick [x, z, r] lays an oil or
+     chemical slick on it (dark centre, a thin sheen round it). size [w, d] (60, 40), swell 0.25 (m), color. at = the
+     mean water level's centre. Sub-parts: slick */
+  define('sea_surface', function (k, p) {
+    var self = k.cur, s = p.size || [60, 40], sw = num(p.swell, 0.25), nx = k.S.lite ? 48 : 80, nz = Math.round(nx * s[1] / s[0]), i, x, z;
+    var g = new T.PlaneGeometry(s[0], s[1], nx, nz); g.rotateX(-Math.PI / 2);
+    var pos = g.getAttribute('position');
+    for (i = 0; i < pos.count; i++) {
+      x = pos.getX(i); z = pos.getZ(i);
+      pos.setY(i, sw * (0.55 * Math.sin(x * 0.42 + z * 0.17) + 0.3 * Math.sin(x * 0.9 - z * 0.62 + 1.3) + 0.15 * Math.sin(x * 2.1 + z * 1.7)));
+    }
+    g.computeVertexNormals();
+    k.add(g, k.mat({ color: p.color || '#2c5d78', rough: 0.28, metal: 0.15 }), 0, 0, 0, { cast: false });
+    k.anchor('label', [s[0] * 0.3, sw, s[1] * 0.3]);
+    if (p.slick) {
+      var sl = p.slick, rnd = seeded(hashId(self.id)), sh = new T.Shape(), n = 28, a, rr, ring = [];
+      for (i = 0; i < n; i++) { a = i / n * Math.PI * 2; rr = sl[2] * (0.75 + rnd() * 0.45); ring.push([Math.cos(a) * rr * 1.3, Math.sin(a) * rr]); }
+      sh.moveTo(ring[0][0], ring[0][1]); for (i = 1; i < n; i++) { sh.lineTo(ring[i][0], ring[i][1]); }
+      k.cur = self; k.sub(subId(k, p, 'slick'), { pick: true });
+      [[1.18, '#6d6a86', 0.35, 0.03], [1.0, '#1b1611', 0.88, 0.05]].forEach(function (q) {
+        var sg = new T.ShapeGeometry(sh, 6); sg.scale(q[0], q[0], 1); sg.rotateX(-Math.PI / 2);
+        k.add(sg, k.mat({ color: q[1], rough: 0.12, metal: 0.3 }, { opacity: q[2] }), sl[0], sw + q[3], sl[1], { cast: false });
+      });
+      k.anchor('label', [sl[0], sw + 0.1, sl[1]]);
+      k.cur = self;
+    }
+  });
+
+  /* a jetty head for gas carriers, true size: the concrete deck on steel piles down to the sea bed, the fender panels on
+     rubber cone fenders along the face (+z), quick-release mooring hooks and bollards, the pipe rack with the cargo
+     lines (ISO 14726 ochre bands) along the back, the hand rail. size [w, d] (30, 12), piles 8 (m below the deck).
+     at = the deck's top at its centre. Sub-parts: deck, fenders, hooks, pipes */
+  define('jetty', function (k, p) {
+    var self = k.cur, s = p.size || [30, 12], W = s[0], D = s[1], pl = num(p.piles, 8), t = 0.9, i, x;
+    var conc = k.mat({ color: '#b9b6ad', rough: 0.9, metal: 0 }), dk = k.mat('steel_dark'), blk = k.mat('rubber'), pm = k.mat('pipe');
+    var yb = k.mat({ color: '#e0b02a', rough: 0.55, metal: 0.1 });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('deck');
+    k.box(W, t, D, conc, 0, -t / 2, 0);
+    k.box(W, 0.12, 0.5, yb, 0, 0.06, D / 2 - 0.25);                                                       /* the yellow edge line */
+    var piles = [];
+    for (x = -W / 2 + 1.5; x <= W / 2 - 1.4; x += 4) { [-D / 2 + 1.2, 0, D / 2 - 1.2].forEach(function (zz) { piles.push([x, -t - pl / 2, zz]); }); }
+    k.many(new T.CylinderGeometry(0.45, 0.45, pl, 14), k.mat({ color: '#5a4a3a', rough: 0.8, metal: 0.3 }), piles);
+    var posts = []; for (x = -W / 2 + 0.5; x <= W / 2; x += 2) { posts.push([x, 0.55, -D / 2 + 0.2]); }
+    k.many(new T.CylinderGeometry(0.03, 0.03, 1.1, 8), dk, posts);
+    k.cyl('x', 0.035, W, yb, 0, 1.1, -D / 2 + 0.2, { seg: 8 }); k.cyl('x', 0.025, W, yb, 0, 0.6, -D / 2 + 0.2, { seg: 8 });
+    k.anchor('label', [-W * 0.3, 0, D * 0.1]);
+    sub('fenders');
+    var nf = Math.max(2, Math.round(W / 10)), fx = [];
+    for (i = 0; i < nf; i++) { fx.push(-W / 2 + W * (i + 0.5) / nf); }
+    fx.forEach(function (xf) {
+      k.cyl('z', 0.9, 0.2, dk, xf, -1.6, D / 2 + 0.1, { seg: 18 });
+      k.cyl('z', 0.85, 1.3, blk, xf, -1.6, D / 2 + 0.85, { seg: 18, r2: 0.55 });                         /* the rubber cone */
+      rbox(k, 3.0, 3.4, 0.35, 0.1, yb, xf, -1.6, D / 2 + 1.65);                                          /* the frontal panel */
+      k.box(2.9, 3.3, 0.06, k.mat({ color: '#2a2a2a', rough: 0.9, metal: 0 }), xf, -1.6, D / 2 + 1.85);  /* the UHMW face pads */
+      [-1, 1].forEach(function (e) { k.seg([xf + e * 1.2, -0.1, D / 2 + 1.65], [xf + e * 1.2, 0.1, D / 2 - 0.3], 0.03, dk, { seg: 6 }); });
+    });
+    k.anchor('label', [fx[0], -0.2, D / 2 + 1.85]);
+    sub('hooks');
+    fx.slice(0, nf - 1).forEach(function (xf, j) {
+      var xh = (xf + fx[j + 1]) / 2;
+      k.box(1.0, 0.25, 0.8, dk, xh, 0.125, D / 2 - 0.9);
+      [-0.25, 0.25].forEach(function (dx) { var hk = k.ring('x', 0.18, 0.06, k.mat('steel_mid'), xh + dx, 0.45, D / 2 - 0.75, { seg: 14 }); hk.scale.z = 1.3; });
+      k.cyl('y', 0.25, 0.5, dk, xh, 0.25, D / 2 - 2.2, { seg: 16 }); k.cyl('y', 0.38, 0.1, dk, xh, 0.55, D / 2 - 2.2, { seg: 16 });   /* bollard */
+    });
+    k.anchor('label', [(fx[0] + fx[1]) / 2, 0.6, D / 2 - 0.75]);
+    sub('pipes');
+    var zp = -D / 2 + 1.6;
+    for (x = -W / 2 + 1; x <= W / 2 - 0.9; x += 5) { k.box(0.15, 1.0, 0.15, dk, x, 0.5, zp); k.box(0.15, 0.1, 1.9, dk, x, 1.0, zp); }
+    [[-0.6, 0.25], [0, 0.2], [0.6, 0.15]].forEach(function (q) {
+      k.cyl('x', q[1], W, pm, 0, 1.05 + q[1], zp + q[0], { seg: 18 });
+      for (x = -W / 2 + 3; x < W / 2; x += 9) { k.cyl('x', q[1] + 0.006, 0.4, k.mat({ color: ISO14726.gas, rough: 0.55, metal: 0.1 }), x, 1.05 + q[1], zp + q[0], { seg: 18, open: true }); }
+    });
+    k.anchor('label', [W * 0.3, 1.4, zp]);
+    k.cur = self;
+  });
+
+  /* a fire monitor, true size: kind "post" (default: a red pedestal on the deck) or "tower" (a lattice tower with its
+     platform and ladder, on a jetty, h 10); the monitor's swivel, elbows and barrel with the tiller and the two
+     handwheels. aim [yaw, pitch] in degrees (0, 20; yaw from +x towards -z). State "<id>.on" throws the water jet.
+     at = the base's centre. Sub-parts: base, monitor, jet */
+  define('fire_monitor', function (k, p) {
+    var self = k.cur, tower = p.kind === 'tower', H = tower ? num(p.h, 10) : num(p.h, 1.4), red = M(k, p, 'red'), dk = k.mat('steel_dark');
+    var aim = p.aim || [0, 20], yaw = num(aim[0], 0) * DEG, pit = num(aim[1], 20) * DEG, lite = k.S.lite, i;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('base');
+    if (tower) {
+      var w = 1.6, legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]], br = [];
+      legs.forEach(function (q) { k.box(0.6, 0.3, 0.6, k.mat('foundation'), q[0] * w / 2, 0.15, q[1] * w / 2); k.cyl('y', 0.08, H, dk, q[0] * w / 2, H / 2, q[1] * w / 2, { seg: 8 }); });
+      for (i = 0; i < 4; i++) {
+        var a0 = legs[i], a1 = legs[(i + 1) % 4], yb;
+        for (yb = 0.4; yb < H - 1; yb += 2) { k.seg([a0[0] * w / 2, yb, a0[1] * w / 2], [a1[0] * w / 2, yb + 2, a1[1] * w / 2], 0.035, dk, { seg: 5 }); br.push(yb); }
+      }
+      k.box(w + 1.2, 0.08, w + 1.2, dk, 0, H, 0);                                                         /* the platform with its rail */
+      [-1, 1].forEach(function (e) { k.box(w + 1.2, 0.05, 0.05, k.mat('yellow'), 0, H + 1.0, e * (w / 2 + 0.6)); k.box(0.05, 0.05, w + 1.2, k.mat('yellow'), e * (w / 2 + 0.6), H + 1.0, 0); });
+      var rp = []; [-1, 1].forEach(function (ex) { [-1, 1].forEach(function (ez) { rp.push([ex * (w / 2 + 0.6), H + 0.5, ez * (w / 2 + 0.6)]); }); });
+      k.many(new T.CylinderGeometry(0.03, 0.03, 1.0, 6), k.mat('yellow'), rp);
+      var rungs = []; for (var yr = 0.4; yr < H; yr += 0.3) { rungs.push([0, yr, w / 2 + 0.35]); }       /* the ladder */
+      k.many(new T.CylinderGeometry(0.015, 0.015, 0.45, 5).rotateZ(Math.PI / 2), dk, rungs);
+      [-0.22, 0.22].forEach(function (dx) { k.cyl('y', 0.025, H, dk, dx, H / 2, w / 2 + 0.35, { seg: 6 }); });
+      k.cyl('y', 0.15, H + 0.6, red, 0.4, (H + 0.6) / 2, -0.4, { seg: 14 });                              /* the riser */
+    } else {
+      k.box(0.6, 0.04, 0.6, dk, 0, 0.02, 0);
+      k.cyl('y', 0.13, H, red, 0, H / 2 + 0.04, 0, { seg: 18 });
+      k.cyl('y', 0.22, 0.04, k.mat('flange'), 0, 0.08, 0, { seg: 20 });
+      k.cyl('y', 0.08, 0.3, dk, 0.22, 0.7, 0, { seg: 12 }); k.ring('x', 0.14, 0.018, red, 0.3, 0.8, 0, { seg: 16 });   /* the isolating valve */
+    }
+    k.anchor('label', tower ? [0.8, H * 0.55, 0.8] : [0, H * 0.5, 0]);
+    sub('monitor');
+    var top = tower ? H + 0.6 : H + 0.04, mx = tower ? 0.4 : 0, mz = tower ? -0.4 : 0;
+    k.push([mx, top, mz], yaw / DEG);
+    k.cyl('y', 0.2, 0.12, k.mat('flange'), 0, 0.06, 0, { seg: 20 });
+    k.cyl('y', 0.13, 0.35, red, 0, 0.28, 0, { seg: 16 });
+    k.ring('y', 0.24, 0.02, k.mat('steel_mid'), 0, 0.2, 0, { seg: 18 });                                 /* the swivel's handwheel */
+    k.ball(0.15, red, 0, 0.5, 0, { seg: 14 });
+    var bg = k.push([0, 0.5, 0]); bg.rotation.z = pit;
+    k.cyl('x', 0.11, 0.9, red, 0.45, 0, 0, { seg: 16 });
+    k.cyl('x', 0.11, 0.45, k.mat('steel_mid'), 1.12, 0, 0, { seg: 16, r2: 0.06 });                     /* the nozzle */
+    k.box(0.5, 0.04, 0.04, dk, 0.1, -0.25, 0); k.seg([0.3, 0, 0], [0.1, -0.25, 0], 0.02, dk, { seg: 5 });   /* the tiller */
+    k.ring('z', 0.17, 0.02, k.mat('steel_mid'), 0.15, 0, 0.16, { seg: 18 });
+    k.pop(); k.pop();
+    k.anchor('label', [mx, top + 0.7, mz]);
+    sub('jet');
+    var N = lite ? 90 : 180, sp = sprites(k, N, { soft: '2.0', order: 11 }), v0 = num(p.throw, 10), g = 9.81, ph = [], rnd = seeded(hashId(self.id) + 9), SH = 0.7;
+    var nz = new T.Vector3(1.35 * Math.cos(pit), 0.5 + 1.35 * Math.sin(pit), 0), dirH = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    var o0 = new T.Vector3(mx, top, mz).addScaledVector(dirH, nz.x); o0.y += nz.y;
+    for (i = 0; i < N; i++) { ph.push([rnd(), rnd() * 6.283, rnd()]); }
+    var tf = (v0 * Math.sin(pit) + Math.sqrt(Math.pow(v0 * Math.sin(pit), 2) + 2 * g * o0.y)) / g, tmp = new T.Vector3();
+    function jet(t) {
+      for (i = 0; i < N; i++) {
+        var f = ph[i], s = (f[0] + t * 0.45) % 1, tt = s * tf * SH, spread = 0.04 + s * 0.55;
+        tmp.copy(o0).addScaledVector(dirH, v0 * Math.cos(pit) * tt); tmp.y += v0 * Math.sin(pit) * tt - g * tt * tt / 2;
+        tmp.y += Math.sin(f[1]) * spread * f[2]; tmp.addScaledVector(new T.Vector3(-dirH.z, 0, dirH.x), Math.cos(f[1]) * spread * f[2]);
+        sp.c.setXYZ(i, tmp.x, tmp.y, tmp.z); sp.k.setXYZ(i, 0.7, 0.85, 0.97); sp.a.setX(i, 0.75 * (1 - s * 0.6)); sp.s.setX(i, 0.18 + s * 0.9);
+      }
+      sp.done();
+    }
+    jet(0);
+    function arcAt(u) { var tt = u * tf * SH, q = new T.Vector3().copy(o0).addScaledVector(dirH, v0 * Math.cos(pit) * tt); q.y += v0 * Math.sin(pit) * tt - g * tt * tt / 2; return q; }
+    var apts = []; for (i = 0; i <= 16; i++) { apts.push(arcAt(i / 16)); }
+    var line = k.add(new T.TubeGeometry(new T.CatmullRomCurve3(apts), 40, 0.06, 8, false), k.basic('#cfe7f8', 0.6), 0, 0, 0, { cast: false, keep: true, order: 10 });   /* the solid jet */
+    var mid = arcAt(0.45);
+    k.anchor('label', [mid.x, mid.y, mid.z]);
+    k.cur = self;
+    k.state(self.id + '.on', num(p.on, 0), function (v) { sp.mesh.visible = line.visible = v > 0.5; });
+    k.anim(self.id, function (t, on) { if (!on) { return false; } jet(reduce ? 0 : t); return !reduce; });
+  });
+
+  /* a deck fire hydrant station, true size: the fire main (ISO 14726 red) on its supports, the hydrant valve on its
+     riser with the handwheel and the instantaneous outlet, the hose box beside it with its door open on the flaked
+     hose and the dual-purpose nozzle. at = the deck under the hydrant. State "<id>.open" (the box door, default 1).
+     Sub-parts: main, hydrant, box, hose, nozzle */
+  define('hydrant_station', function (k, p) {
+    var self = k.cur, red = k.mat({ color: ISO14726.fire, rough: 0.5, metal: 0.15 }), dk = k.mat('steel_dark'), br = k.mat({ color: '#c9a24a', rough: 0.35, metal: 0.8 });
+    var hoseM = k.mat({ color: '#e8e2cf', rough: 0.85, metal: 0 }), wht = k.mat({ color: '#f2f2f2', rough: 0.5, metal: 0 }), i;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('main');
+    var my = 0.35, mz = -0.35;
+    k.cyl('x', 0.065, 3.2, red, 0.4, my, mz, { seg: 18 });
+    [-0.9, 1.6].forEach(function (x) { k.box(0.1, my - 0.065, 0.1, dk, x, (my - 0.065) / 2, mz); k.box(0.18, 0.03, 0.16, dk, x, my - 0.08, mz); });
+    k.anchor('label', [1.85, my + 0.07, mz]);
+    sub('hydrant');
+    k.cyl('y', 0.05, 0.42, red, 0, my + 0.2, mz, { seg: 14 });
+    k.ball(0.07, red, 0, my, mz, { seg: 12 });
+    var hy = 0.88;
+    k.cyl('z', 0.05, 0.3, red, 0, hy, mz + 0.1, { seg: 14 });
+    k.ball(0.1, red, 0, hy, mz, { seg: 16 }).scale.set(1, 1.1, 1.2);                                         /* the globe valve body */
+    k.cyl('y', 0.02, 0.18, dk, 0, hy + 0.17, mz, { seg: 8 });
+    k.ring('y', 0.13, 0.016, red, 0, hy + 0.26, mz, { seg: 20 });                                         /* the handwheel and its spokes */
+    k.box(0.26, 0.016, 0.016, red, 0, hy + 0.26, mz); k.box(0.016, 0.016, 0.26, red, 0, hy + 0.26, mz);
+    var cp = k.push([0, hy, mz + 0.25]); cp.rotation.x = 0.7;
+    k.cyl('y', 0.05, 0.12, br, 0, 0.06, 0, { seg: 14 });                                                  /* the instantaneous coupling, angled down */
+    k.ring('y', 0.058, 0.012, br, 0, 0.11, 0, { seg: 14 });
+    k.pop();
+    k.anchor('label', [0, hy + 0.28, mz]);
+    sub('box');
+    var bx = 1.0, bw = 0.7, bh = 0.85, bd = 0.32, by0 = 0.35, bz = -0.98;                                 /* the box stands on its legs behind the main */
+    [-1, 1].forEach(function (e) { k.box(0.05, by0, 0.05, dk, bx + e * (bw / 2 - 0.05), by0 / 2, bz); });
+    k.box(bw, 0.02, bd, red, bx, by0, bz); k.box(bw, 0.02, bd, red, bx, by0 + bh, bz); k.box(bw, bh, 0.02, red, bx, by0 + bh / 2, bz - bd / 2);
+    k.box(0.02, bh, bd, red, bx - bw / 2, by0 + bh / 2, bz); k.box(0.02, bh, bd, red, bx + bw / 2, by0 + bh / 2, bz);
+    var door = k.push([bx - bw / 2, by0, bz + bd / 2]);
+    k.box(bw, bh, 0.02, red, bw / 2, bh / 2, 0, { keep: true });
+    k.push([bw / 2, bh * 0.62, 0.012]);
+    text(k, 'FIRE', 0, 0.06, 0, 0.09, wht); text(k, 'HOSE', 0, -0.07, 0, 0.09, wht);
+    k.pop();
+    k.box(0.03, 0.12, 0.04, dk, bw - 0.06, bh / 2, 0.03, { keep: true });
+    k.pop();
+    k.anchor('label', [bx + bw / 2, by0 + bh * 0.35, bz]);
+    sub('hose');
+    for (i = 0; i < 5; i++) { k.box(bw - 0.12, 0.05, bd - 0.1, hoseM, bx, by0 + 0.05 + i * 0.065, bz); }   /* the flaked hose */
+    [-1, 1].forEach(function (e) { for (i = 0; i < 5; i++) { k.cyl('z', 0.03, bd - 0.1, hoseM, bx + e * (bw / 2 - 0.06), by0 + 0.08 + i * 0.065 + (e > 0 ? 0.032 : 0), bz, { seg: 8, tl: Math.PI, t0: e > 0 ? 0 : Math.PI }); } });
+    k.anchor('label', [bx - 0.1, by0 + 0.35, bz + bd / 2]);
+    sub('nozzle');
+    var ny = by0 + bh - 0.22;
+    k.cyl('y', 0.04, 0.09, br, bx, ny + 0.14, bz, { seg: 12 });                                            /* on its hook */
+    k.cyl('y', 0.05, 0.3, k.mat('steel_black'), bx, ny - 0.03, bz, { seg: 12, r2: 0.028 });
+    k.ring('y', 0.055, 0.013, red, bx, ny + 0.07, bz, { seg: 12 });
+    k.box(0.03, 0.04, 0.1, dk, bx, ny + 0.16, bz - 0.08);
+    k.anchor('label', [bx, ny, bz + 0.05]);
+    k.cur = self;
+    k.state(self.id + '.open', num(p.open, 1), function (v) { door.rotation.y = -v * 1.9; });
+  });
+
+  /* an emergency shower with an eyewash, true size: the foot platform, the stanchion and its supply from the deck,
+     the shower rose on its arm with the pull rod and triangle, the eyewash bowl with two sprays and the push flag, the
+     green sign on top. State "<id>.on" runs the water. at = the platform's centre. Sub-parts: shower, handle (the pull rod), eyewash, sign */
+  define('eyewash_shower', function (k, p) {
+    var self = k.cur, yel = M(k, p, 'yellow'), grn = k.mat({ color: '#1f8a4c', rough: 0.5, metal: 0 }), ste = k.mat('stainless'), wht = k.mat({ color: '#f4f6f7', rough: 0.5, metal: 0 });
+    var lite = k.S.lite, i;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('shower');
+    k.box(0.7, 0.05, 0.7, k.mat({ color: '#3a4652', rough: 0.85, metal: 0.3 }), 0, 0.025, 0);
+    k.cyl('y', 0.2, 0.012, k.mat('flange'), 0, 0.056, -0.25, { seg: 18 });
+    k.cyl('y', 0.045, 2.3, yel, 0, 1.2, -0.25, { seg: 14 });
+    k.ball(0.04, yel, 0, 2.35, -0.25, { seg: 10 });
+    k.cyl('z', 0.03, 0.5, yel, 0, 2.35, 0.0, { seg: 12 });
+    k.cyl('y', 0.03, 0.1, yel, 0, 2.3, 0.25, { seg: 12 });
+    k.cyl('y', 0.13, 0.06, k.mat('steel_mid'), 0, 2.22, 0.25, { seg: 22, r2: 0.04 });                     /* the rose */
+    k.box(0.09, 0.08, 0.08, k.mat('steel_dark'), 0, 2.35, 0.05);                                           /* the stay-open valve */
+    sub('handle');                                                                                         /* the pull rod and its triangle, under the arm clear of the post */
+    k.cyl('y', 0.014, 0.58, ste, 0, 2.02, 0.05, { seg: 8 });
+    k.add(new T.TorusGeometry(0.12, 0.02, 6, 3), k.mat('stainless'), 0, 1.61, 0.05, { rz: Math.PI / 2, ry: Math.PI / 2 });
+    k.anchor('label', [0, 1.55, 0.05]);
+    sub('shower');
+    k.anchor('label', [0, 2.25, 0.3]);
+    sub('eyewash');
+    var ey = 1.0;
+    k.cyl('z', 0.025, 0.22, yel, 0, ey - 0.1, -0.14, { seg: 10 });
+    k.cyl('y', 0.02, 0.1, yel, 0, ey - 0.06, -0.03, { seg: 10 });
+    var bowl = k.add(new T.SphereGeometry(0.16, 22, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), k.mat('yellow', { double: true }), 0, ey + 0.04, 0.04);
+    bowl.scale.y = 0.45;
+    [-0.05, 0.05].forEach(function (dx) { k.cyl('y', 0.018, 0.06, k.mat('steel_mid'), dx, ey + 0.03, 0.05, { seg: 10 }); k.cyl('y', 0.022, 0.012, k.mat('green'), dx, ey + 0.065, 0.05, { seg: 10 }); });
+    k.box(0.16, 0.12, 0.012, yel, 0, ey - 0.03, 0.22, { rx: 0.3 });                                       /* the push flag */
+    k.anchor('label', [0.12, ey + 0.05, 0.12]);
+    sub('sign');
+    k.box(0.4, 0.4, 0.015, grn, 0, 2.62, -0.25);
+    k.cyl('y', 0.012, 0.24, ste, 0, 2.47, -0.25, { seg: 6 });
+    k.ball(0.045, wht, 0.07, 2.66, -0.236, { seg: 10 }).scale.z = 0.2;                                      /* a head with the water on it */
+    k.box(0.12, 0.16, 0.004, wht, 0.07, 2.53, -0.24);
+    for (i = 0; i < 4; i++) { k.box(0.012, 0.05, 0.004, wht, -0.1 + i * 0.03, 2.73 - (i % 2) * 0.04, -0.24, { rz: 0.3 }); }
+    k.anchor('label', [0, 2.84, -0.25]);
+    k.cur = self;
+    var N = lite ? 60 : 120, sp = sprites(k, N, { soft: '2.4', order: 11 }), ph = [], rnd = seeded(hashId(self.id));
+    for (i = 0; i < N; i++) { ph.push([rnd(), rnd() * 6.283, Math.sqrt(rnd())]); }
+    function run(t) {
+      for (i = 0; i < N; i++) {
+        var f = ph[i], s = (f[0] + t * 0.9) % 1, eye = i % 4 === 0, x, y, z;
+        if (eye) { x = (i % 8 === 0 ? -0.05 : 0.05); y = ey + 0.07 + Math.sin(s * Math.PI) * 0.14; z = 0.05 + s * 0.08; }
+        else { var rr = 0.12 * f[2] + s * 0.2 * f[2]; x = Math.cos(f[1]) * rr; z = 0.25 + Math.sin(f[1]) * rr; y = 2.2 - s * 2.1; }
+        sp.c.setXYZ(i, x, y, z); sp.k.setXYZ(i, 0.78, 0.9, 0.98); sp.a.setX(i, 0.6); sp.s.setX(i, eye ? 0.04 : 0.06);
+      }
+      sp.done();
+    }
+    run(0);
+    k.state(self.id + '.on', num(p.on, 0), function (v) { sp.mesh.visible = v > 0.5; });
+    k.anim(self.id, function (t, on) { if (!on) { return false; } run(reduce ? 0 : t); return !reduce; });
+  });
+
+  /* a rescue tripod over an enclosed-space manhole, true size: the raised manhole with its cover open, the three
+     telescopic legs on their feet with the chain between them, the head with its pulley, the winch on one leg and its
+     handle, and the wire down into the hole to the hook. h 2.3 (the head). at = the manhole's centre on the deck.
+     Sub-parts: hatch, tripod, winch, line */
+  define('rescue_tripod', function (k, p) {
+    var self = k.cur, H = num(p.h, 2.3), alu = k.mat({ color: '#c3c9cf', rough: 0.35, metal: 0.75 }), yel = k.mat({ color: '#e0b02a', rough: 0.5, metal: 0.1 });
+    var dk = k.mat('steel_dark'), blk = k.mat('steel_black'), i, Rf = 1.05, feet = [];
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('hatch');
+    k.box(2.6, 0.04, 2.6, k.mat('deck'), 0, 0.02, 0);
+    k.cyl('y', 0.34, 0.5, k.mat('tank'), 0, 0.29, 0, { seg: 28, open: true });                            /* the coaming of a 600 mm manhole */
+    k.cyl('y', 0.32, 0.5, k.mat({ color: '#2b3139', rough: 0.9, metal: 0 }, { double: true }), 0, 0.29, 0, { seg: 28, open: true });
+    k.cyl('y', 0.43, 0.05, k.mat('flange'), 0, 0.53, 0, { seg: 28, open: false });
+    k.cyl('y', 0.3, 0.06, k.mat({ color: '#0c0f12', rough: 1, metal: 0 }), 0, 0.53, 0, { seg: 24 });     /* the dark hole */
+    var bolts = []; for (i = 0; i < 16; i++) { bolts.push([Math.cos(i / 16 * 6.283) * 0.39, 0.565, Math.sin(i / 16 * 6.283) * 0.39]); }
+    k.many(new T.CylinderGeometry(0.014, 0.014, 0.03, 6), dk, bolts);
+    var cv = k.push([0, 0.56, -0.43]); cv.rotation.x = -1.9;                                               /* the cover, swung open on its davit hinge */
+    k.cyl('y', 0.43, 0.04, k.mat('steel_dark'), 0, 0.02, 0.43, { seg: 28, keep: true });
+    k.box(0.12, 0.08, 0.14, k.mat('steel_dark'), 0, 0.02, 0.0, { keep: true });                          /* the hinge lug */
+    k.pop();
+    k.anchor('label', [0.36, 0.56, 0.2]);
+    sub('tripod');
+    for (i = 0; i < 3; i++) { var a = (i / 3) * Math.PI * 2 + Math.PI / 2; feet.push([Math.cos(a) * Rf, 0.04, Math.sin(a) * Rf]); }
+    var head = [0, H, 0];
+    feet.forEach(function (f, j) {
+      var up = lerp3(f, head, 0.55);
+      k.seg(f, up, 0.04, alu, { seg: 10 }); k.seg(up, lerp3(f, head, 0.95), 0.032, alu, { seg: 10 });   /* the telescopic leg */
+      k.cyl('y', 0.045, 0.05, yel, up[0], up[1], up[2], { seg: 10 });
+      k.box(0.2, 0.03, 0.2, blk, f[0], 0.055, f[2]);                                                        /* the foot */
+      var nx = feet[(j + 1) % 3]; if (j < 3) { k.seg([f[0], 0.08, f[2]], [nx ? nx[0] : f[0], 0.08, nx ? nx[2] : f[2]], 0.008, dk, { seg: 4 }); }
+    });
+    rbox(k, 0.3, 0.18, 0.3, 0.05, alu, 0, H, 0);
+    k.cyl('z', 0.09, 0.05, yel, 0, H - 0.18, 0, { seg: 16 });                                              /* the head pulley */
+    k.anchor('label', [0, H + 0.1, 0]);
+    sub('winch');
+    var wl = lerp3(feet[0], head, 0.4), wd = new T.Vector3(-feet[0][0], 0, -feet[0][2]).normalize();
+    var wc = [wl[0] - wd.x * 0.12, wl[1], wl[2] - wd.z * 0.12];
+    rbox(k, 0.2, 0.22, 0.26, 0.04, k.mat('red'), wc[0], wc[1], wc[2]);
+    k.cyl('x', 0.08, 0.16, dk, wc[0], wc[1], wc[2] + 0.02, { seg: 16 });
+    k.seg([wc[0] + 0.1, wc[1], wc[2]], [wc[0] + 0.18, wc[1] + 0.12, wc[2]], 0.012, blk, { seg: 6 });          /* the crank */
+    k.cyl('x', 0.02, 0.1, blk, wc[0] + 0.23, wc[1] + 0.12, wc[2], { seg: 8 });
+    k.anchor('label', [wc[0], wc[1] + 0.13, wc[2]]);
+    sub('line');
+    var wire = k.mat({ color: '#9aa3ab', rough: 0.4, metal: 0.8 });
+    k.seg([wc[0], wc[1] + 0.08, wc[2]], [0, H - 0.1, 0], 0.006, wire, { seg: 4 });
+    k.seg([0.0, H - 0.27, 0], [0.0, -0.4, 0], 0.006, wire, { seg: 4 });
+    k.ring('x', 0.04, 0.01, k.mat('steel_mid'), 0, 0.15, 0, { seg: 10 });                                  /* the hook, at the hole's mouth */
+    k.anchor('label', [0, 1.2, 0]);
+    k.cur = self;
+  });
+
+  /* a leaking flange joint, true size: a line on its supports with a bolted flange pair whose gasket weeps; liquid
+     runs down the flange and drips into the drip tray, where a pool grows. kind "liquid" (default; color) or "gas"
+     (a cold leak: frost on the flange and a white vapour). h 1.0. at = the deck under the joint. State "<id>.on"
+     (default 1). Sub-parts: line, flange, drips, tray */
+  define('flange_leak', function (k, p) {
+    var self = k.cur, h = num(p.h, 1.0), r = num(p.r, 0.12), dk = k.mat('steel_dark'), fl = k.mat('flange'), gas = p.kind === 'gas', lite = k.S.lite, i;
+    var liq = p.color || (gas ? '#eef6fb' : '#3a2c1e'), gm = M(k, p, 'pipe');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('line');
+    k.cyl('x', r, 3.4, gm, 0, h, 0, { seg: 20 });
+    [-1.2, 1.2].forEach(function (x) { k.box(0.12, h - r, 0.12, dk, x, (h - r) / 2, 0); k.box(0.2, 0.04, r * 2.4, dk, x, h - r - 0.02, 0); k.box(0.3, 0.02, 0.3, dk, x, 0.01, 0); });
+    k.anchor('label', [-1.0, h + r, 0]);
+    sub('flange');
+    var bolts = [];
+    [-0.04, 0.04].forEach(function (dx) { k.cyl('x', r * 1.75, 0.06, fl, dx, h, 0, { seg: 26 }); });
+    k.cyl('x', r * 1.6, 0.02, k.mat({ color: '#2b2f33', rough: 0.9, metal: 0 }), 0, h, 0, { seg: 24 });
+    for (i = 0; i < 12; i++) { bolts.push({ at: [0, h + Math.sin(i / 12 * 6.283) * r * 1.45, Math.cos(i / 12 * 6.283) * r * 1.45], rz: Math.PI / 2 }); }
+    k.many(new T.CylinderGeometry(0.014, 0.014, 0.22, 6), dk, bolts);
+    if (gas) {
+      var fr = k.mat({ color: '#f4f8fb', rough: 0.95, metal: 0 });
+      k.cyl('x', r * 1.88, 0.2, fr, 0, h, 0, { seg: 28 }); k.cyl('x', r + 0.025, 0.7, fr, 0, h, 0, { seg: 20 });   /* the frost crust */
+      k.cyl('y', 0.2, 0.012, fr, 0, 0.02, 0.02, { seg: 18 });                                                         /* frozen drips in the tray */
+    } else {
+      k.seg([0, h - r * 1.6, 0.0], [0, h - r * 1.85, 0.01], 0.012, k.mat({ color: liq, rough: 0.1, metal: 0.2 }), { seg: 6 });   /* the wet run under the joint */
+    }
+    k.anchor('label', [0, h + r * 1.8, 0]);
+    sub('tray');
+    var tw = 0.9, td = 0.7, th = 0.12, ste = k.mat('stainless');
+    k.box(tw, 0.015, td, ste, 0, 0.0075, 0);
+    k.box(tw, th, 0.015, ste, 0, th / 2, -td / 2); k.box(tw, th, 0.015, ste, 0, th / 2, td / 2);
+    k.box(0.015, th, td, ste, -tw / 2, th / 2, 0); k.box(0.015, th, td, ste, tw / 2, th / 2, 0);
+    var pool = k.add(new T.CircleGeometry(0.25, 20).rotateX(-Math.PI / 2), k.mat({ color: liq, rough: 0.08, metal: 0.25 }, { opacity: 0.9 }), 0, 0.018, 0.02, { cast: false, keep: true });
+    pool.scale.set(1.3, 1, 1);
+    k.anchor('label', [tw / 2, th, td / 2]);
+    sub('drips');
+    var N = lite ? 24 : 48, sp = sprites(k, N + (gas ? (lite ? 30 : 60) : 0), { soft: '2.8', order: 11 }), ph = [], rnd = seeded(hashId(self.id));
+    var cl = new T.Color(liq);
+    for (i = 0; i < sp.a.count; i++) { ph.push([rnd(), rnd() * 6.283, rnd()]); }
+    function run(t) {
+      for (i = 0; i < sp.a.count; i++) {
+        var f = ph[i], s = (f[0] + t * (i < N ? 0.7 : 0.25)) % 1;
+        if (i < N) { sp.c.setXYZ(i, (f[2] - 0.5) * 0.03, h - r * 1.85 - s * s * (h - r * 1.85 - 0.02), 0.01); sp.k.setXYZ(i, cl.r, cl.g, cl.b); sp.a.setX(i, gas ? 0 : 0.9); sp.s.setX(i, 0.03); }
+        else { var rr = 0.05 + s * 0.5; sp.c.setXYZ(i, Math.cos(f[1]) * rr * 0.4, h + Math.sin(f[1]) * rr * 0.6 - s * 0.6, 0.15 + s * 0.6); sp.k.setXYZ(i, 0.9, 0.94, 0.97); sp.a.setX(i, 0.6 * (1 - s)); sp.s.setX(i, 0.18 + s * 0.6); }
+      }
+      sp.done();
+    }
+    run(0);
+    var dr = k.add(new T.CylinderGeometry(0.01, 0.01, h - 0.3, 4), k.basic(liq, 0.01), 0, h / 2, 0.01, { cast: false, keep: true });   /* the drips' place (to frame and label) */
+    k.anchor('label', [0.02, h * 0.45, 0.02]);
+    k.cur = self;
+    k.state(self.id + '.on', num(p.on, 1), function (v) { sp.mesh.visible = dr.visible = v > 0.5; pool.visible = v > 0.5 && !gas; });
+    k.anim(self.id, function (t, on) { if (!on) { return false; } run(reduce ? 0 : t); return !reduce; });
+  });
+
+  /* a totally enclosed lifeboat in its davit, true size: the orange hull and canopy (fendering, windows, entrance
+     hatch, release hooks fore and aft), resting in the davit's cradles; the two davit arms with the falls down to the
+     hooks, the winch on the deck. len 7.5, beam 2.6. at = the deck under the boat's middle; the ship's side is +z.
+     Sub-parts: boat, davit, falls, hooks */
+  define('lifeboat', function (k, p) {
+    var self = k.cur, L = num(p.len, 7.5), B = num(p.beam, 2.6), Dh = 1.1, Hc = 1.25, y0 = 1.0, nu = 28, nv = 18, i, j;
+    var orange = M(k, p, 'overall'), wht = k.mat({ color: '#f2efe8', rough: 0.55, metal: 0.05 }), dk = k.mat('steel_dark'), blk = k.mat('rubber');
+    var grey = k.mat({ color: '#c3cad1', rough: 0.5, metal: 0.4 });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    function half(u) { var t = 2 * u - 1; return B / 2 * (t > 0 ? Math.pow(Math.max(0, 1 - Math.pow(t, 2.2)), 0.55) : Math.pow(Math.max(0, 1 - Math.pow(-t, 4)), 0.5)); }
+    function sheet(fn, mat) {                                                                          /* a surface over u (length) and v (round) */
+      var pos = [], idx = [], a, b;
+      for (a = 0; a <= nu; a++) { for (b = 0; b <= nv; b++) { var q = fn(a / nu, b / nv); pos.push(q[0], q[1], q[2]); } }
+      for (a = 0; a < nu; a++) { for (b = 0; b < nv; b++) { var i0 = a * (nv + 1) + b, i1 = i0 + nv + 1; idx.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1); } }
+      var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      return k.add(g, mat, 0, 0, 0);
+    }
+    sub('boat');
+    k.push([0, y0, 0]);
+    sheet(function (u, v) {                                                                              /* the hull: keel to gunwale, both sides */
+      var ph = v * Math.PI, b = half(u), t = Math.abs(2 * u - 1), c = Math.cos(ph), z = (c >= 0 ? 1 : -1) * b * Math.pow(Math.abs(c), 0.4);
+      return [(u - 0.5) * L, Dh * Math.pow(1 - Math.sin(ph), 0.85) + Dh * 0.45 * Math.pow(t, 3), z];
+    }, k.mat({ color: '#e8eef2', rough: 0.5, metal: 0.05 }, { double: true }));
+    var can = sheet(function (u, v) {                                                                    /* the canopy over the top */
+      var ph = v * Math.PI, b = half(u) * 0.96, t = Math.abs(2 * u - 1), roof = Math.pow(Math.max(0, 1 - Math.pow(t, 3)), 0.5);
+      return [(u - 0.5) * L * 0.995, Dh + Hc * Math.pow(Math.sin(ph), 0.45) * roof, b * Math.cos(ph)];
+    }, orange);
+    can.material.side = T.DoubleSide;
+    var fpts = []; for (i = 0; i <= 30; i++) { var u = i / 30; fpts.push([(u - 0.5) * L * 0.98, Dh - 0.02 + Dh * 0.45 * Math.pow(Math.abs(2 * u - 1), 3), half(u) + 0.03]); }
+    k.tube(fpts, 0.06, blk, { seg: 6 });
+    k.tube(fpts.map(function (q) { return [q[0], q[1], -q[2]]; }), 0.06, blk, { seg: 6 });                /* the fendering both sides */
+    var wins = []; for (i = 0; i < 5; i++) { var xw = -L * 0.3 + i * L * 0.15; wins.push({ at: [xw, Dh + Hc * 0.55, half(xw / L + 0.5) * 0.9], rx: -0.5 }); wins.push({ at: [xw, Dh + Hc * 0.55, -half(xw / L + 0.5) * 0.9], rx: 0.5 }); }
+    k.many(new T.BoxGeometry(0.4, 0.22, 0.04), k.mat('window'), wins);
+    rbox(k, 1.0, 0.7, 0.06, 0.12, k.mat({ color: '#d35a14', rough: 0.55, metal: 0.05 }), L * 0.12, Dh + 0.55, B / 2 * 0.92, { rx: -0.35 });   /* the entrance hatch */
+    rbox(k, 0.8, 0.12, 0.5, 0.05, k.mat({ color: '#d35a14', rough: 0.55, metal: 0.05 }), -L * 0.32, Dh + Hc * 0.98, 0);                       /* the steering position */
+    k.box(0.5, 0.75, 0.06, k.mat({ color: '#e8eef2', rough: 0.5, metal: 0.05 }), -L / 2 - 0.1, 0.42, 0);                                       /* the rudder and the propeller's shroud */
+    k.ring('x', 0.24, 0.05, dk, -L / 2 + 0.25, 0.32, 0, { seg: 18 });
+    k.anchor('label', [L * 0.12, Dh + Hc * 0.75, B * 0.4]);
+    k.pop();
+    sub('hooks');
+    var hk = [-L * 0.4, L * 0.4].map(function (x) { return [x, y0 + Dh + Hc * 0.75, 0]; });
+    hk.forEach(function (q) { k.box(0.25, 0.3, 0.2, dk, q[0], q[1], 0); k.ring('z', 0.09, 0.025, k.mat('steel_mid'), q[0], q[1] + 0.25, 0, { seg: 12 }); });
+    k.anchor('label', [hk[1][0], hk[1][1] + 0.35, 0]);
+    sub('davit');
+    var hx = [-L * 0.4, L * 0.4], top = y0 + Dh + Hc + 1.6;
+    hx.forEach(function (x) {
+      k.box(0.35, 0.3, 1.4, dk, x, 0.15, -1.8);                                                         /* the pedestal and cradle */
+      k.seg([x, 0.3, -2.3], [x, top - 0.3, -1.3], 0.16, grey, { seg: 10 });                             /* the arm */
+      k.seg([x, top - 0.3, -1.3], [x, top, 0], 0.14, grey, { seg: 10 });
+      k.cyl('x', 0.18, 0.12, dk, x, top, 0, { seg: 16 });                                                 /* the sheave */
+      k.box(0.25, y0 + 0.2, 0.25, dk, x * 0.75, (y0 + 0.2) / 2, 0);                                      /* the cradle post under the keel */
+      k.box(0.35, 0.12, 1.0, dk, x * 0.75, y0 + 0.2, 0);
+    });
+    rbox(k, 0.9, 0.7, 0.6, 0.08, k.mat({ color: '#2f5f8a', rough: 0.5, metal: 0.1 }), 0, 0.35, -2.4);       /* the winch */
+    k.cyl('x', 0.22, 0.8, dk, 0, 0.75, -2.4, { seg: 18 });
+    k.anchor('label', [hx[0], top + 0.2, 0]);
+    sub('falls');
+    var wire = k.mat({ color: '#9aa3ab', rough: 0.4, metal: 0.8 });
+    hx.forEach(function (x, n) { k.seg([x, top - 0.18, 0], [hk[n][0], hk[n][1] + 0.3, 0], 0.012, wire, { seg: 4 }); k.seg([x, top, -0.15], [0, 0.95, -2.4], 0.01, wire, { seg: 4 }); });
+    k.anchor('label', [hx[1], (top + hk[1][1]) / 2, 0]);
+    k.cur = self;
+  });
+
+  /* a Bourdon-tube pressure gauge on its line, true size scaled up by "scale": the dial (white, black figures 0 to
+     max, the red pointer), the case and its glass, the isolating needle valve with its T handle, the siphon and the
+     stub on a short line held by two supports. max 10 (bar), hi / lo (0..1: red / amber set-point marks), h 0.9 (line
+     height). at = the floor under the gauge. State "<id>.reading" (0..1). Sub-parts: dial, valve, line */
+  define('pressure_gauge', function (k, p) {
+    var self = k.cur, h = num(p.h, 0.45), R = num(p.d, 0.15) / 2, mx = num(p.max, 10), dk = k.mat('steel_dark'), ste = k.mat('stainless');
+    var wht = k.mat({ color: '#f4f6f7', rough: 0.45, metal: 0 }), ink = k.mat({ color: '#15191d', rough: 0.6, metal: 0 }), gm = M(k, p, 'pipe');
+    var rl = 0.045, gy = h + rl + 0.27 + R, i;
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('line');
+    k.cyl('x', rl, 1.2, gm, 0, h, 0, { seg: 18 });
+    [-0.42, 0.42].forEach(function (x) { k.box(0.1, h - rl, 0.1, dk, x, (h - rl) / 2, 0); k.box(0.16, 0.025, 0.12, dk, x, h - rl - 0.012, 0); k.box(0.24, 0.02, 0.24, dk, x, 0.01, 0); });
+    [-0.6, 0.6].forEach(function (x) { k.cyl('x', rl * 1.75, 0.035, k.mat('flange'), x, h, 0, { seg: 20 }); });
+    k.cyl('y', 0.016, 0.07, ste, 0, h + rl + 0.03, 0, { seg: 10 });                                       /* the stub */
+    k.anchor('label', [-0.3, h + rl, 0]);
+    sub('valve');
+    var vy = h + rl + 0.09;
+    rbox(k, 0.06, 0.07, 0.06, 0.012, k.mat('steel_mid'), 0, vy, 0);                                     /* the needle valve, its spindle and T handle */
+    k.cyl('z', 0.011, 0.07, ste, 0, vy, 0.06, { seg: 8 });
+    k.box(0.1, 0.016, 0.016, k.mat('red'), 0, vy, 0.095);
+    k.cyl('y', 0.011, 0.095, ste, 0, vy + 0.0825, 0, { seg: 8 });
+    k.ring('z', 0.028, 0.008, ste, 0.028, vy + 0.13, 0, { seg: 14 });                                     /* the siphon loop */
+    k.cyl('y', 0.011, gy - R - (vy + 0.13), ste, 0, (gy - R + vy + 0.13) / 2, 0, { seg: 8 });
+    k.cyl('y', 0.02, 0.03, k.mat('steel_mid'), 0, gy - R - 0.012, 0, { seg: 6 });                        /* the gauge's socket nut */
+    k.anchor('label', [0.05, vy, 0.1]);
+    sub('dial');
+    k.cyl('z', R, 0.05, ste, 0, gy, 0, { seg: 32 });
+    k.cyl('z', R * 0.93, 0.004, wht, 0, gy, 0.026, { seg: 32 });
+    var ticks = [], a, n = 40, b0 = 1.25 * Math.PI, sweep = 1.5 * Math.PI;
+    for (i = 0; i <= n; i++) { a = b0 - i / n * sweep; ticks.push({ at: [Math.cos(a) * R * 0.78, gy + Math.sin(a) * R * 0.78, 0.03], rz: a, s: i % 5 ? [1, 1, 1] : [1.8, 1.4, 1] }); }
+    k.many(new T.BoxGeometry(R * 0.09, R * 0.012, 0.002), ink, ticks, { cast: false });
+    for (i = 0; i <= 5; i++) { a = b0 - i / 5 * sweep; text(k, String(Math.round(mx * i / 5)), Math.cos(a) * R * 0.55, gy + Math.sin(a) * R * 0.55, 0.031, R * 0.17, ink); }
+    text(k, 'BAR', 0, gy - R * 0.45, 0.031, R * 0.12, ink);
+    /* the set points as coloured arcs on the scale: red from hi to the top, amber from 0 to lo */
+    function arc(f0, f1, c0) { var g = new T.TorusGeometry(R * 0.86, R * 0.035, 4, 24, (f1 - f0) * sweep); k.add(g, k.mat(c0), 0, gy, 0.03, { rz: b0 - f1 * sweep, cast: false }); }
+    if (p.hi != null) { arc(clamp(num(p.hi, 0.8), 0, 1), 1, 'red'); }
+    if (p.lo != null) { arc(0, clamp(num(p.lo, 0.2), 0, 1), 'amber'); }
+    var piv = k.push([0, gy, 0.034]);
+    k.box(R * 0.75, R * 0.035, 0.003, k.mat('red'), R * 0.3, 0, 0, { keep: true });
+    k.pop();
+    k.cyl('z', R * 0.07, 0.01, ink, 0, gy, 0.036, { seg: 12 });
+    k.cyl('z', R, 0.008, k.mat('glass', { opacity: 0.25 }), 0, gy, 0.04, { seg: 32, cast: false });
+    k.ring('z', R, R * 0.06, ste, 0, gy, 0.035, { seg: 32 });
+    k.anchor('label', [0, gy + R, 0.03]);
+    k.cur = self;
+    k.state(self.id + '.reading', num(p.reading, 0.35), function (v) { piv.rotation.z = b0 - clamp(v, 0, 1) * sweep; });
+  });
+
+  /* the gas combustion unit (kind "gcu", default) or an auxiliary boiler (kind "boiler") that burns the boil-off cut
+     open: the forced-draft fan, the gas burner on a skirt, the lined combustion chamber with the flame, the dilution
+     air and the stack. kind "boiler": a firing front, the furnace, the steam drum over the water drum with the tube
+     bank between. at = the base centre. the state "<id>.on" lights the flame */
+  define('boiler_gcu', function (k, p) {
+    var self = k.cur, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)], i, boiler = p.kind === 'boiler';
+    var ex = cut ? { clip: cut, double: true } : { double: true };
+    var sh = M(k, p, 'steel_dark', ex), lin = k.mat('insulation', ex), fl = k.mat('flange'), ste = k.mat('steel'), pm = k.mat('pipe'), mid = k.mat('steel_mid');
+    var flame = k.mat({ color: '#ffb02e', rough: 0.9, metal: 0 }, { opacity: 0.8, emissive: '#ff7a10', emissiveIntensity: 1.1 }), gas = k.mat('gas');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    var fl1 = k.cone([0, 1.6, 0], [0, 1, 0], 0.28, 1.5, flame, { keep: true }), fl2 = k.cone([0, 1.1, 0], [0, 1, 0], 0.16, 1.0, k.mat('amber', { opacity: 0.9 }), { keep: true });
+    if (!boiler) {
+      sub('chamber');
+      k.box(2.0, 0.2, 2.0, k.mat('foundation'), 0, 0.1, 0);
+      k.cyl('y', 0.95, 4.2, sh, 0, 2.3, 0, { seg: 36, open: true });                                 /* the combustion chamber's shell */
+      k.cyl('y', 0.82, 4.1, lin, 0, 2.3, 0, { seg: 36, open: true });                                /* the refractory lining */
+      k.cyl('y', 0.98, 0.1, fl, 0, 0.3, 0, { seg: 36 });
+      k.cyl('y', 0.98, 0.1, fl, 0, 4.3, 0, { seg: 36 });
+      k.cyl('y', 0.95, 1.0, sh, 0, 4.9, 0, { seg: 36, open: true, r2: 0.55 });                       /* the cone to the stack */
+      k.cyl('y', 0.55, 1.6, sh, 0, 6.2, 0, { seg: 30, open: true });                                 /* the stack */
+      k.cyl('y', 0.6, 0.06, fl, 0, 7.0, 0, { seg: 30 });
+      for (i = 0; i < 4; i++) { k.ring('y', 0.96, 0.02, fl, 0, 1.2 + i * 1.0, 0, { seg: 36 }); }
+      k.anchor('label', [0, 7.1, 0]);
+      sub('burner');
+      k.cyl('y', 0.32, 0.5, k.mat('steel_mid'), 0, 0.5, 0, { seg: 24 });                              /* the burner and its windbox */
+      k.cyl('y', 0.14, 0.4, k.mat('steel_black'), 0, 0.95, 0, { seg: 16 });
+      for (i = 0; i < 6; i++) { var a = i / 6 * 6.283; k.cone([Math.cos(a) * 0.2, 1.18, Math.sin(a) * 0.2], [0, 1, 0], 0.03, 0.08, gas); }
+      k.run([[0.5, 0.35, 0.4], [0.9, 0.35, 0.4], [0.9, 0.35, 1.6]], 0.05, gas);                        /* the gas train */
+      k.cyl('x', 0.09, 0.3, mid, 0.9, 0.35, 0.9, { seg: 14 }); k.ring('x', 0.08, 0.012, k.mat('red'), 0.9, 0.5, 0.9, { seg: 14 });
+      sub('air');
+      var sc = new T.TorusGeometry(0.32, 0.13, 10, 24, Math.PI * 1.6); sc.rotateX(Math.PI / 2);
+      k.cyl('y', 0.36, 0.34, mid, -1.5, 0.45, 0, { seg: 24 });                                          /* the forced-draft fan's scroll */
+      k.cyl('y', 0.12, 0.3, k.mat('engine'), -1.5, 0.82, 0, { seg: 14 }); k.cyl('x', 0.3, 0.5, k.mat('engine'), -2.2, 0.45, 0, { seg: 20 });
+      k.cyl('x', 0.12, 1.2, mid, -0.65, 0.45, 0, { seg: 14 });
+      k.cyl('x', 0.2, 0.3, mid, 0.0, 3.3, 0.9, { seg: 16, r2: 0.2, keep: false });
+      k.run([[-1.5, 0.75, 0], [-1.5, 3.3, 0.0], [-0.9, 3.3, 0.0]], 0.1, pm);                            /* the dilution air to the upper chamber */
+      k.anchor('label', [-1.5, 0.9, 0]);
+      k.cur = self;
+      k.cyl('y', 0.04, 0.5, ste, 0.7, 3.4, 0.0, { seg: 6 });                                          /* the temperature probe */
+      k.lines([-0.82, 0.3, 0, -0.82, 4.3, 0, 0.82, 0.3, 0, 0.82, 4.3, 0], '#3f4a54');
+    } else {
+      sub('drums');
+      k.box(4.2, 0.15, 1.8, k.mat('foundation'), 0, 0.08, 0);
+      k.cyl('x', 0.55, 3.2, sh, 0.3, 3.2, 0, { seg: 32, open: true });                                 /* the steam drum */
+      k.cyl('x', 0.38, 3.2, sh, 0.3, 0.7, 0, { seg: 28, open: true });                                 /* the water drum */
+      for (i = 0; i < 6; i++) {
+        k.ring('x', 0.56, 0.015, fl, -1.0 + i * 0.5, 3.2, 0, { seg: 32 });
+      }
+      k.box(3.2, 0.45, 0.02, k.mat('lng', { opacity: 0.6 }), 0.3, 3.0, 0.0);                           /* the water level in the drum */
+      k.cyl('x', 0.12, 0.7, ste, 0.9, 3.9, 0, { seg: 14 }); k.cyl('y', 0.08, 0.4, ste, 0.9, 3.85, 0, { seg: 12 });   /* the steam outlet and safety valve */
+      k.cone([0.9, 4.1, 0], [0, 1, 0], 0.08, 0.14, k.mat('cold'));
+      k.anchor('label', [0.3, 3.9, 0]);
+      sub('tubes');
+      var tp = [];
+      for (i = 0; i < 9; i++) { tp.push([0.3 - 1.4 + i * 0.35, 2.0, -0.2]); tp.push([0.3 - 1.4 + i * 0.35, 2.0, 0.2]); }
+      var tg = new T.CylinderGeometry(0.04, 0.04, 2.6, 8);
+      k.many(tg, ste, tp.map(function (q) { return [q[0], q[1], q[2]]; }));
+      k.cyl('x', 0.05, 3.2, k.mat('steel_dark'), 0.3, 1.5, 0.45, { seg: 8 });
+      k.box(3.2, 2.6, 0.04, lin, 0.3, 2.0, -0.55);                                                      /* the casing's back wall */
+      sub('firing');
+      k.cyl('x', 0.3, 0.5, k.mat('steel_mid'), -1.9, 1.7, 0, { seg: 24 });                              /* the burner, firing front */
+      k.cyl('x', 0.14, 0.4, k.mat('steel_black'), -1.6, 1.7, 0, { seg: 16 });
+      k.cyl('x', 0.4, 1.0, lin, -0.9, 1.7, 0, { seg: 24, open: true });                                 /* the furnace */
+      k.cyl('y', 0.35, 0.7, k.mat('steel_mid'), -1.9, 0.9, 0.4, { seg: 20 });
+      k.cyl('y', 0.4, 0.9, sh, 2.0, 2.6, 0, { seg: 20, open: true, r2: 0.3 });                          /* the uptake */
+      k.anchor('label', [-1.9, 2.2, 0]);
+      fl1.visible = false; fl2.visible = false;
+      k.cur = self;
+      k.cone([-0.9, 1.7, 0.0], [1, 0, 0], 0.18, 1.0, flame, { keep: true });
+    }
+    k.cur = self;
+    k.state(self.id + '.on', 1, function (v) { fl1.visible = !boiler && v > 0.5; fl2.visible = !boiler && v > 0.5; });
+    k.anim(self.id, function (t, on) { if (!on || reduce) { return false; } fl1.scale.set(1 + 0.06 * Math.sin(t * 9), 1 + 0.08 * Math.sin(t * 13), 1); return true; });
+  });
+
+  /* a spectacle blind between two flanges of a gas pipe: the figure-eight plate with one open ring end and one solid
+     disc end, the two flanges with their bolts and the gaps they open to take it, the plate's handle. state "<id>.shut"
+     (0..1): 0 = the ring end in line (the pipe is open), 1 = the disc end in line (the pipe is blanked). at = the
+     pipe axis at the plate's centre; the pipe runs along x */
+  define('spectacle_blind', function (k, p) {
+    var self = k.cur, i, R = num(p.r, 0.3), gas = M(k, p, 'gas', { double: true }), fl = k.mat('flange'), ste = k.mat('steel'), dark = k.mat('steel_dark'), plate = k.mat('stainless');
+    var yl = R + 0.06;
+    k.cyl('x', R, 1.4, gas, -0.8, 0, 0, { seg: 30, open: true });                                               /* the pipe each side */
+    k.cyl('x', R, 1.4, gas, 0.8, 0, 0, { seg: 30, open: true });
+    [[-0.1, -1], [0.1, 1]].forEach(function (f) {
+      k.cyl('x', R + 0.14, 0.07, fl, f[0] + f[1] * 0.0, 0, 0, { seg: 36 });
+      for (i = 0; i < 12; i++) { var a = i / 12 * 6.283; k.cyl('x', 0.016, 0.34, ste, 0, Math.cos(a) * (R + 0.09), Math.sin(a) * (R + 0.09), { seg: 6 }); }
+    });
+    k.cyl('x', R + 0.02, 0.04, k.mat('rubber'), -0.0, 0, 0, { seg: 30, open: true });
+    for (i = 0; i < 12; i++) { var b = i / 12 * 6.283; k.cyl('x', 0.016, 0.34, ste, 0, Math.cos(b) * (R + 0.09), Math.sin(b) * (R + 0.09), { seg: 6 }); k.ring('x', 0.03, 0.012, dark, -0.17, Math.cos(b) * (R + 0.09), Math.sin(b) * (R + 0.09), { seg: 6 }); k.ring('x', 0.03, 0.012, dark, 0.17, Math.cos(b) * (R + 0.09), Math.sin(b) * (R + 0.09), { seg: 6 }); }
+    var pg = k.push([0, 0, 0]);
+    var ringg = new T.RingGeometry(R * 0.82, R + 0.1, 36); ringg.rotateY(Math.PI / 2);
+    var disc = new T.CircleGeometry(R + 0.1, 36); disc.rotateY(Math.PI / 2);
+    k.add(ringg, plate, 0, 0, 0, { keep: true });                                                    /* the open end */
+    k.add(disc, plate, 0, -2 * yl, 0, { keep: true });                                               /* the solid end */
+    k.cyl('x', R + 0.1, 0.03, plate, 0, -2 * yl, 0, { seg: 36, keep: true });
+    k.cyl('x', R * 0.82 + 0.0, 0.0, plate, 0, 0, 0, { seg: 3, keep: true });
+    k.box(0.03, 0.3, 0.2, plate, 0, -yl, 0, { keep: true });                                         /* the neck joining them */
+    k.box(0.03, 0.28, 0.12, plate, 0, -2 * yl - R - 0.22, 0, { keep: true });                        /* the handle */
+    k.cyl('x', 0.03, 0.03, dark, 0, -2 * yl - R - 0.3, 0, { seg: 10, keep: true });
+    k.cyl('x', R + 0.1, 0.03, plate, 0, 0, 0, { seg: 36, open: true, keep: true });
+    k.pop();
+    k.box(0.4, 0.5, 0.4, k.mat('foundation'), 1.35, -0.4, 0); k.box(0.4, 0.5, 0.4, k.mat('foundation'), -1.35, -0.4, 0);
+    k.anchor('label', [0, R + 0.35, 0]);
+    k.anchor('plate', [0, -yl, 0]);
+    k.state(self.id + '.shut', 0, function (v) { pg.position.y = 2 * yl * v; });
+  });
+
+  /* the nitrogen snuffer of a vent riser, cut open at the injection ring: the riser (vent mast) with its outlet hood
+     and flame, the nitrogen bottle bank, the quick-opening valve on the supply, the check valve, the ring of nozzles that
+     blows nitrogen into the riser below the outlet. at = the riser's foot; the state "<id>.snuff" (0..1) puts the
+     flame out under a blanket of nitrogen */
+  define('vent_snuffer', function (k, p) {
+    var self = k.cur, H = num(p.h, 5), cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)], i;
+    var ex = cut ? { clip: cut, double: true } : { double: true };
+    var body = M(k, p, 'steel', ex), fl = k.mat('flange'), pm = k.mat('pipe'), dark = k.mat('steel_dark'), red = k.mat('red'), blue = k.mat('lng');
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    var yi = H * 0.62;
+    sub('riser');
+    k.box(1.0, 0.1, 1.0, k.mat('deck'), 0, 0.05, 0);
+    k.cyl('y', 0.25, 0.1, fl, 0, 0.15, 0, { seg: 24 });
+    k.cyl('y', 0.18, H, body, 0, H / 2 + 0.1, 0, { seg: 24, open: true });                           /* the vent riser */
+    for (i = 1; i < 4; i++) { k.ring('y', 0.19, 0.012, fl, 0, i * H / 4, 0, { seg: 24 }); }
+    k.cyl('y', 0.28, 0.05, fl, 0, H + 0.1, 0, { seg: 24 });
+    k.cyl('y', 0.36, 0.3, body, 0, H + 0.28, 0, { seg: 24, open: true, r2: 0.22 });                   /* the outlet hood */
+    var fl1 = k.cone([0, H + 1.45, 0], [0, 1, 0], 0.16, 1.1, k.mat({ color: '#ffb02e', rough: 0.9, metal: 0 }, { opacity: 0.8, emissive: '#ff7a10', emissiveIntensity: 1.1 }), { keep: true });
+    k.anchor('label', [0, H + 1.65, 0]);
+    sub('ring');
+    k.ring('y', 0.27, 0.07, k.mat('steel_mid'), 0, yi, 0, { seg: 24 });                              /* the injection ring around the riser */
+    for (i = 0; i < 8; i++) { var a = i / 8 * 6.283; k.cone([Math.cos(a) * 0.18, yi, Math.sin(a) * 0.18], [-Math.cos(a), 0.2, -Math.sin(a)], 0.03, 0.1, blue, { keep: true }); }
+    k.run([[0.33, yi, 0], [1.4, yi, 0], [1.4, 1.35, 0]], 0.05, pm);                                  /* the nitrogen supply line */
+    k.anchor('label', [0.3, yi + 0.2, 0]);
+    sub('valve');
+    k.cyl('x', 0.12, 0.32, dark, 1.4, 1.6, 0, { seg: 16 }); k.cyl('y', 0.03, 0.3, dark, 1.4, 1.8, 0, { seg: 8 });
+    k.cyl('y', 0.14, 0.26, red, 1.4, 2.02, 0, { seg: 16 });                                           /* the quick-opening valve and its actuator */
+    k.cyl('x', 0.1, 0.26, dark, 1.4, yi - 1.0, 0, { seg: 14 }); k.cone([1.52, yi - 1.0, 0], [1, 0, 0], 0.06, 0.1, k.mat('steel'));
+    k.run([[1.4, 1.35, 0], [1.4, 0.9, 0], [2.0, 0.9, 0]], 0.05, pm);
+    k.ball(0.07, k.mat('trim'), 1.7, 1.4, 0, { seg: 12 });
+    k.anchor('label', [1.4, 2.3, 0]);
+    sub('bank');
+    for (i = 0; i < 4; i++) {                                                                         /* the nitrogen bottles */
+      k.cyl('y', 0.115, 1.5, k.mat('steel_black'), 2.2 + i * 0.28, 0.85, 0.0, { seg: 16 });
+      k.cyl('y', 0.115, 0.04, k.mat('steel_black'), 2.2 + i * 0.28, 1.62, 0, { seg: 16 });
+      k.cyl('y', 0.04, 0.12, dark, 2.2 + i * 0.28, 1.7, 0, { seg: 8 });
+    }
+    k.box(1.2, 0.04, 0.4, k.mat('foundation'), 2.5, 0.1, 0);
+    k.run([[2.2, 1.78, 0], [3.1, 1.78, 0]], 0.03, pm); k.run([[2.2, 1.78, 0], [2.0, 1.78, 0], [2.0, 0.9, 0]], 0.04, pm);
+    k.anchor('label', [2.6, 1.95, 0]);
+    k.cur = self;
+    k.state(self.id + '.snuff', 0, function (v) {
+      var s = Math.max(0.01, 1 - v);
+      fl1.scale.set(1, s, 1); fl1.position.y = H + 0.35 + 0.55 * s; fl1.visible = v < 0.95;      /* it dies down on the outlet, never in the air */
+    });
+  });
+
+  /* a fixed dry chemical powder (DCP) installation: the powder vessel on its skirt cut open (powder, dip tube, the
+     pressurising nitrogen feed), the nitrogen bottle rack with its pilot and release valve, the discharge line, the
+     deck monitor on its post and the powder hose station. at = the vessel's base centre; the state "<id>.on"
+     (0..1) runs the discharge: the powder level falls and the monitor sprays */
+  define('dcp_installation', function (k, p) {
+    var self = k.cur, cut = p.cut === false ? null : [k.clip([0, 0, -1], 0)], i;
+    var ex = cut ? { clip: cut, double: true } : { double: true };
+    var sh = M(k, p, 'red', ex), fl = k.mat('flange'), pm = k.mat('pipe'), dark = k.mat('steel_dark'), grn = k.mat('green');
+    var pow = k.mat({ color: '#f2e6c8', rough: 0.95, metal: 0 }, { clip: cut || undefined });
+    function sub(n) { k.cur = self; return k.sub(subId(k, p, n), { pick: true }); }
+    sub('vessel');
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) { k.box(0.1, 0.6, 0.1, dark, c[0] * 0.5, 0.3, c[1] * 0.5); });
+    k.cyl('y', 0.7, 1.7, sh, 0, 1.45, 0, { seg: 32, open: true });
+    var tg = new T.SphereGeometry(0.7, 32, 8, 0, Math.PI * 2, 0, Math.PI / 2); tg.scale(1, 0.4, 1);
+    k.add(tg, sh, 0, 2.3, 0);
+    var bg = new T.SphereGeometry(0.7, 32, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); bg.scale(1, 0.4, 1);
+    k.add(bg, sh, 0, 0.6, 0);
+    var pw = k.cyl('y', 0.68, 1, pow, 0, 1.2, 0, { seg: 30, keep: true });                            /* the powder */
+    k.cyl('y', 0.06, 1.6, k.mat('stainless'), 0.2, 1.4, 0, { seg: 10 });                              /* the dip tube */
+    k.cyl('y', 0.04, 0.4, k.mat('stainless'), -0.25, 0.8, 0, { seg: 8 });                             /* the fluidising feed */
+    k.cyl('y', 0.2, 0.06, fl, 0, 2.62, 0, { seg: 20 });                                              /* the filling hatch */
+    k.cyl('y', 0.05, 0.32, k.mat('steel'), 0.35, 2.64, 0, { seg: 8 });                                 /* the safety valve */
+    k.cone([0.35, 2.82, 0], [0, 1, 0], 0.05, 0.1, k.mat('red'));
+    k.anchor('label', [0, 2.9, 0]);
+    sub('bottles');
+    for (i = 0; i < 3; i++) {
+      k.cyl('y', 0.11, 1.4, grn, 1.3 + i * 0.26, 0.8, 0, { seg: 18 }); k.cyl('y', 0.11, 0.03, grn, 1.3 + i * 0.26, 1.52, 0, { seg: 18 });
+      k.cyl('y', 0.04, 0.1, dark, 1.3 + i * 0.26, 1.62, 0, { seg: 8 });
+    }
+    k.box(0.9, 0.04, 0.4, k.mat('foundation'), 1.56, 0.05, 0); k.box(0.9, 0.05, 0.05, dark, 1.56, 0.95, 0.15);
+    k.run([[1.3, 1.7, 0], [2.0, 1.7, 0], [2.0, 1.2, 0]], 0.03, pm);
+    k.cyl('y', 0.06, 0.12, k.mat('red'), 2.0, 1.1, 0, { seg: 12 }); k.ball(0.06, k.mat('trim'), 2.0, 1.42, 0.1, { seg: 10 });   /* the release valve and gauge */
+    k.run([[2.0, 1.05, 0], [2.0, 0.5, 0], [0.5, 0.5, 0], [0.4, 0.8, 0]], 0.03, pm);               /* the nitrogen to the vessel */
+    k.anchor('label', [1.6, 1.9, 0]);
+    sub('monitor');
+    /* the discharge line to the deck */
+    k.run([[-0.55, 0.9, 0], [-0.95, 0.9, 0], [-0.95, 0.25, 0], [-3.2, 0.25, 0]], 0.07, k.mat('red'));     /* low, clear of the lines on deck */
+    k.cyl('y', 0.09, 1.2, k.mat('red'), -3.2, 0.7, 0, { seg: 16 });                                    /* the monitor's post */
+    k.cyl('y', 0.2, 0.05, fl, -3.2, 0.12, 0, { seg: 20 });
+    k.seg([-3.12, 1.35, 0], [-3.62, 1.35, 0], 0.07, k.mat('red'), { seg: 14 });                       /* the monitor's barrel, away from the vessel */
+    k.seg([-3.6, 1.35, 0], [-3.74, 1.35, 0], 0.1, dark, { seg: 14 });
+    k.ring('y', 0.1, 0.02, k.mat('steel'), -3.2, 1.3, 0, { seg: 14 });
+    var spray = k.cone([-3.74, 1.35, 0], [1, 0.1, 0], 0.55, 2.2, k.mat('cabinet', { opacity: 0.35 }), { keep: true, cast: false });   /* narrow at the nozzle */
+    k.anchor('label', [-3.0, 1.7, 0]);
+    sub('hose');
+    k.box(0.7, 0.9, 0.35, k.mat('red'), 0.0, 0.55, 2.3);                                               /* the hose station cabinet */
+    k.cyl('z', 0.28, 0.2, dark, 0.0, 0.62, 2.45, { seg: 24 });                                         /* the reel */
+    k.ring('z', 0.22, 0.04, k.mat('rubber'), 0.0, 0.62, 2.55, { seg: 24 });
+    k.cyl('z', 0.04, 0.35, k.mat('steel'), 0.4, 0.3, 2.45, { seg: 8 });                                /* the nozzle gun */
+    k.run([[-0.35, 0.28, 2.3], [-0.95, 0.28, 2.3], [-0.95, 0.28, 0]], 0.03, k.mat('red'));             /* fed from the discharge line */
+    k.anchor('label', [0.0, 1.25, 2.3]);
+    k.cur = self;
+    k.state(self.id + '.on', 0, function (v) { pw.scale.y = Math.max(0.05, 1 - v * 0.8); pw.position.y = 0.7 + 0.5 * pw.scale.y; spray.visible = v > 0.05; });
+  });
+
   /* -------------------------------------------------------------------- tanks */
   /* IMO type C (IGF M01, M02, M07): a cylinder with 2:1 dished ends, stiffening rings, two saddles. at = the axis's
      centre; the axis runs along x (turn it with "rot"). r, len (the cylindrical part), head (end depth, r/2), rings
-     [x] or a count, saddles [x], base (the floor's y under it, -r - 0.6); cut: true takes the front half (z > 0) away;
+     [x] or a count, saddles [x], base (the saddles' foot below the axis, in the tank's own coordinates: -r - 0.6; standing
+     on a deck at world y = d it is d - at[1]); cut: true takes the front half (z > 0) away;
      fill (0..1 of the diameter) draws the liquid, sub-part "liquid"; insulation (thickness) its own layer, seen at
      the cut; dome: true a manway dome on top */
   define('tank_c', function (k, p) {
     var R = num(p.r, 3), L = num(p.len, 10), A = num(p.head, R / 2), X0 = -L / 2, X1 = L / 2, self = k.cur, i;
     var clip = p.cut ? [k.clip([0, 0, -1], 0)] : null, ex = clip ? { clip: clip } : null;
     var shell = M(k, p, p.cut ? 'shell' : 'tank', ex), ringM = k.mat('ring', ex);
-    var cyl = new T.CylinderGeometry(R, R, L, 72, 1, true);
+    var SG = num(p.seg, 72), cyl = new T.CylinderGeometry(R, R, L, SG, 1, true);
     cyl.rotateZ(Math.PI / 2);
-    k.add(cyl, shell, 0, 0, 0);
+    /* "layers" (opt-in): the wall is built layer by layer with real cut faces (B.layers), "section" the sector that stays
+       where a layer is peeled back; the plain shell, insulation and cut rim below are then left out */
+    var lay = p.layers && p.layers.length ? p.layers : null, thick = 0;
+    if (lay) {
+      lay.forEach(function (L) { thick += L.t || 0.05; });
+      k.layers({ axis: 'x', from: X0, to: X1, r: R, head: A / R, layers: lay, section: p.section, seg: SG });
+    } else { k.add(cyl, shell, 0, 0, 0); }
     function head(sign, x, r, m) {
-      var g = new T.SphereGeometry(r, 72, 24, 0, Math.PI * 2, 0, Math.PI / 2);
+      var g = new T.SphereGeometry(r, SG, Math.max(8, Math.round(SG / 3)), 0, Math.PI * 2, 0, Math.PI / 2);
       g.scale(1, (A + r - R) / r, 1);
       g.rotateZ(sign * Math.PI / 2);
       return k.add(g, m, x, 0, 0);
     }
-    head(1, X0, R, shell); head(-1, X1, R, shell);
-    var rings = p.rings != null ? p.rings : 4;
+    if (!lay) { head(1, X0, R, shell); head(-1, X1, R, shell); }
+    var rings = p.rings != null ? p.rings : (lay ? 0 : 4);
     if (typeof rings === 'number') { var rr = []; for (i = 0; i < rings; i++) { rr.push(X0 + L * (i + 0.5) / rings); } rings = rr; }
     var rt = num(p.ring_t, Math.max(0.05, R * 0.027));  /* ring_t: a thicker band (IGF M02's insulation bands) */
-    rings.forEach(function (x) { k.ring('x', R + 0.04 + (rt > 0.1 ? rt * 0.5 : 0), rt, ringM, x, 0, 0, { seg: 72 }); });
+    rings.forEach(function (x) { k.ring('x', R + 0.04 + (rt > 0.1 ? rt * 0.5 : 0), rt, ringM, x, 0, 0, { seg: SG }); });
     var base = num(p.base, -R - 0.6), zw = num(p.saddle_w, R * 0.88);
     (p.saddles || [X0 + L * 0.2, X1 - L * 0.2]).forEach(function (sx) {
-      var Rr = R + (p.insulation || 0) + 0.03, yt = -Math.sqrt(Math.max(0.01, Rr * Rr - zw * zw)), a0 = Math.atan2(yt, zw);
+      var Rr = R + (lay ? thick : (p.insulation || 0)) + 0.03, yt = -Math.sqrt(Math.max(0.01, Rr * Rr - zw * zw)), a0 = Math.atan2(yt, zw);
       var sh = new T.Shape();
       sh.moveTo(-zw, base); sh.lineTo(zw, base); sh.lineTo(zw, yt);
       sh.absarc(0, 0, Rr, a0, -Math.PI - a0, true);
@@ -2133,7 +6528,7 @@
       g.rotateY(Math.PI / 2);
       k.add(g, k.mat('saddle'), sx - dep / 2, 0, 0);
     });
-    if (p.insulation) {
+    if (p.insulation && !lay) {
       var ti = p.insulation, im = k.mat('insulation', ex);
       var ic = new T.CylinderGeometry(R + ti, R + ti, L, 72, 1, true); ic.rotateZ(Math.PI / 2);
       k.add(ic, im, 0, 0, 0);
@@ -2147,7 +6542,7 @@
       var dm = k.mat(p.cut ? 'shell' : 'tank');
       k.cyl('y', R * 0.18, R * 0.35, dm, X1 - L * 0.25, R + R * 0.12, -(p.cut ? R * 0.3 : 0), { seg: 32 });
     }
-    if (p.cut) {                                        /* the cut rim: thin lines where the shell is cut */
+    if (p.cut && !lay) {                                /* the cut rim: thin lines where the shell is cut */
       var lp = [X0, R, 0, X1, R, 0, X0, -R, 0, X1, -R, 0], n = 20, j, side, u, ra, rb;
       for (side = 0; side < 2; side++) {
         for (j = 0; j < n; j++) {
@@ -2158,7 +6553,7 @@
       }
       k.lines(lp, '#3f4a54');
     }
-    k.anchor('label', [0, R + (p.insulation || 0), 0]);
+    k.anchor('label', [0, R + (lay ? thick : (p.insulation || 0)), 0]);
     if (p.fill > 0) {
       k.sub(subId(k, p, 'liquid'), { pick: true });
       liquidC(k, R * 0.985, A * 0.985, X0, X1, p.fill, clip, p.liquid_color);
@@ -2320,10 +6715,23 @@
 
   /* -------------------------------------------------------------------- piping */
   /* a pipe run through points (in the part's coordinates): straight legs, a ball at each bend. r (0.15); mat "pipe" |
-     "gas" | "cold" | "steel"; flanges: "ends" or [point index]; bands: spacing of yellow ID bands (m) */
+     "gas" | "cold" | "steel"; flanges: "ends" or [point index]; bands: spacing of yellow ID bands (m); supports: the
+     deck's height in the part's coordinates - a post and shoe under each level leg about every 3 m (a run on deck stands) */
   define('pipe', function (k, p) {
     var pts = p.path || [[0, 0, 0], [2, 0, 0]], r = num(p.r, 0.15), m = M(k, p, 'pipe'), fm = k.mat('flange'), i;
     k.run(pts, r, m, { seg: 20 });
+    if (typeof p.supports === 'number') {
+      var sy = p.supports, sm = k.mat('steel_mid');
+      for (i = 0; i < pts.length - 1; i++) {
+        var a0 = pts[i], b0 = pts[i + 1], hh = a0[1] - r - sy, hl = Math.sqrt((b0[0] - a0[0]) * (b0[0] - a0[0]) + (b0[2] - a0[2]) * (b0[2] - a0[2]));
+        if (Math.abs(a0[1] - b0[1]) > 1e-3 || hh < 0.05 || hl < 0.3) { continue; }
+        for (var j = 0, ns = Math.max(1, Math.round(hl / 3)); j < ns; j++) {
+          var f0 = (j + 0.5) / ns, sx = a0[0] + (b0[0] - a0[0]) * f0, sz = a0[2] + (b0[2] - a0[2]) * f0;
+          k.box(Math.max(0.08, r * 0.7), hh, Math.max(0.08, r * 0.7), sm, sx, sy + hh / 2, sz);
+          k.box(Math.max(0.2, r * 2.2), 0.03, Math.max(0.2, r * 2.2), sm, sx, sy + 0.015, sz);
+        }
+      }
+    }
     var fl = p.flanges === 'ends' ? [0, pts.length - 1] : (p.flanges || []);
     fl.forEach(function (ix) {
       var a = pts[ix], b = pts[ix === 0 ? 1 : ix - 1], dv = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L0 = Math.sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]) || 1;
@@ -2417,15 +6825,15 @@
   define('valve', function (k, p) {
     var z = p.axis === 'z', dark = k.mat('steel_dark'), mid = k.mat('steel_mid'), self = k.cur;
     if (p.kind === 'relief') {                          /* a relief valve (IGF M15): inlet below, outlet to the side, a bonnet */
-      var bm = M(k, p, 'steel_mid'), lift = num(p.lift, 0.16);    /* and spring housing that lift ("<id>.open") */
+      var bm = M(k, p, 'steel_mid'), lift = clamp(num(p.lift, 0.08), 0, 0.1);    /* bolted to the body; "<id>.open" lifts its stem only */
       k.cyl('y', 0.18, 0.5, bm, 0, 0.25, 0, { seg: 24 });
       k.cyl('y', 0.26, 0.08, k.mat('flange'), 0, 0.02, 0, { seg: 28 });
       k.cyl(z ? 'z' : 'x', 0.13, 0.5, bm, z ? 0 : 0.3, 0.32, z ? 0.3 : 0, { seg: 20 });
       k.cyl(z ? 'z' : 'x', 0.2, 0.06, k.mat('flange'), z ? 0 : 0.56, 0.32, z ? 0.56 : 0, { seg: 24 });
+      k.cyl('y', 0.16, 0.2, dark, 0, 0.59, 0, { seg: 24 });
+      k.cyl('y', 0.11, 0.55, k.mat('red'), 0, 0.96, 0, { seg: 20 });
       var top = k.push([0, 0, 0]);
-      k.cyl('y', 0.16, 0.18, dark, 0, 0.6, 0, { seg: 24, keep: true });
-      k.cyl('y', 0.11, 0.55, k.mat('red'), 0, 0.96, 0, { seg: 20, keep: true });
-      k.cyl('y', 0.05, 0.12, dark, 0, 1.3, 0, { seg: 12, keep: true });
+      k.cyl('y', 0.05, 0.26, dark, 0, 1.23, 0, { seg: 12, keep: true });     /* long enough to stay in the housing when it lifts */
       k.pop();
       k.anchor('label', [0, 1.36, 0]);
       k.state(self.id + '.open', 0, function (v) { top.position.y = lift * v; });
@@ -2517,23 +6925,25 @@
     k.seg([a[0] - dv[0] * e, a[1] - dv[1] * e, a[2] - dv[2] * e], [a[0] + dv[0] * e, a[1] + dv[1] * e, a[2] + dv[2] * e], r * 1.55, k.mat('flange'), { seg: 28 });
     var m = pts[Math.floor(pts.length / 2)];
     k.anchor('label', [m[0], m[1] + r, m[2]]);
+    k.anchor('end0', pts[0]); k.anchor('end1', a);          /* each end must meet a valve, a coupling or the deck (placement) */
   });
 
-  /* a vent mast (IGF M07, M15): the mast, a hood at the outlet, flanges, yellow bands, stays. at = its foot; h (height
-     above the foot), r (0.2) */
+  /* a vent mast (IGF M07, M15): the mast, its outlet open and straight up, flanges, yellow bands, stays. at = its foot;
+     h (height above the foot), r (0.2) */
   define('vent_mast', function (k, p) {
     var h = num(p.h, 8), r = num(p.r, 0.2), m = M(k, p, 'pipe'), fm = k.mat('flange'), i;
     k.cyl('y', r, h, m, 0, h / 2, 0, { seg: 24 });
     k.cyl('y', r * 2.4, 0.14, fm, 0, 0.07, 0, { seg: 28 });
     for (i = 1; i < h / 3; i++) { k.cyl('y', r * 1.5, 0.06, fm, 0, i * 3, 0, { seg: 24 }); }
     k.cyl('y', r + 0.008, 0.25, k.mat('yellow'), 0, h * 0.35, 0, { seg: 24 });
-    k.cyl('y', r * 1.2, 0.3, fm, 0, h + 0.15, 0, { seg: 24, open: false });
-    k.add(new T.ConeGeometry(r * 2.2, r * 1.6, 24, 1, true), k.mat('steel_mid', { double: true }), 0, h + 0.55, 0);
+    k.cyl('y', r * 1.2, 0.5, k.mat('flange', { double: true }), 0, h + 0.05, 0, { seg: 24, open: true });     /* nothing over the outlet: */
+    k.ring('y', r * 1.2, 0.022, fm, 0, h + 0.3, 0, { seg: 28 });                                       /* the gas leaves upwards */
+    k.cyl('y', r * 1.18, 0.02, k.mat('steel_dark'), 0, h + 0.02, 0, { seg: 24, cast: false });
     if (p.stays !== false) {
       var sm = k.mat('steel_dark'), R = h * 0.32;
       for (i = 0; i < 3; i++) { var a = i * Math.PI * 2 / 3 + 0.5; k.seg([0, h * 0.62, 0], [Math.cos(a) * R, 0.02, Math.sin(a) * R], 0.018, sm, { seg: 6 }); }
     }
-    k.anchor('label', [0, h + 0.7, 0]);
+    k.anchor('label', [0, h + 0.45, 0]);
   });
 
   /* -------------------------------------------------------------------- equipment */
@@ -2652,7 +7062,7 @@
     k.ball(0.115, skin, 0, 1.6, 0, { seg: 16 });
     if (p.wear !== 'none') { k.add(new T.SphereGeometry(0.13, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), k.mat('helmet'), 0, 1.63, 0); }
     k.pop();
-    k.anchor('label', [0, 1.8 * f, 0]);
+    k.anchor('label', [0, 1.25 * f, 0]);                    /* in the chest: on the person from any side, never above the helmet */
   });
 
   /* an air intake with louvres (IGF M15): size [w, h, d], at = centre, louvres facing +z */
@@ -2793,6 +7203,10 @@
       else { kp[i * 9 + 3] = (rnd() - 0.5) * 0.6; kp[i * 9 + 4] = (kind === 'rise' ? to * 0.62 : to * 0.85); kp[i * 9 + 5] = (rnd() - 0.5) * 0.6; }
       kp[i * 9 + 6] = x2; kp[i * 9 + 7] = y2; kp[i * 9 + 8] = z2;
     }
+    var vb = new T.Box3(), vp = new T.Vector3();                  /* where the cloud goes: placement() asks what holds it */
+    for (i = 0; i < N * 3; i++) { vb.expandByPoint(vp.set(kp[i * 3], kp[i * 3 + 1], kp[i * 3 + 2])); }
+    vb.min.x -= s1 * 0.4; vb.min.z -= s1 * 0.4; vb.max.x += s1 * 0.4; vb.max.z += s1 * 0.4; vb.max.y += s1 * 0.4;
+    grp.updateMatrixWorld(true); self.vol = vb.applyMatrix4(grp.matrixWorld);
     var tEnd = dur * 1.3, ph = new Float32Array(N);
     for (i = 0; i < N; i++) { ph[i] = rnd() * 6.283; }
     /* delay: it starts that many seconds after "on"; until: it fades away then (1 s) - two clouds in turn tell what one
@@ -2862,6 +7276,10 @@
       return !reduce;
     });
     k.anchor('label', [0, rise * 0.6, 0]);
+    var dw = [wv[0] * 8.4, wv[1] * 8.4, wv[2] * 8.4];
+    k.g.updateMatrixWorld(true);
+    k.cur.vol = new T.Box3(new T.Vector3(Math.min(0, dw[0]) - 1.5, 0, Math.min(0, dw[2]) - 1.5),
+      new T.Vector3(Math.max(0, dw[0]) + 1.5, rise + Math.max(0, dw[1]) + 1, Math.max(0, dw[2]) + 1.5)).applyMatrix4(k.g.matrixWorld);
   }
 
   /* one arrow a -> b, a shaft and a head (the wind's way, IGF M15); color; r (the shaft's, 0.08); "<id>.on" shows it */
@@ -2891,6 +7309,9 @@
     var im = new T.InstancedMesh(k.track(g), m, n), dm = new T.Object3D(), up = new T.Vector3(0, 1, 0);
     im.userData.noPick = true; im.visible = false; im.renderOrder = 9;
     k.g.add(im); k.S.disposeLater.push(im);
+    var vb = new T.Box3();                                         /* where the arrows run: placement() reads it */
+    pts.forEach(function (q0) { vb.expandByPoint(new T.Vector3(q0[0], q0[1], q0[2])); });
+    k.g.updateMatrixWorld(true); self.vol = vb.expandByScalar(r * 1.5).applyMatrix4(k.g.matrixWorld);
     function place(t) {
       var j, s, q, sg;
       for (j = 0; j < n; j++) {
@@ -2913,6 +7334,245 @@
       return !reduce;
     });
     k.anchor('label', pts[Math.floor(pts.length / 2)]);
+  });
+
+  /* a cable with its layers stripped back: copper conductor (the bare strands at the end), insulation, metal screen, outer
+     sheath; each layer a sub-part, each peeled back a step further with its cut face drawn (B.layers) - drawn large */
+  define('power_cable', function (k, p) {
+    var L = num(p.len, 8), X0 = -L / 2, X1 = L / 2, s = num(p.strip, 0.8), r = 0, id = k.cur.id;
+    var D = [
+      ['core', 'Copper conductor', { color: '#b87333', rough: 0.3, metal: 0.9 }, { color: '#d9903f', rough: 0.5, metal: 0.6 }, 0.34, X1 - s, null],
+      ['insulation', 'Insulation', { color: '#3b78c2', rough: 0.55, metal: 0 }, { color: '#8dbbee', rough: 0.8, metal: 0 }, 0.22, X1 - s, X0 + L * 0.4],
+      ['screen', 'Metal screen', { color: '#aab4bd', rough: 0.35, metal: 0.8 }, { color: '#dfe5ea', rough: 0.5, metal: 0.4 }, 0.05, X1 - 2 * s, X0 + L * 0.275],
+      ['sheath', 'Outer sheath', { color: '#1f242b', rough: 0.7, metal: 0 }, { color: '#4a525c', rough: 0.8, metal: 0 }, 0.12, X1 - 3 * s, X0 + L * 0.15]
+    ];
+    D.forEach(function (d0) {
+      k.sub(id + '_' + d0[0], { name: d0[1] });
+      if (d0[0] === 'core') {                      /* the conductor: 19 strands, slightly twisted, along the whole length, flat ends */
+        var cm = k.mat(d0[2]), ce = k.mat(d0[3]), rs = d0[4] / 5, j, q, n, a0, ro, pts, turn = 2 * Math.PI / (L * 0.9), cap, st = [[0, 0, 0]];
+        for (j = 0; j < 6; j++) { st.push([2 * rs, j * Math.PI / 3, 1]); }
+        for (j = 0; j < 12; j++) { st.push([4 * rs, j * Math.PI / 6, 1]); }
+        st.forEach(function (sd) {
+          ro = sd[0]; a0 = sd[1]; pts = [];
+          for (n = 0; n <= 24; n++) { q = X0 + L * n / 24; pts.push([q, ro * Math.cos(a0 + turn * (q - X0)), ro * Math.sin(a0 + turn * (q - X0))]); }
+          k.add(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(function (v) { return new T.Vector3(v[0], v[1], v[2]); })), 24, rs * 0.96, 6, false), cm, 0, 0, 0);
+          [X0, X1].forEach(function (ex, e2) {
+            cap = k.add(new T.CircleGeometry(rs * 0.96, 8), ce, ex, pts[e2 ? 24 : 0][1], pts[e2 ? 24 : 0][2], { cast: false });
+            cap.rotation.y = e2 ? Math.PI / 2 : -Math.PI / 2;
+          });
+        });
+        r = d0[4];
+        k.anchor('label', [X1 - s * 0.5, 0, 0]);
+        return;
+      }
+      var lay = { mat: d0[2], t: d0[4], cut: d0[3], to: d0[5] };
+      if (d0[6] != null) { lay.peel = d0[6]; }
+      r = k.layers({ axis: 'x', from: X0, to: X1, r: r, layers: [lay], section: [180, 360], seg: 48 });
+      k.anchor('label', [d0[6] != null ? d0[6] - L * 0.06 : X1 - s * 0.5, r, 0]);
+    });
+    k.part(id);
+    k.anchor('label', [0, r, 0]);
+  });
+
+  /* a Type C cargo tank in its hold, cut along the centre line: hull section with double bottom and deck, saddles on wood,
+     the wall in three peeled layers, the dome with the deepwell pump, level gauge, spray line, relief valves and vent
+     mast, the deck lines, the liquid. Modes are states: cool (spray and vapour return), discharge (pump runs, level
+     falls), relief (vapour to the mast); level 0..1 of the diameter. Axes: x along the ship, y up, z towards the viewer. */
+  define('tank_c_hold', function (k, p) {
+    var PI = Math.PI, R = num(p.r, 2.6), HL = num(p.len, 8.8) / 2, DX = 2.4, DR = 1.25, LID = 4.8, SR = 0.55, SY = -3.05;
+    var S1 = R + 0.08, F1 = S1 + 0.26, C1 = F1 + 0.035, DECK = 3.5, TT = -3.9, KEEL = -5, SIDE = -4.9, HE = 8.2, PX = DX, PZ = -0.09, id = k.cur.id;
+    var cutC = { color: '#24406e', rough: 0.55, metal: 0.1 }, foamCut = { color: '#f0d896', rough: 1, metal: 0 }, i, x, y;
+    function M(c, ro, me) { return k.mat({ color: c, rough: ro, metal: me }); }
+    var mPipe = M('#d3d8dc', 0.24, 0.9), mFl = M('#aab2b9', 0.34, 0.9), mDark = M('#39424b', 0.45, 0.5), mMotor = M('#2a5a94', 0.42, 0.3), mRelief = M('#c2452f', 0.42, 0.2),
+      mBrass = M('#c79a3a', 0.3, 0.9), mMast = M('#eef0f0', 0.45, 0.05), mRail = M('#e0b02c', 0.5, 0.05), mHold = M('#bcc3c3', 0.58, 0.05), mHull = M('#7d2723', 0.55, 0.05),
+      mCut = k.mat(cutC), mDeck = M('#6b382f', 0.7, 0.02), mWood = M('#a9713a', 0.72, 0), mSad = M('#8d99a5', 0.5, 0.15);
+    function flange(ax, r, px, py, pz) {
+      var q = ax === 'x' ? [1, 0, 0] : ax === 'y' ? [0, 1, 0] : [0, 0, 1], s;
+      for (s = -1; s <= 1; s += 2) { k.cyl(ax, r * 1.75, 0.055, mFl, px + q[0] * s * 0.035, py + q[1] * s * 0.035, pz + q[2] * s * 0.035, { seg: 20 }); }
+    }
+
+    /* the tank wall, three layers peeled back one after the other (shell, insulation, cladding), each a sub-part */
+    [['shell', 'Tank shell', { color: '#c3c9ce', rough: 0.42, metal: 0.8 }, 0.08, -1.2], ['insulation', 'Insulation', { color: '#e3c478', rough: 0.95, metal: 0 }, 0.26, -1.95],
+     ['cladding', 'Cladding', { color: '#ccd3d8', rough: 0.33, metal: 0.7 }, 0.035, -2.7]].reduce(function (r, d0) {
+      k.sub(id + '_' + d0[0], { name: d0[1] });
+      var out = k.layers({ axis: 'x', from: -HL, to: HL, r: r, head: 1, layers: [{ mat: d0[2], t: d0[3], cut: d0[0] === 'insulation' ? foamCut : cutC, peel: d0[4] }], section: [180, 360], seg: 56 });
+      k.anchor('label', [d0[4] - 0.5, out * 0.82, -out * 0.5]);
+      return out;
+    }, R);
+    k.part(id);
+
+    /* hull around the hold */
+    k.sub(id + '_hull', { name: 'Hull' });
+    k.box(2 * HE, 0.07, 1.77, mHold, 0, -3.25, -3.4, { rx: 0.8255 });
+    k.box(2 * HE, 0.08, 7.5, mHold, 0, TT - 0.04, -0.25); k.box(2 * HE, 0.09, 8.4, mHull, 0, KEEL, -0.7);
+    k.box(2 * HE, DECK + 2.6, 0.07, mHold, 0, (DECK - 2.6) / 2, -4); k.box(2 * HE, TT - KEEL, 0.09, mHull, 0, (TT + KEEL) / 2, SIDE);
+    for (x = -HE + 0.03; x <= HE; x += (2 * HE - 0.06) / 10) {
+      var web = new T.Shape(); web.moveTo(-3.5, KEEL + 0.04); web.lineTo(4.88, KEEL + 0.04); web.lineTo(4.88, -2.6); web.lineTo(4, -2.6); web.lineTo(2.8, TT - 0.06); web.lineTo(-3.5, TT - 0.06); web.closePath();
+      [-2.6, -1.2, 0.8, 1.7, 3.1].forEach(function (z) { var h = new T.Path(); h.absellipse(z, (TT + KEEL) / 2, 0.3, 0.24, 0, 2 * PI, true); web.holes.push(h); });
+      var wg = new T.ExtrudeGeometry(web, { depth: 0.05, bevelEnabled: false, curveSegments: 10 }); wg.rotateY(PI / 2);
+      k.add(wg, mHold, x - 0.025, 0, 0);
+      k.box(0.05, DECK + 2.5, 0.3, mHold, x, (DECK - 2.6) / 2, -3.84);
+      k.box(0.052, TT - KEEL - 0.1, 0.012, mCut, x, (TT + KEEL) / 2, 3.502);
+    }
+    k.box(2 * HE, 0.084, 0.012, mCut, 0, TT - 0.04, 3.502); k.box(2 * HE, 0.094, 0.012, mCut, 0, KEEL, 3.502);
+    var dk = new T.Shape(); dk.moveTo(-HE, 0); dk.lineTo(DX - 1.85, 0); dk.absarc(DX, 0, 1.85, PI, 0, true); dk.lineTo(HE, 0); dk.lineTo(HE, -SIDE); dk.lineTo(-HE, -SIDE); dk.closePath();
+    var dg = new T.ExtrudeGeometry(dk, { depth: 0.07, bevelEnabled: false, curveSegments: 32 }); dg.rotateX(-PI / 2);
+    k.add(dg, mDeck, 0, DECK - 0.07, 0);
+    for (x = -HE + 0.1; x <= HE; x += 1.16) { k.cyl('y', 0.025, 1.05, mRail, x, DECK + 0.52, -4.78, { seg: 6 }); }
+    [0.36, 0.7, 1.05].forEach(function (yy) { k.cyl('x', 0.022, 2 * HE, mRail, 0, DECK + yy, -4.78, { seg: 6 }); });
+    k.anchor('label', [-6, KEEL, 3.4]);
+
+    /* saddles: steel plates, laminated wood bearing, the fixed one whole and the sliding one cut */
+    k.sub(id + '_saddles', { name: 'Saddles' });
+    [[-3.9, true], [3.9, false]].forEach(function (sd) {
+      var sx = sd[0], whole = sd[1], r = C1 + 0.19, zt = r * Math.sin(PI / 3), yt = -r / 2, sh = new T.Shape();
+      k.cyl('x', C1 + 0.13, 0.68, mWood, sx, 0, 0, { seg: 28, open: true, t0: whole ? PI / 6 : PI / 2, tl: whole ? 2 * PI / 3 : PI / 3 });
+      k.cyl('x', C1 + 0.19, 0.92, mSad, sx, 0, 0, { seg: 28, open: true, t0: whole ? PI / 6 : PI / 2, tl: whole ? 2 * PI / 3 : PI / 3 });
+      if (whole) { sh.moveTo(-zt, yt); sh.lineTo(-zt - 0.1, TT); sh.lineTo(zt + 0.1, TT); sh.lineTo(zt, yt); sh.absarc(0, 0, r, -PI / 6, -5 * PI / 6, true); }
+      else { sh.moveTo(0, -r); sh.lineTo(0, TT); sh.lineTo(zt + 0.1, TT); sh.lineTo(zt, yt); sh.absarc(0, 0, r, -PI / 6, -PI / 2, true); }
+      sh.closePath();
+      [-0.3, 0.24].forEach(function (o) {
+        var g = new T.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false, curveSegments: 24 }); g.rotateY(PI / 2);
+        k.add(g, mSad, sx + o, 0, 0);
+      });
+      k.box(1.05, 0.05, whole ? 5.9 : 2.95, mSad, sx, TT + 0.025, whole ? 0 : -1.475);
+    });
+    k.anchor('label', [-3.9, -2.9, 2.6]);
+
+    /* the dome with the pump column and the sump, each a sub-part */
+    k.sub(id + '_dome', { name: 'Dome' });
+    k.push([DX, 0, 0]);
+    k.layers({ axis: 'y', from: 2, to: LID - 0.1, r: DR, layers: [{ mat: { color: '#c3c9ce', rough: 0.42, metal: 0.8 }, t: 0.07, cut: cutC, sector: true }, { mat: { color: '#e3c478', rough: 0.95, metal: 0 }, t: 0.22, cut: foamCut, sector: true },
+      { mat: { color: '#ccd3d8', rough: 0.33, metal: 0.7 }, t: 0.03, cut: cutC, sector: true }], section: [180, 360], seg: 36 });
+    k.cyl('y', DR + 0.36, 0.2, mFl, 0, LID - 0.1, 0, { seg: 32, open: true, t0: PI / 2, tl: PI });
+    k.anchor('label', [0, LID - 0.6, -(DR + 0.15)]);
+    k.pop();
+    k.sub(id + '_sump', { name: 'Sump' });
+    k.push([DX, 0, 0]);
+    k.layers({ axis: 'y', from: SY, to: -2.3, r: SR, layers: [{ mat: { color: '#c3c9ce', rough: 0.42, metal: 0.8 }, t: 0.06, cut: cutC, sector: true }, { mat: { color: '#e3c478', rough: 0.95, metal: 0 }, t: 0.18, cut: foamCut, sector: true }], section: [180, 360], seg: 24 });
+    k.cyl('y', SR + 0.24, 0.06, k.mat({ color: '#e3c478', rough: 0.95, metal: 0 }), 0, SY - 0.03, 0, { seg: 24, t0: PI / 2, tl: PI });
+    k.anchor('label', [0, SY - 0.1, -0.6]);
+    k.pop();
+
+    k.sub(id + '_pump', { name: 'Deepwell pump' });
+    k.push([PX, 0, PZ]);
+    k.cyl('y', 0.17, LID + 2.35, mPipe, 0, (LID - 2.35) / 2, 0, { seg: 24, open: true, t0: PI / 2, tl: PI });
+    [-1.2, 0.2, 1.6, 3].forEach(function (yy) { k.cyl('y', 0.3, 0.1, mFl, 0, yy, 0, { seg: 20, open: true, t0: PI / 2, tl: PI }); });
+    k.cyl('y', 0.33, 0.5, mMotor, 0, -2.55, 0, { seg: 24 }); k.cyl('y', 0.2, 0.3, mBrass, 0, -2.8, 0, { seg: 16 });
+    k.cyl('y', 0.36, 0.07, mFl, 0, LID + 0.035, 0, { seg: 28 }); k.cyl('y', 0.25, 0.42, mPipe, 0, LID + 0.25, 0, { seg: 28 }); k.cyl('y', 0.16, 0.22, mDark, 0, LID + 0.62, 0, { seg: 20 });
+    k.cyl('y', 0.29, 0.86, mMotor, 0, LID + 1.22, 0, { seg: 28 }); k.cyl('y', 0.34, 0.16, mMotor, 0, LID + 1.7, 0, { seg: 28, r2: 0.28 });
+    for (i = 0; i < 14; i++) { k.box(0.07, 0.74, 0.016, mMotor, 0.32 * Math.cos(i / 14 * 2 * PI), LID + 1.2, 0.32 * Math.sin(i / 14 * 2 * PI), { ry: -i / 14 * 2 * PI }); }
+    var spin = k.cyl('y', 0.04, LID + 3.3, mPipe, 0, (LID - 2.4) / 2, 0, { seg: 10, keep: true });
+    k.anchor('label', [0, 0.9, -0.16]);
+    k.pop();
+    k.anim(id + '.discharge', function (t, on) { if (on) { spin.rotation.y = -t * 12; } return on; });
+
+    /* level gauge, spray line, relief valves, vent mast, deck lines */
+    k.sub(id + '_gauge', { name: 'Level gauge' });
+    k.cyl('y', 0.06, LID + 2.3, mPipe, 1.9, (LID - 2.3) / 2, -0.3, { seg: 12 });
+    for (y = -2.1; y < 4.2; y += 0.42) { k.cyl('z', 0.022, 0.13, mDark, 1.9, y, -0.3, { seg: 8 }); }
+    k.cyl('y', 0.15, 0.3, mMotor, 1.9, LID + 0.55, -0.3, { seg: 24 }); k.cyl('y', 0.17, 0.05, mMotor, 1.9, LID + 0.72, -0.3, { seg: 24 });
+    k.anchor('label', [1.9, LID + 0.75, -0.3]);
+    var SPY = 2.12, SPZ = -0.42, SPX = 1.45;
+    k.sub(id + '_spray', { name: 'Spray line' });
+    k.run([[0.6, 3.95, -3.35], [0.6, 5.08, -3.35], [0.6, 5.08, -0.3], [SPX, 5.08, -0.3], [SPX, SPY, -0.42]], 0.06, mPipe, { seg: 12 });
+    k.cyl('x', 0.055, 9.4, mPipe, 0.6, SPY, SPZ, { seg: 14 });
+    for (x = -3.8; x < 5.3; x += 0.7) { k.cyl('y', 0.03, 0.1, mBrass, x, SPY - 0.08, SPZ, { seg: 8, r2: 0.02 }); }
+    for (i = 0, x = -2.4; i < 4; i++, x += 2.1) { k.box(0.04, R - SPY - 0.1, 0.04, mPipe, x, (R + SPY) / 2 - 0.06, SPZ); }
+    k.anchor('label', [-0.9, SPY, -0.36]);
+    k.sub(id + '_relief', { name: 'Relief valves' });
+    [[1.5, -0.78], [2.0, -1.02]].forEach(function (q) {
+      k.cyl('y', 0.09, 0.4, mPipe, q[0], LID + 0.2, q[1], { seg: 14 }); flange('y', 0.09, q[0], LID + 0.4, q[1]);
+      k.cyl('y', 0.17, 0.3, mRelief, q[0], LID + 0.6, q[1], { seg: 20, r2: 0.13 }); k.cyl('y', 0.17, 0.22, mRelief, q[0], LID + 0.86, q[1], { seg: 20 });
+      k.cyl('y', 0.1, 0.46, mRelief, q[0], LID + 1.26, q[1], { seg: 20, r2: 0.12 });
+      k.run([[q[0], LID + 0.86, q[1]], [q[0], LID + 0.86, -1.6]], 0.09, mPipe, { seg: 12 });
+    });
+    k.run([[2.12, LID + 0.86, -1.6], [-1.4, LID + 0.86, -1.6], [-1.4, LID + 0.86, -3.85]], 0.13, mPipe, { seg: 14 });
+    k.anchor('label', [1.5, LID + 1.26, -0.78]);
+    k.sub(id + '_mast', { name: 'Vent mast' });
+    k.cyl('y', 0.16, 8 - DECK - 0.4, mMast, -1.4, (8 + DECK) / 2 - 0.2, -3.95, { seg: 20, r2: 0.2 }); k.cyl('y', 0.3, 0.3, mMast, -1.4, 7.9, -3.95, { seg: 20, r2: 0.2 });
+    [0.4, 2.5, 4.6].forEach(function (a) { k.seg([-1.4 + 1.1 * Math.cos(a), DECK, -3.95 + 0.9 * Math.sin(a)], [-1.4, 6.4, -3.95], 0.025, mMast, { seg: 6 }); });
+    k.anchor('label', [-1.4, 8.05, -3.95]);
+    k.sub(id + '_lines', { name: 'Deck lines' });
+    [[-2.1, 0.15], [-2.75, 0.15], [-3.35, 0.08]].forEach(function (q) {
+      k.cyl('x', q[1], 2 * HE, mPipe, 0, 3.95, q[0], { seg: 18 });
+      [-6.6, -1.6, 7.2].forEach(function (fx) { flange('x', q[1], fx, 3.95, q[0]); });
+    });
+    k.run([[PX, LID + 0.25, PZ - 0.15], [PX, LID + 0.25, -2.1], [PX, 3.95, -2.1]], 0.14, mPipe, { seg: 14 });
+    k.run([[3.32, LID - 0.3, -0.42], [3.32, LID + 0.62, -0.42], [3.32, LID + 0.62, -2.75], [3.32, 3.95, -2.75]], 0.13, mPipe, { seg: 14 });
+    k.anchor('label', [-4.5, 3.95, -2.1]);
+    k.part(id);
+
+    /* the swash bulkhead: a half plate with rings of holes, braced across, standing in the tank */
+    k.sub(id + '_bulkhead', { name: 'Swash bulkhead' });
+    var bs = new T.Shape(); bs.absarc(0, 0, R - 0.01, -PI / 2, PI / 2, false); bs.closePath();
+    [[0.55, 2], [1.15, 4], [1.75, 6], [2.25, 8]].forEach(function (rn) {
+      for (i = 0; i < rn[1]; i++) {
+        var ba = -PI / 2 + (i + 0.5) / rn[1] * PI, bh = new T.Path();
+        bh.absarc(rn[0] * Math.cos(ba), rn[0] * Math.sin(ba), 0.16, 0, 2 * PI, true); bs.holes.push(bh);
+      }
+    });
+    var bg = new T.ExtrudeGeometry(bs, { depth: 0.06, bevelEnabled: false, curveSegments: 24 }); bg.rotateY(PI / 2);
+    k.add(bg, M('#bfc6cb', 0.5, 0.6), -0.1, 0, 0);
+    k.box(0.064, 2 * R - 0.02, 0.012, mCut, -0.07, 0, 0.002);
+    [-1.45, 0.02, 1.45].forEach(function (yy) { k.box(0.16, 0.05, Math.sqrt(R * R - yy * yy) - 0.03, M('#bfc6cb', 0.5, 0.6), 0.03, yy, -Math.sqrt(R * R - yy * yy) / 2); });
+    k.anchor('label', [-0.07, 0.55, -0.4]);
+
+    /* shell seams (weld rings on the inside) and the stiffening rings over the saddles, in the section */
+    k.sub(id + '_seams', { name: 'Stiffening rings' });
+    [-4.4, -2.9, -1.45, 0.8, 4.4].forEach(function (sx) { k.cyl('x', R - 0.004, 0.04, mFl, sx, 0, 0, { seg: 48, open: true, t0: PI / 2, tl: PI }); });
+    [-3.9, 3.9].forEach(function (sx) { k.cyl('x', R - 0.04, 0.32, M('#a8b1b8', 0.45, 0.7), sx, 0, 0, { seg: 48, open: true, t0: PI / 2, tl: PI }); });
+    k.anchor('label', [-2.9, -R + 0.3, -R * 0.2]);
+
+    /* the vapour space: the empty top of the tank, a faint haze you can pick */
+    k.sub(id + '_vapour', { name: 'Vapour space' });
+    k.box(3.2, 1.0, 2.2, k.basic('#e8c27a', 0.1), 4.1, 1.75, -1.1, { cast: false, keep: true });
+    k.anchor('label', [4.1, 1.75, -0.5]);
+
+    /* three gate valves on the deck lines */
+    k.sub(id + '_valves', { name: 'Deck valves' });
+    [[5.3, -2.1, 0.15], [6.1, -2.75, 0.15], [4.7, -3.35, 0.08]].forEach(function (vv) {
+      var vx = vv[0], vz = vv[1], vr = vv[2];
+      k.ball(vr * 1.6, mMotor, vx, 3.95, vz, { seg: 16 });
+      flange('x', vr, vx - vr * 2, 3.95, vz); flange('x', vr, vx + vr * 2, 3.95, vz);
+      k.cyl('y', vr * 0.8, vr * 2.4, mMotor, vx, 3.95 + vr * 2, vz, { seg: 14 });
+      k.cyl('y', vr * 0.2, vr * 4, M('#7d868e', 0.4, 0.9), vx, 3.95 + vr * 4, vz, { seg: 8 });
+      k.ring('y', vr * 1.5, vr * 0.16, mRelief, vx, 3.95 + vr * 5.2, vz, { seg: 20 });
+    });
+    k.anchor('label', [5.3, 3.95 + 0.15 * 5.2 + 0.2, -2.1]);
+    k.part(id);
+
+    /* the liquid: the section face and its surface, level 0..1 of the diameter. Deeper blue towards the bottom, a bright
+       line where it meets the air; see-through, clipped at the level */
+    k.sub(id + '_liquid', { name: 'Liquid cargo' });
+    var lim = k.clip([0, -1, 0], 0), lm = k.basic('#4f9fdc', 0.55, { clippingPlanes: [lim.plane] });
+    var ls = new T.Shape(); ls.moveTo(-HL, -R); ls.lineTo(HL, -R); ls.absarc(HL, 0, R, -PI / 2, PI / 2, false); ls.lineTo(-HL, R); ls.absarc(-HL, 0, R, PI / 2, 3 * PI / 2, false); ls.closePath();
+    var lg = new T.ShapeGeometry(ls, 40);
+    k.add(lg, lm, 0, 0, 0.012, { cast: false, keep: true });
+    var surf = k.add(new T.BoxGeometry(1, 0.012, 1), k.basic('#cfe9f8', 0.75), 0, 0, 0, { cast: false, keep: true });
+    var line = k.add(new T.BoxGeometry(1, 0.04, 0.01), k.basic('#f4fbff', 0.95), 0, 0, 0.02, { cast: false, keep: true });
+    k.anchor('label', [-HL * 0.3, -R * 0.6, 0.05]);
+    k.state(id + '.level', num(p.level, 0.7), function (v) {
+      var h = -R + v * 2 * R, c = Math.sqrt(Math.max(0, R * R - h * h));
+      lim.set(h);
+      surf.scale.set(Math.max(0.01, 2 * HL + 2 * c), 1, Math.max(0.01, c)); surf.position.set(0, h, -c / 2);
+      line.scale.set(Math.max(0.01, 2 * HL + 2 * c), 1, 1); line.position.set(0, h, 0.02);
+      surf.visible = line.visible = v > 0.02 && v < 0.98;
+    });
+    k.part(id);
+
+    /* modes: the lines light up in turn - liquid blue, vapour amber (see-through overlays that fade with the state) */
+    function glow(st, pts, r, hex) {
+      var m = k.basic(hex, 0.0, { depthWrite: false }), t = k.tube(pts, r * 1.18, m, { seg: 10, keep: true });
+      t.userData.noPick = true;
+      k.state(id + '.' + st, 0, function (v) { m.opacity = 0.75 * v; t.visible = v > 0.01; });
+    }
+    var LIQ = '#1f7fd0', VAP = '#e39a18';
+    glow('cool', [[0.6, 3.95, -3.35], [0.6, 5.08, -3.35], [0.6, 5.08, -0.3], [SPX, 5.08, -0.3], [SPX, SPY, -0.42]], 0.06, LIQ);
+    glow('cool', [[-3.8, SPY, SPZ], [5.3, SPY, SPZ]], 0.055, LIQ);
+    glow('cool', [[3.32, LID - 0.3, -0.42], [3.32, LID + 0.62, -0.42], [3.32, LID + 0.62, -2.75], [3.32, 3.95, -2.75], [HE, 3.95, -2.75]], 0.13, VAP);
+    glow('discharge', [[PX, -2.3, PZ], [PX, LID, PZ], [PX, LID + 0.25, -2.1], [PX, 3.95, -2.1], [HE, 3.95, -2.1]], 0.14, LIQ);
+    glow('relief', [[1.5, LID + 0.02, -0.78], [1.5, LID + 0.86, -0.78], [1.5, LID + 0.86, -1.6], [-1.4, LID + 0.86, -1.6], [-1.4, LID + 0.86, -3.95], [-1.4, 7.7, -3.95]], 0.14, VAP);
   });
 
   /* at once - kit3d.js is loaded at the end of the deck, before GBDeck.init reads GB_HOOKS - and again when the

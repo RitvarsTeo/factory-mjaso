@@ -3,7 +3,7 @@
 
   python photo_search.py library "<words>" [--course <course>]
       the shared libraries first (Marine Electrical, Gas and every other library's ASSETS.json): matches with paths,
-      aboard before neutral before ashore, then cleared before credited; a photo the subject check failed is left out
+      aboard before neutral before ashore (--place any, for a slide that is not about a ship: best match first), then cleared before credited; a photo the subject check failed is left out
   python photo_search.py harvest <course> --subject <library id or name> [--dry-run]
       a finished course's used real photos (every module's _photo_meta.json and the credits file) into the subject
       library, once per photograph (same page, same bytes or a near-identical picture); AI pictures are left out
@@ -23,7 +23,9 @@
 The way to use it: library first, then search -> one look at the contact sheet -> take; about 2 minutes a picture.
 Nothing waits on the web: every request gives up after REQUEST_TIMEOUT seconds and a search stops at --budget.
 Requests go one at a time, at most one a second across every process on this computer (each books its turn in one shared
-file), and back off on 429 / 503: a Retry-After holds every process back, not only the one that was told.
+file), and back off on 429 / 503: a Retry-After holds every process back, not only the one that was told. A search the
+API answers "too busy" (HTTP 200 with an error code) is asked again the same way, and if it stays busy the search says
+COMMONS BUSY (exit 3), never "nothing found": run it again later.
 """
 from __future__ import annotations
 
@@ -43,10 +45,14 @@ import urllib.parse
 import urllib.request
 from datetime import date
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 API = "https://commons.wikimedia.org/w/api.php"
-USER_AGENT = "NovikontasCourseFactory/1.0 (course photo search)"
+# Wikimedia's User-Agent policy asks for a way to reach the client's makers; a client without one is throttled first
+USER_AGENT = (os.environ.get("CF_PHOTO_USER_AGENT")
+              or "NovikontasCourseFactory/1.0 (https://github.com/silkansraivis3-tech/factory-mjaso; course photo search)")
+BUSY = ("cirrussearch-too-busy-error", "ratelimited", "maxlag")   # API error codes that mean "ask again later"
 REQUEST_TIMEOUT = 30            # seconds one request may take; the agents' rule is to drop a web call past 60 s
 INTERVAL = 1.0                  # seconds between two requests, across processes
 RETRIES = 4
@@ -58,6 +64,7 @@ HUGE_PX = 6000
 STANDARD_WIDTHS = (960, 1280, 1920, 3840)
 LIBRARIES = r"G:\My Drive\Course Libraries"
 SHARED_LIBRARY = os.path.join(LIBRARIES, "Marine Electrical Library", "assets")
+COMMON_LIBRARY = os.path.join(LIBRARIES, "Common", "assets")      # a course that names no subject library saves here
 CREDITS_HEAD = ("# Web photo credits\n\n| file | shows | maker / owner | source page URL | image URL | licence | px |\n"
                 "|---|---|---|---|---|---|---|\n")
 ABOARD_WORDS = set("ship vessel aboard onboard board bridge deck engine-room cargo-hold forecastle bunker tanker "
@@ -199,6 +206,30 @@ def fetch(url: str, deadline: float | None = None) -> bytes:
     raise RuntimeError("gave up on %s: %s" % (url, err))
 
 
+class CommonsBusy(RuntimeError):
+    """the API answered, but only 'too busy' / 'rate limited' until the search's budget ran out"""
+
+
+def api_get(url: str, deadline: float | None = None) -> dict:
+    """the API's JSON. A busy API answers HTTP 200 with an error code, not a 429: that is waited out and asked again like
+    a 429 (holding every process back), never read as no results"""
+    info = ""
+    for i in range(RETRIES):
+        data = json.loads(fetch(url, deadline).decode("utf-8"))
+        err = data.get("error") if isinstance(data, dict) else None
+        if not err:
+            return data
+        code, info = err.get("code", ""), err.get("info", "")
+        if code not in BUSY:
+            raise RuntimeError("Commons API: %s: %s" % (code, info))
+        wait = min(5.0 * 2 ** i, 60.0)
+        _hold_off(wait)
+        if deadline and time.time() + wait > deadline:
+            break
+        time.sleep(wait)
+    raise CommonsBusy("Commons search is busy: %s" % info)
+
+
 def api_url(words: str, limit: int, thumb_w: int = THUMB_W) -> str:
     q = {"action": "query", "format": "json", "formatversion": "2", "generator": "search",
          "gsrsearch": words + " filetype:bitmap", "gsrnamespace": "6", "gsrlimit": str(min(50, max(limit, 10))),
@@ -209,8 +240,20 @@ def api_url(words: str, limit: int, thumb_w: int = THUMB_W) -> str:
 
 # ---------------------------------------------------------------- reading the answer
 
+# a page's own script taken along with a name: a "copy this credit" button writes the credit inside its code (DVIDS)
+SCRIPT_TEXT = re.compile(r"""\.?['"`]\s*;|\bnavigator\.|\bfunction\s*\(|\breturn (?:false|true)\b|\bwindow\.|\bdocument\.|\$\{|\{[^{}]*:[^{}]*[;}]""")
+
+
+def clean_credit(s):
+    """a name or a credit line without the page's script behind it"""
+    s = str(s or "")
+    m = SCRIPT_TEXT.search(s)
+    return re.sub(r"\s+", " ", s[:m.start()] if m else s).strip()
+
+
 def strip_html(s) -> str:
-    s = re.sub(r"<[^>]+>", " ", str(s or ""))
+    s = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", str(s or ""))
+    s = re.sub(r"<[^>]+>", " ", s)
     return re.sub(r"\s+", " ", html.unescape(s)).strip()
 
 
@@ -338,7 +381,12 @@ def search(words: str, n: int = 12, min_px: int = 1600, shape: str = "any", out:
     for q in widened(words)[:max_queries]:
         if len(cands) >= n or time.time() > deadline - 20:
             break
-        api = json.loads(fetch(api_url(q, n * 4), deadline).decode("utf-8"))
+        try:
+            api = api_get(api_url(q, n * 4), deadline)
+        except CommonsBusy:
+            if not cands:
+                raise
+            break                                      # busy now: the sheet shows what came before
         for c in parse(api, min_px, shape):
             if c["title"] not in seen:
                 seen.add(c["title"])
@@ -401,7 +449,7 @@ def used_elsewhere(course: str, module: int, cand: dict) -> list[str]:
 
 
 def meta_record(cand: dict, shows: str, stored: tuple[int, int], module: int, slide: str) -> dict:
-    owner = cand.get("artist") or "not stated on Commons"
+    owner = clean_credit(cand.get("artist")) or "not stated on Commons"
     w, h = stored
     return {"title": cand["title"], "description": cand.get("description") or shows, "shows": shows,
             "source": cand["page_url"], "author": owner, "owner": owner,
@@ -438,8 +486,9 @@ def store(raw: bytes, dest: str) -> tuple[int, int]:
 
 
 def default_library(course: str) -> str:
-    if os.path.isdir(os.path.dirname(os.path.dirname(SHARED_LIBRARY))):
-        return SHARED_LIBRARY
+    for lib in (COMMON_LIBRARY, SHARED_LIBRARY):
+        if os.path.isdir(os.path.dirname(lib)):
+            return lib
     return os.path.join(os.path.dirname(os.path.abspath(course)), "photo_library")
 
 
@@ -628,8 +677,9 @@ def library_indexes(extra: list[str] | None = None) -> list[str]:
     return out
 
 
-def library_find(words: str, indexes: list[str]) -> list[dict]:
-    """library photos matching the words: every word when one or two are given, else at least half and two"""
+def library_find(words: str, indexes: list[str], place: str = "ship") -> list[dict]:
+    """library photos matching the words: every word when one or two are given, else at least half and two.
+    place "any": the slide is not about a ship, so aboard or ashore does not order them - the best match comes first"""
     want = words_of(words)
     need = len(want) if len(want) <= 2 else max(2, -(-len(want) // 2))
     hits = []
@@ -658,6 +708,8 @@ def library_find(words: str, indexes: list[str]) -> list[dict]:
                              "subject_verdict": verdict.get("verdict") if verdict else None,
                              "courses": a.get("courses") or [],
                              "description": strip_html(a.get("description"))[:140]})
+    if place == "any":
+        return sorted(hits, key=lambda h: (-h["score"], RIGHTS_RANK.get(h["rights_status"], 1)))
     return sorted(hits, key=lambda h: (SHIP_RANK.get(h["ship_context"], 1), RIGHTS_RANK.get(h["rights_status"], 1),
                                        -h["score"]))
 
@@ -706,11 +758,11 @@ def harvest(course: str, subject: str | None = None, library: str | None = None,
                 continue
             out["seen"] += 1
             shows = rec.get("shows") or cr.get("shows") or rec.get("description") or rec.get("title") or fname
-            owner = rec.get("owner") or rec.get("author") or cr.get("owner") or "not stated"
+            owner = clean_credit(rec.get("owner") or rec.get("author") or cr.get("owner")) or "not stated"
             licence = rec.get("licence") or (cr.get("licence") if cr.get("licence") != "not stated" else "")
             w, h = rec.get("width"), rec.get("height")
             meta = {"title": rec.get("title") or os.path.splitext(fname)[0], "description": rec.get("description") or shows,
-                    "shows": shows, "source": page, "author": rec.get("author") or owner, "owner": owner,
+                    "shows": shows, "source": page, "author": clean_credit(rec.get("author")) or owner, "owner": owner,
                     "licence": licence, "licence_url": rec.get("licence_url") or "",
                     "attribution_required": bool(rec.get("attribution_required", not _free_of_credit(licence))),
                     "rights_state": rec.get("rights_state") or "WEB_CREDITED", "real_photo": True,
@@ -816,6 +868,7 @@ def main(argv=None) -> int:
     t.add_argument("--ship-context", choices=("aboard", "neutral", "ashore"), help="default: read from the words")
     t.add_argument("--tags", help="equipment tags, comma separated; default: the words of --shows")
     lb = sub.add_parser("library")
+    lb.add_argument("--place", choices=("ship", "any"), default="ship", help="any: the slide is not about a ship")
     lb.add_argument("words")
     lb.add_argument("--course", help="also the course's own photo_library beside it")
     lb.add_argument("--json", action="store_true")
@@ -833,6 +886,10 @@ def main(argv=None) -> int:
     if a.cmd == "search":
         try:
             r = search(a.words, a.n, a.min_px, a.shape, a.out, a.budget)
+        except CommonsBusy as e:
+            print("COMMONS BUSY (%s): not 'nothing found' - run this search again later in the run and go on with the "
+                  "other pictures meanwhile" % e)
+            return 3
         except RuntimeError as e:
             print("NO ANSWER from Commons (%s): place the best stand-in with photo_to_take and move on" % e)
             return 1
@@ -854,7 +911,7 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "library":
         extra = [os.path.join(os.path.dirname(os.path.abspath(a.course)), "photo_library")] if a.course else []
-        hits = library_find(a.words, library_indexes(extra))
+        hits = library_find(a.words, library_indexes(extra), a.place)
         if a.json:
             print(json.dumps(hits, ensure_ascii=False, indent=1))
         for h in [] if a.json else hits[:20]:

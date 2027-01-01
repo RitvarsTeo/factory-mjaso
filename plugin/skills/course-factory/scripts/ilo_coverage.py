@@ -101,6 +101,23 @@ def get_dict(d, k):
     return v if isinstance(v, dict) else {}
 
 
+def prepared_of(work):
+    """The Stage 2 sign-off the course keeps in pedagogy_review.json ("ready"), or None when there is none."""
+    p = os.path.join(work, "pedagogy_review.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        ready = get_dict(load(p), "ready")
+    except ValueError:
+        return None
+    by, on = ready.get("by"), ready.get("on")
+    if not by or not on:
+        return None
+    version = ready.get("version")
+    return {"stage": "Stage 2", "signed_by": by, "signed_on": str(on)[:10],
+            "source": "LND pedagogy v%s" % version if version else "LND pedagogy"}
+
+
 def build(root, out=None):
     """-> (doc, report). root is the course folder (working_claude/ and modules/). Nothing is written."""
     work = os.path.join(root, workspace.CLAUDE)
@@ -131,6 +148,13 @@ def build(root, out=None):
             or (bloom_map.ilo_level(row["text"], "en")["level"] if lang != "en" else None)
         if lvl:
             row["level"] = int(lvl)
+        # The level of the programme's own wording, so the map can show where preparation raised it.
+        if row["programme"].strip():
+            plv = bloom_map.ilo_level(row["programme"], lang)["level"] \
+                or (bloom_map.ilo_level(row["programme"], "en")["level"] if lang != "en" else None)
+            row["programme_level"] = int(plv) if plv else None
+        else:
+            row["programme_level"] = None
         rows.append(row)
 
     def row_of(module, id_):
@@ -158,6 +182,10 @@ def build(root, out=None):
         module = "final" if re.match(r"final", f, re.I) else mod_code(f)
         slide = 0
         checks = {}
+        # A team task is a task slide with a team block; it opens a question set, and the Sub-ILOs of that set's
+        # questions are the ones the team practises. A self-check or module-check opener is not a practical.
+        teams = {x["opens"]: x for x in s.get("screens") or []
+                 if isinstance(x, dict) and x.get("kind") == "task-slide" and x.get("team") and x.get("opens")}
         for x in s.get("screens") or []:
             if not x.get("set"):
                 slide += 1
@@ -184,10 +212,17 @@ def build(root, out=None):
                         checks[key] = {"set": x["set"], "kind": x.get("kind") or "", "module": module, "q": []}
                         r["checked"].append(checks[key])
                     checks[key]["q"].append(x.get("id"))
-    # A module's own outcome row ("6" beside 6.a ... 6.e) is met through its Sub-ILOs; only a module with no
-    # Sub-ILO of its own is taught and checked against it directly.
+                    t = teams.get(x["set"])
+                    if t is not None and not any(p["id"] == t.get("id") and p["module"] == module for p in r["practical"]):
+                        r["practical"].append({"id": t.get("id"), "title": t.get("title") or "", "module": module})
+    # A module's own outcome row ("6" beside 6.a ... 6.e, or "2.2.5" beside 2.2.5.1 ...) is met through its
+    # Sub-ILOs; only a row with no Sub-ILO of its own is taught and checked against it directly.
     for r in rows:
-        if "." not in r["id"] and any(o is not r and o["module"] == r["module"] and o["id"].startswith(r["id"] + ".") for o in rows):
+        if r["id"] and any(o is not r and o["module"] == r["module"] and o["id"].startswith(r["id"] + ".") for o in rows):
+            r["whole"] = True
+    # A main ILO listed as its own row (the final assessment's MG1 ... MG6) is met through its Sub-ILOs in the modules.
+    for r in rows:
+        if r["id"] == r["main"] and any(o is not r and o["main"] == r["main"] and o["id"] != r["id"] for o in rows):
             r["whole"] = True
     # The final assessment's row owes no outcome of its own ("-"): it says how the course is examined.
     for r in rows:
@@ -205,15 +240,19 @@ def build(root, out=None):
 
     modules = []
     for r in rows:
+        if r.get("whole"):      # the final assessment's rows and a main outcome's whole row name no module of their own
+            continue
         if not any(m["code"] == r["module"] for m in modules):
             modules.append({"code": r["module"], "title": r["module_title"]})
     approved = arch.get("approved")
+    prepared = prepared_of(work)
     doc = {
         "kind": "ilo-coverage", "version": 1,
         "course": get_dict(arch, "course").get("title") or "",
         "built": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "approved": {"by": approved.get("by") or "", "on": approved.get("on") or ""} if isinstance(approved, dict) and approved else None,
         "final_rule": get_dict(assess, "final_test").get("rule") or "",
+        **({"prepared": prepared} if prepared else {}),
         "main": [{"id": i, "text": t} for i, t in sorted(main_text.items(), key=lambda kv: natural(kv[0]))],
         "modules": modules,
         "rows": [],

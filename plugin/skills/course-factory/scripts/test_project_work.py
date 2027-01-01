@@ -13,6 +13,8 @@ import shutil
 import sys
 import tempfile
 
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import project_work as pw  # noqa: E402
@@ -68,14 +70,16 @@ def main():
 
         print("draft")
         check("empty cards are notes, not problems", pw.problems(doc) == [] and any("D1" in n and "title" in n for n in pw.notes(doc)), pw.notes(doc))
+        check("... and never go into the package", pw.config(doc) is None)
         check("empty cards cannot be approved", run("approve", course, "--by", "A Person") == 1)
         fill(course)
         out = pw.files(course, "Information Technology", root, html)
         kinds = sorted(set(k for _, k, _ in out))
-        check("each card as PDF and Word, in additional-materials\\project-cards", len(out) == 16 and kinds == ["docx", "pdf"]
-              and all("project-cards" in p for p, _, _ in out), [os.path.relpath(p, course) for p, _, _ in out])
+        check("each card as PDF and Word, in additional-materials\\project-cards", len([1 for _, k, _ in out if k != "json"]) == 16 and kinds[:2] == ["docx", "json"]
+              and all("project-cards" in p for p, k, _ in out if k != "json"), [os.path.relpath(p, course) for p, _, _ in out])
         check("a draft card says DRAFT", any(b[0] == "small" and "DRAFT" in b[1] for b in out[1][2]), out[1][2])
-        check("no projects.json before approval", not any(p.endswith("projects.json") for p, _, _ in out))
+        check("whole cards that wait for approval are in the package: the course is built before its one approval",
+              any(p.endswith("projects.json") for p, _, _ in out) and pw.unapproved(course))
 
         print("approval")
         check("filled cards are approved", run("approve", course, "--by", "A Person") == 0)
@@ -89,7 +93,7 @@ def main():
         check("no folder layout while a card has no Drive link", "folders" not in cfg)
         check("an approved card has no DRAFT", not any(b[0] == "small" for b in pw.card_blocks("C", doc, doc["projects"][0])))
         doc["projects"][0]["card"]["task"].append("Present it.")
-        check("a card changed after approval is not approved", not pw.approved(doc) and pw.config(doc) is None)
+        check("a card changed after approval is not approved", not pw.approved(doc))
         pw.save(course, doc)
         check("check names the stale approval", any("changed after" in n for n in pw.notes(doc)))
         run("approve", course, "--by", "A Person")

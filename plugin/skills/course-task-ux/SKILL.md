@@ -38,23 +38,24 @@ and the engine grades by working out the key of what the trainee did. A new mech
 markup in `interact_pages.py`, its format in `scripts/interact_formats.py` and its line in
 `course-factory/knowledge/media-and-tasks.json` ("mechanics" and "answer_kinds").
 
-## Variety: how the trainee answers
+## Variety: what the trainee's hands do
 
-Variety is counted by **how the trainee answers** (`media-and-tasks.json` "answer_kinds") and by family, never by
-mechanic name. Seven ways, each mechanic in exactly one:
+Every question is played in one frame (`references/play.md` is the writer's format: how each kind is written, the
+twelve universal kinds, the course-made ones). Variety is counted by **what the hands do**, not by the mechanic's name:
+each mechanic has an `"engine"` and each engine sits in one way of answering (`media-and-tasks.json` "mechanics" and
+"answer_kinds"). Scenario, compare and find_the_fault are a different thing to do only where their engine makes them so.
 
-| Way of answering | Mechanics |
-|---|---|
-| Tap an option | single_choice, multi_select, cloze, true_false, read_instrument, critique |
-| Drag cards into place | order, match, categorise, label_diagram, timeline |
-| Type or set a value | calculate (the page's own keypad), set_value (a dial) |
-| Tap the picture or document | hotspot, spot_the_hazard (on a real photograph), spot_the_error (a real document), where_it_sits (on an n2d map; the right tap opens the part's real photo) |
-| Operate equipment | panel_operate; a simulator task |
-| Build a plan or a table | build_the_plan, fill_matrix |
-| Decide and see what follows | scenario (with consequences), choose_and_justify, compare, find_the_fault |
+- **The activity picks the kind.** The signed activity (`course-factory/knowledge/instructor-led.json` "placement") says
+  which mechanics build it; the skeleton picks among them. Nobody chooses from a list of names.
+- **Three limits**, checked by `scripts/task_variety.py` and kept by the skeleton: no engine twice in a row in a set; no
+  engine over a third of a module's questions; the plain engine (`ask`: one or several answers, cloze, compare,
+  critique) at most a quarter.
+- **A question is written as a job**: the situation (where the trainee stands), the question (one sentence that starts
+  with a verb), and the consequence (what happens, not "wrong"). Nothing is dragged.
+- **Course-made kinds** (tank_test, radar_traffic, clear_inbox, dock_plan, open_phase) go only to the course that
+  `course-kinds.json` names, at most one a module.
 
-Tap-an-option is the cheapest to write and the most over-used: a set leans on the other six. The rich kinds, and
-what the script writes for each:
+The rich kinds that need more than lines, and what the script writes for each:
 
 - **Tap on a real photograph** (hotspot, spot_the_hazard): the build sheet's `"figure": "assets/img/x.jpg"` (a real
   photo with its record in `_photo_meta.json`) and `"areas": {"what to tap": [left, top, width, height]}` in % of the
@@ -84,7 +85,7 @@ what the script writes for each:
    in the build sheet shows it at once.
 3. **Is gradeable without a human**: every answer keyed, nothing typed as prose; the instructor's answer key
    (`answer_key.py`) has a line for every question, a scenario's right action with what follows it.
-4. **Only tap and drag.** Every drag also works as tap-then-tap; no double-tap, long-press or pinch as the only way;
+4. **Only tap.** Nothing is dragged; no double-tap, long-press or pinch as the only way;
    targets at least 56 px, text at least 16 px (the question 17), contrast 4.5:1; one question per screen; the big
    button at the foot, in the same place, never covering what must be read first.
 5. **Shows the thing it asks about** - a real photograph, a drawing or a static 3D render - wherever the question is

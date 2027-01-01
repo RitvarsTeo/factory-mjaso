@@ -11,7 +11,7 @@
    "where": "the course's instructor_led.json 'register'; module plan; instructor_led.py check"
   },
   "R3": {
-   "rule": "A fact is must-know only if, when it matters on board, there is no aid at hand or no time to use it. Everything else is practised with the aid in hand: SDS, checklist, manual.",
+   "rule": "A fact is must-know only if, when it matters at work, there is no aid at hand or no time to use it. Everything else is practised with the aid in hand: SDS, checklist, manual.",
    "test": "Must-know facts are listed; every other fact names its aid.",
    "where": "'register' must_know / lookup; instructor_led.py check"
   },
@@ -836,6 +836,37 @@
    "fixed_sequence": "demonstration",
    "real_time_judgement": "scenario-run",
    "team_behaviour": "closed-loop"
+  },
+  "placement": {
+   "_what": "Where module_skeleton.py places the TLA the expert signed for a Sub-ILO at Stage 2 (pedagogy_review.json proposed.tla), and which tablet mechanics build it. place: tablet = the Sub-ILO's self-check question in one of these mechanics; slide = an active slide of that format in the theory time (a case, or a quick-fire drill before the recap); classroom = an instructor-led activity screen in the theory time; equipment = an activity screen in the practical hours, or a demonstration at the front in the theory time when the module has none; feature = carried by a team activity of the block. mechanics: the self-check mechanic that practises the TLA (its first that reaches the Sub-ILO's level, the least used), and what the TLA becomes when the module's minutes cannot hold its slide or activity. built_as: other formats that build the same TLA. The new play mechanics lead where they fit the signed activity; open_phase, dock_plan (and tank_test, radar_traffic, clear_inbox) are course-made - the skeleton uses one only for a course that knowledge/course-kinds.json gives it.",
+   "retrieval-round": {"place": "slide", "drill": "quick-fire", "mechanics": ["true_false", "single_choice"]},
+   "confusable-sort": {"place": "tablet", "mechanics": ["categorise", "match"]},
+   "number-drill": {"place": "tablet", "mechanics": ["calculate", "read_meter", "cloze"]},
+   "vocabulary": {"place": "tablet", "mechanics": ["match", "cloze"]},
+   "explain-why": {"place": "slide", "mechanics": ["choose_and_justify", "scenario"]},
+   "predict-reveal": {"place": "slide", "mechanics": ["predict_curve", "find_the_limit", "choose_and_justify", "single_choice"]},
+   "refutation": {"place": "slide", "mechanics": ["true_false", "critique"]},
+   "contrast-pair": {"place": "slide", "mechanics": ["compare", "categorise"], "built_as": ["critique"]},
+   "teach-back": {"place": "classroom", "mechanics": ["choose_and_justify", "scenario"]},
+   "worked-example": {"place": "slide", "mechanics": ["calculate", "fill_form", "fill_matrix"]},
+   "walkthrough": {"place": "classroom", "mechanics": ["order", "timeline", "scenario"]},
+   "key-feature": {"place": "tablet", "mechanics": ["scenario", "choose_and_justify", "multi_select"]},
+   "hazard-map": {"place": "classroom", "mechanics": ["spot_the_hazard", "scenario", "where_it_sits"]},
+   "case-dilemma": {"place": "slide", "mechanics": ["scenario", "radio_call", "choose_and_justify"]},
+   "write-plan": {"place": "classroom", "mechanics": ["build_the_plan", "fill_form", "fill_matrix"]},
+   "sequence-rebuild": {"place": "tablet", "mechanics": ["order", "timeline"]},
+   "demonstration": {"place": "equipment", "mechanics": ["operate_system", "read_meter", "panel_operate", "order"]},
+   "desktop-sim": {"place": "equipment", "mechanics": ["operate_system", "read_meter", "panel_operate", "set_value"]},
+   "planted-defect": {"place": "equipment", "mechanics": ["open_phase", "find_the_fault", "spot_the_error"]},
+   "rewrite-procedure": {"place": "classroom", "mechanics": ["spot_the_error", "build_the_plan", "order"]},
+   "fault-finding": {"place": "equipment", "mechanics": ["open_phase", "find_the_fault", "spot_the_hazard"]},
+   "scenario-run": {"place": "equipment", "mechanics": ["scenario", "radio_call", "operate_system"]},
+   "critique": {"place": "tablet", "mechanics": ["spot_the_error", "compare", "critique"]},
+   "design-scenario": {"place": "classroom", "mechanics": ["dock_plan", "build_the_plan", "scenario"]},
+   "closed-loop": {"place": "classroom", "mechanics": ["radio_call", "scenario", "order"]},
+   "observer-role": {"place": "feature", "mechanics": ["critique", "spot_the_error"]},
+   "challenge-response": {"place": "classroom", "mechanics": ["radio_call", "scenario"]},
+   "trainee-debrief": {"place": "feature", "mechanics": ["choose_and_justify", "scenario"]}
   },
   "slide_active": {
    "scenario": "case-dilemma",

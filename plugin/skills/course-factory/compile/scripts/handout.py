@@ -48,7 +48,7 @@ CSS = """
 :root{--navy:#0a2463;--blue:#3e92cc;--ink:#1b2a41;--steel:#4a5a70;--line:#d8e0ea;--pale:#f3f6fa;--amber:#f2b134}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:84px}
-body{margin:0;background:#fff;color:var(--ink);font:18px/1.55 "Raleway","Segoe UI",Arial,sans-serif}
+body{margin:0;background:#fff;color:var(--ink);font:18px/1.55 "Inter","Segoe UI",Arial,sans-serif}
 header{padding:28px 20px 8px;max-width:860px;margin:0 auto}
 header .k{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);font-weight:700}
 header h1{margin:6px 0 0;font-size:30px;line-height:1.2;color:var(--navy)}
@@ -108,7 +108,10 @@ JS = r"""
 
 
 def term_line(line):
-    """a line as the slide shows it: the term before " - " in bold when it is short"""
+    """a line as the slide shows it: the term before " - " in bold when it is short, a "label | value" line with a dash for its bar"""
+    if " | " in line:
+        parts = [e(x.strip()) for x in line.split(" | ")]
+        return "<b>%s</b> \u2013 %s" % (parts[0], " \u2013 ".join(parts[1:]))
     m = re.match(r"^(.{1,60}?)\s+-\s+(.+)$", line)
     if m and len(m.group(1).split()) <= 7:
         return "<b>%s</b> - %s" % (e(m.group(1)), e(m.group(2)))
@@ -154,7 +157,7 @@ def pictures(mdir, b, s):
             continue
         meta = cm.photo_meta(mdir, rel)
         about = cm.first_sentence(meta.get("description")) or cm.first_sentence(s.get("visual")) or s.get("title", "")
-        credit = b.get("credit") or cm.credit_line(meta, with_title=False)
+        credit = cm.credit_text(b.get("credit")) or cm.credit_line(meta, with_title=False)
         out.append('<figure><img src="../%s" alt="%s" loading="lazy"><figcaption>%s%s</figcaption></figure>'
                    % (a(rel), a(about), e(about), (" · " + e(credit)) if credit else ""))
     return "".join(out)
@@ -198,8 +201,9 @@ def build(course, n, mdir, course_title, lang):
     if not os.path.isfile(sp):
         return None
     script = cs.load(sp)
-    if script.get("status") != "approved":
+    if not cs.cleared(script):
         return None
+    script["title"] = cs.english_title(course, n, script.get("title"))
     try:
         sheet = cs.load(cm.build_path(course, n)).get("screens") or {}
     except (OSError, ValueError):

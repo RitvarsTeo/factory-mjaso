@@ -66,7 +66,152 @@ def course(tmp, name, screens=None, sheet=None, photos=None):
     return c, md
 
 
+def compile_rules_part(tmp):
+    """what the compile would refuse that the files alone decide is said before anything is built, in the compile's words"""
+    print("\n-- the compile's file-only findings, before anything is built")
+    screens = tc.SCREENS[:5] + [
+        {"id": "q01", "kind": "self-check", "set": "SC1", "mechanic": "hotspot", "question": "Tap the vent mast.",
+         "answer": "Vent mast*\nFuel tank", "feedback": "High above the deck."},
+        tc.SCREENS[6],
+        {"id": "m01", "kind": "module-check", "set": "MC", "mechanic": "where_it_sits", "question": "Tap where the tank sits.",
+         "answer": "Fuel tank", "feedback": "On deck."}]
+    c, md = course(tmp, "rules", screens=screens, sheet={
+        "s01": {"figure": "assets/img/ship.png", "layout": "compare"}, "s02": {"figure": "s02.n2d.json"},
+        "s03": {"figure": "s03.kit3d.json"}, "s04": {"figure": "assets/img/bare.png", "declined_3d": "a photograph says it"},
+        "q01": {"figure": "assets/img/deck.png"}, "m01": {"figure": "assets/img/deck.png"}},
+        photos={"ship.png": (1700, 1200), "bare.png": (1700, 1100), "deck.png": (1700, 1000)})
+    meta = tc.cs.load(os.path.join(md, "assets", "img", "_photo_meta.json"))
+    del meta["bare.png"]["description"]
+    tc.cs.save(os.path.join(md, "assets", "img", "_photo_meta.json"), meta)
+    figs = os.path.join(c, "working_claude", "figures", "M01")
+    tc.cs.save(os.path.join(figs, "s02.n2d.json"), {"_todo": "the steps of the drawing"})
+    tc.cs.save(os.path.join(figs, "s03.kit3d.json"), {"parts": [{"id": "t", "type": "box"}]})
+    code, out = run(PRE, c, "--module", "1")
+    must = [x for x in out.split("PRE-CHECK notes")[0].splitlines() if x.startswith("  - ")]
+    wanted = {"a layout without its material": '"layout": compare needs "tiles"',
+              "a figure with no teaching reason": 'its kit3d figure has no "why"',
+              "a refused 2D figure": "its 2D figure is still the starter",
+              "a photograph with no description": 'has no "description" in its _photo_meta.json',
+              "a task answer with no place on its photograph": "has no place on the photograph",
+              "'where it sits' on something that is no map": "answered on a map figure"}
+    for name, words in wanted.items():
+        check("%s stops the build in the pre-check" % name, code == 1 and any(words in x for x in must), out)
+    check("... and no still is drawn for it", not os.path.isdir(os.path.join(md, "assets", "img", "still3d")))
+    _, built = run(tc.COMPILE, c, "--module", "1", "--no-drawing-check")
+    said = [x for x in must if any(w in x for w in wanted.values())]
+    check("... each is, word for word, a finding the compile prints",
+          said and all(x[4:] in built for x in said), [x for x in said if x[4:] not in built] or built[-900:])
+    tc.build_of(c, lambda b: b.update(phase_a=True))
+    code, out = run(PRE, c, "--module", "1")
+    check("... on a sheet Phase A is filling they are notes: it is built as it is",
+          "compare needs" not in out.split("PRE-CHECK notes")[0] and "compare needs" in out, out)
+
+
+def found_late_part(tmp):
+    """three faults that cost a whole build before anybody heard of them"""
+    import precheck
+    print("\n-- what only the end of a build used to say")
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><text x="9" y="99" font-size="%d">Tank</text></svg>'
+    fit = precheck.svg_fit
+    check("a drawing 4 wide to 3 high on an activity: its labels at 11 px, under half of the panel filled",
+          "about 11 px" in fit(svg % (1280, 960, 34), "activity", None) and "43 %" in fit(svg % (1280, 960, 34), "activity", None), fit(svg % (1280, 960, 34), "activity", None))
+    check("... the same on a slide beside its words: the labels only", "about 12 px" in fit(svg % (1280, 960, 28), "slide", "steps")
+          and "fills" not in fit(svg % (1280, 960, 28), "slide", "steps"), fit(svg % (1280, 960, 28), "slide", "steps"))
+    check("... one in the panel's shape with large labels passes, and so does one whose size is not said",
+          fit(svg % (1280, 420, 30), "activity", None) == "" and fit("<svg><text>Tank</text></svg>", "activity", None) == "")
+    says = {"id": "s04", "kind": "slide", "title": "Is a shut valve enough", "claim": "Two shut valves are enough.", "claim_is": False, "ask": "True or false?",
+            "reveal": "False: a gap is needed.", "visual_kind": "photo", "visual": "A ship.", "minutes": 3, "sub_ilo": ["1.1"], "notes": "Say: look at it."}
+    act = {"id": "a01", "kind": "activity", "sub_ilo": ["1.1"], "title": "Read the plan", "text": "In pairs, read the plan.", "visual_kind": "schematic",
+           "visual": "The plan of the deck.", "notes": "- Pairs compare.", "minutes": 10}
+    c, _ = course(tmp, "late", screens=tc.SCREENS[:3] + [says, act] + tc.SCREENS[4:], sheet={
+        "s04": {"figure": "assets/img/ship.png", "layout": "steps"}, "a01": {}}, photos={"ship.png": (1700, 1200)})
+    code, out = run(PRE, c, "--module", "1")
+    must = out.split("PRE-CHECK notes")[0]
+    check("a claim on a layout that does not show it stops the build in the pre-check", code == 1 and 'its "claim" is not on the slide - the layout steps' in must, out)
+    check("an activity planned with a drawing and none in the build sheet does too", "(a01) has no picture file in the build sheet" in must, out)
+    figs = os.path.join(c, "working_claude", "figures", "M01")
+    os.makedirs(figs, exist_ok=True)
+    io.open(os.path.join(figs, "a01.svg"), "w", encoding="utf-8").write(svg % (1280, 960, 34))
+    tc.build_of(c, lambda b: b["screens"].update(a01={"figure": "a01.svg"}, s04={"figure": "assets/img/ship.png", "layout": "case"}))
+    code, out = run(PRE, c, "--module", "1")
+    must = out.split("PRE-CHECK notes")[0]
+    check("... with the drawing there its labels are judged, and the claim on a case slide is no finding",
+          "its drawing a01.svg: its smallest label comes out at about 11 px" in must and "is not on the slide" not in must and "no picture file" not in must, out)
+
+
+def unseen_photo_part():
+    """the key photo under a way of answering that draws only the key figure"""
+    import precheck
+    ms = ("single_choice", "calculate", "set_value", "critique", "find_the_limit", "order")
+    s = {"screens": [{"id": "q%02d" % i, "kind": "self-check", "set": "SC1", "mechanic": m, "question": "?"} for i, m in enumerate(ms, 1)]}
+    b = {"task_frame": "play", "screens": {x["id"]: {"photo": "assets/img/a.jpg"} for x in s["screens"]}}
+    got = precheck.unseen_pictures(s, b)
+    check("a photograph given as \"photo\" to a way of answering that never shows it is said; a scene's is not",
+          len(got) == 5 and not any("(q06)" in x for x in got), got)
+
+
+def credit_part():
+    """a record's author or credit with a page's script in it"""
+    import precheck
+    import compile_module as cm
+    real = cm.photo_meta
+    try:
+        cm.photo_meta = lambda mdir, rel: {"author": "Navy photo via DVIDS.';\r\n navigator.clipboard.writeText(x);" if "bad" in rel else "Joe (Navy)"}
+        got = precheck.script_credits("m", {"screens": {"s01": {"figure": "assets/img/bad.jpg"}, "s02": {"figure": "assets/img/ok.jpg"}}})
+        check("a photograph's author with page script behind it is a thing to fix", len(got) == 1 and got[0].startswith("s01:")
+              and "Navy photo via DVIDS" in got[0], got)
+    finally:
+        cm.photo_meta = real
+
+
+def unseen_part():
+    """a played question's drawing that its way of answering never shows"""
+    import inspect
+    import precheck
+    import play_pages as pp
+    q = lambda i, m: {"id": i, "kind": "self-check", "set": "SC1", "mechanic": m, "question": "?"}
+    s = {"screens": [q("q01", "order"), q("q02", "order"), q("q03", "fill_matrix"), q("q04", "single_choice")]}
+    b = {"task_frame": "play", "screens": {"q01": {"figure": "q01.n2d.json"}, "q02": {"figure": "assets/img/a.jpg"}, "q03": {"figure": "assets/img/a.jpg"}, "q04": {"figure": "q04.n2d.json"}}}
+    got = precheck.unseen_pictures(s, b)
+    check("a drawing under a scene and any picture of a table are said before they are drawn; a photograph and a choice's drawing are not",
+          len(got) == 2 and "(q01)" in got[0] and "(q03)" in got[1] and not precheck.unseen_pictures(s, dict(b, task_frame="")), got)
+    src = {m: inspect.getsource(getattr(pp, "_" + n)) for m, n in pp.ENGINE.items()}
+    check("... and the two lists say what the engines do", all("c.ground()" in src[m] and "c.picture(" not in src[m].replace("c.picture(rel", "") for m in pp.PHOTO_ONLY)
+          and not [m for m in ("spot_the_error", "fill_matrix") if "c.picture(" in src[m] or "c.ground(" in src[m]], [m for m in pp.PHOTO_ONLY if "c.ground()" not in src[m] or "c.picture(" in src[m]])
+
+
+def hotspot_part():
+    """two places to find: the page never names them"""
+    import play_pages as pp
+    class C:
+        m, key, say = "hotspot", staticmethod(lambda n, ok: n), staticmethod(lambda n: "")
+        look = staticmethod(lambda n: "")
+        boxes = staticmethod(lambda names: ("p.jpg", {n: [0, 0, 9, 9] for n in names}))
+        def __init__(self, answer):
+            self.q = {"answer": answer}
+    two, one = (pp._showme(C(x))[1] for x in ("The valve *\nThe pump *\nThe roof", "The valve *\nThe roof"))
+    check("two right places are asked for by number, never by name; one stays 'tap it'", two["any"] and not two["one"] and one["one"] and not one["any"], (two, one))
+
+
+def safety_part():
+    """an activity's safety line: whole on the slide, and named beforehand when its first clause is long"""
+    import precheck
+    import deck_render as dr
+    act = lambda i, x: {"id": i, "kind": "activity", "title": "T", "safety": x}
+    line = "The set is marked not for use and is never worn into any space. Ask first."
+    out = dr.task_body({"fig": None}, {"safety": line, "code": "", "meta": [], "before": []}, [(1, "Look")], "text", [])[0]
+    check("a safety line is never cut inside its clause", any("is never worn into any space</span>" in x for x in out), out)
+    long = "Nobody goes near " + "the open manifold " * 6 + "before the officer says so"
+    got = precheck.long_safety({"screens": [act("a01", line), act("a02", long), act("a03", "")]})
+    check("only the one too long for the slide is named", len(got) == 1 and "(a02, " in got[0], got)
+
+
 def main():
+    unseen_part()
+    unseen_photo_part()
+    credit_part()
+    safety_part()
+    hotspot_part()
     tmp = tempfile.mkdtemp(prefix="pre_")
     try:
         print("-- the pre-check: seconds, from the files alone")
@@ -75,6 +220,9 @@ def main():
         code, out = run(PRE, c, "--module", "1")
         check("the sample module has nothing that stops its build", code == 0 and "nothing stops module 1" in out, out)
         check("... and it answers in seconds - no browser, no build", time.time() - t < 20, time.time() - t)
+
+        compile_rules_part(tmp)
+        found_late_part(tmp)
 
         print("\n-- photographs are found large enough (point 2)")
         c, md = course(tmp, "small", sheet={"s01": {"figure": "assets/img/tiny.png"}}, photos={"tiny.png": (400, 300)})
@@ -201,6 +349,13 @@ def main():
         tc.cs.save(os.path.join(sdir, "M02.build.json"), {"module": 2, "screens": {"q04": {"figure": "assets/img/m02_q04.png",
                                                                                           "reuse_why": "the same valve, asked"}}})
         check("\"reuse_why\" in the build sheet lets it stand", precheck.course_twins(c, 2) == ([], []), precheck.course_twins(c, 2))
+        played = {"screens": {"p01": {"photo": "assets/img/job.jpg", "step_photos": {"1": "assets/img/job.jpg", "3": "assets/img/valve.jpg"}},
+                              "q01": {"photo": "assets/img/deck.jpg"}, "a01": {"bench_photo": "assets/img/bench.jpg"}, "q02": {"figure": "q02.n2d.json"}}}
+        got = [(sid, rel) for sid, rel, _ in precheck.sheet_photos(played)]
+        check("a played task's photograph and its steps' own are photographs of the sheet, each once a screen", got ==
+              [("p01", "assets/img/job.jpg"), ("p01", "assets/img/valve.jpg"), ("q01", "assets/img/deck.jpg"),
+                                                         ("a01", "assets/img/bench.jpg")] or got == [
+                  ("a01", "assets/img/bench.jpg"), ("p01", "assets/img/job.jpg"), ("p01", "assets/img/valve.jpg"), ("q01", "assets/img/deck.jpg")], got)
         code, out = run(PRE, c, "--module", "1")
         check("the pre-check says it (a note in the earlier module)", code == 0 and "FINAL f01" in out and "L58" in out, out)
 

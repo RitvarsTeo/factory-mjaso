@@ -150,7 +150,11 @@ body.dark-active #counter b{color:var(--navy)}
 .slide [data-i].cur{background:var(--amber-wash-l)}
 .slide.dark [data-i].cur{background:var(--amber-wash-d)}
 .slide .kit-tap{min-height:44px}
+.slide tr.kit-tap{height:44px}      /* a table row takes no min-height; its height is the least it stands */
 .slide [data-k].reveal:not(.cur):not(.lit):not([data-custom-fig] [data-k]){opacity:0}
+
+/* on paper nothing waits for a Next */
+@media print{.slide[data-at] [data-k]:not(.cur):not(.lit):not([data-custom-fig] [data-k]),.slide [data-k].reveal:not(.cur):not(.lit):not([data-custom-fig] [data-k]){opacity:1}}
 
 /* pictures */
 .pic{grid-area:pic;position:relative;min-width:0;min-height:0;margin:0;overflow:hidden}
@@ -164,11 +168,15 @@ body.dark-active #counter b{color:var(--navy)}
 .pic.panel{background:var(--deep-2)}
 .pic figcaption,.cap-line{font-size:max(12.5px,.6em);color:var(--dim-l)}
 /* one source photograph for every screen: beside the words (.keep) it fills its column's full height, cropped by cover
-   round its focus point (object-position: the build sheet's or the record's "focus"); the column's width follows the
-   photo's shape (--par, width / height) within its share's bounds (.fit, deck_render.FIT_BOUNDS), so the crop is as
-   small as the words allow at 1024 x 768, 1280 x 800, 1280 x 720 and 1920 x 1080 alike. No photo is cropped, padded or
-   swapped by hand for a screen size. */
+   round its focus point (object-position: the build sheet's or the record's "focus"); the column is one of three fixed
+   widths (data-share, deck_render.SHARE_VW). No photo is cropped, padded or swapped by hand for a screen size. */
 .pic.keep>img{width:100%;height:100%;object-fit:cover}
+/* the build sheet's "fit": "contain" - a scanned drawing or a photograph shown whole and centred on the ground, never cropped */
+.pic.contain>img{object-fit:contain;object-position:center}
+/* photo-full with a whole picture: the words stand in a strip under it, not on a panel over it */
+.L-photo-full:has(>.pic.contain){grid-template:minmax(0,1fr) auto/minmax(0,1fr);grid-template-areas:"pic" "cap"}
+.L-photo-full:has(>.pic.contain)>.pic{grid-area:pic}
+.L-photo-full:has(>.pic.contain) .cap{grid-area:cap;align-self:stretch;justify-self:stretch;width:auto;margin:0;padding:clamp(12px,1.6vmin,24px) var(--pad-x)}
 /* a photograph that stands in for one still to take at the school says so, above it */
 .pic .standin{position:absolute;top:0;left:0;right:0;z-index:2;margin:0;padding:.7em 1.2em;font-size:var(--fs-s);line-height:1.3;
   background:var(--deep);color:var(--on-navy)}
@@ -182,38 +190,46 @@ body.dark-active #counter b{color:var(--navy)}
 .side{--pw:50vw;grid-template-columns:minmax(0,1fr) var(--pw);grid-template-rows:auto auto minmax(0,1fr);
   grid-template-areas:"kick pic" "head pic" "body pic"}
 .side[data-share="third"]{--pw:34vw}
-.side[data-share="half"]{--pw:50vw}
-.side[data-share="most"]{--pw:62vw}
-/* a 4:3 tablet is narrow for a half-and-half slide: the words keep a little more room there */
+.side[data-share="half"]{--pw:44vw}
+.side[data-share="most"]{--pw:58vw}
+/* three fixed widths (deck_render.SHARE_VW): a photograph is cropped to its column round its focus point, never the
+   column to the photograph (a photo that the column would crop too far is given the next share up, deck_render.photo_share),
+   so the words keep one width from slide to slide. A 4:3 tablet is narrow for a half-and-half slide: the words keep a
+   little more room there */
 @media (max-aspect-ratio:7/5) and (min-aspect-ratio:1/1){.side[data-share="half"]{--pw:45vw}.side[data-share="most"]{--pw:56vw}}
-/* a photograph's column (.fit, the photo's shape in --par): as wide as the photo needs to fill the full height, within
-   its share's bounds (deck_render.FIT_BOUNDS) - after the fixed shares above, so it wins on every screen */
-.side.fit[data-share]{--pw:clamp(var(--pw-lo),calc(100vh * var(--par)),var(--pw-hi))}
-.side.fit[data-share="third"]{--pw-lo:30vw;--pw-hi:42vw}
-.side.fit[data-share="half"]{--pw-lo:44vw;--pw-hi:56vw}
-.side.fit[data-share="most"]{--pw-lo:56vw;--pw-hi:66vw}
-/* a 4:3 screen is narrow for words beside a landscape photo: there the column is only as wide as the photo's focus floor
-   needs (deck_render.FOCUS_SHOWN, with a little room), and the words take the rest */
+/* ... and there, with no room to spare, a photograph's column (.fit, the photo's shape in --par) is as wide as the photo
+   needs to fill the full height, within its share's bounds (deck_render.FIT_BOUNDS_43, FIT_LEAN: only the share of the
+   photo's focus floor, so the words take the rest) */
 @media (max-aspect-ratio:7/5){
-  .side.fit[data-share]{--pw:clamp(var(--pw-lo),calc(100vh * var(--par) * .42),var(--pw-hi))}
-  .side.fit[data-share="third"]{--pw-lo:26vw;--pw-hi:44vw}
-  .side.fit[data-share="half"]{--pw-lo:34vw;--pw-hi:56vw}
-  .side.fit[data-share="most"]{--pw-lo:44vw;--pw-hi:66vw}
+  .side.fit[data-fit]{--pw:clamp(var(--pw-lo),calc(100vh * var(--par) * .42),var(--pw-hi))}
+  .side.fit[data-fit="third"]{--pw-lo:26vw;--pw-hi:44vw}
+  .side.fit[data-fit="half"]{--pw-lo:34vw;--pw-hi:56vw}
+  .side.fit[data-fit="most"]{--pw-lo:44vw;--pw-hi:66vw}
+  /* a case with choices: the words take the wider column, so each choice stays on one line - yet the share still sets the
+     picture's width: at least 34, 38 or 46 vw (third, half, most) and as wide as the photo's shape needs (the lean fit) up to
+     41, 41 or 56 vw, never one width for all (SCMA M05 s26: 38 % of a landscape photo shown) */
+  .L-case.side.fit[data-fit]:has(.opts){--pw:clamp(38vw,calc(100vh * var(--par) * .42),41vw)}
+  .L-case.side.fit[data-fit="third"]:has(.opts){--pw:clamp(34vw,calc(100vh * var(--par) * .42),41vw)}
+  .L-case.side.fit[data-fit="most"]:has(.opts){--pw:clamp(46vw,calc(100vh * var(--par) * .42),56vw)}
 }
 .side[data-side="left"]{grid-template-columns:var(--pw) minmax(0,1fr);grid-template-areas:"pic kick" "pic head" "pic body"}
 /* a photograph bleeds to the slide's edges; a drawing keeps a margin */
-.side>.pic.photo,.side>.pic.panel{margin:calc(-1 * var(--pad-t)) calc(-1 * var(--pad-x)) calc(-1 * var(--pad-b)) 0}
-.side[data-side="left"]>.pic.photo,.side[data-side="left"]>.pic.panel{margin:calc(-1 * var(--pad-t)) 0 calc(-1 * var(--pad-b)) calc(-1 * var(--pad-x))}
+.side>.pic.photo{margin:calc(-1 * var(--pad-t)) calc(-1 * var(--pad-x)) calc(-1 * var(--pad-b)) 0}
+.side[data-side="left"]>.pic.photo{margin:calc(-1 * var(--pad-t)) 0 calc(-1 * var(--pad-b)) calc(-1 * var(--pad-x))}
 .side[data-share="most"] h2{max-width:16ch}
 /* the title and its words are one group from the top: never spread apart by gaps between the blocks (SCMA M01 s24: two
    short points floated mid-screen, far from their title). A short column is filled by larger type instead (.grow, the
    --grow factor from deck_render.grow: few words, larger words) and by the picture beside it */
 .slide.grow{--fs:calc(clamp(22px,2.85vmin,34px) * var(--grow,1));--fs-lead:calc(clamp(24px,3.4vmin,42px) * var(--grow,1))}
-/* a drawing fills its share too: its white sheet runs to the slide's edges, the drawing as large as the sheet allows */
-.side>.pic.sheet{margin:calc(-1 * var(--pad-t)) calc(-1 * var(--pad-x)) calc(-1 * var(--pad-b)) 0;
-  padding:var(--pad-t) var(--pad-x) var(--pad-t) var(--gap);background:var(--white)}
-.side[data-side="left"]>.pic.sheet{margin:calc(-1 * var(--pad-t)) 0 calc(-1 * var(--pad-b)) calc(-1 * var(--pad-x));
-  padding:var(--pad-t) var(--gap) var(--pad-t) var(--pad-x)}
+/* a drawing sits in one container wherever it is - beside the words, across the slide, on the light or the Navy ground:
+   a white sheet with no border that runs to the slide's edges as a photograph does, the same padding; a 3D scene's panel
+   is the same sheet in Navy */
+.side>.pic.sheet,.side>.pic.panel{margin:calc(-1 * var(--pad-t)) calc(-1 * var(--pad-x)) calc(-1 * var(--pad-b)) 0}
+.side[data-side="left"]>.pic.sheet,.side[data-side="left"]>.pic.panel{margin:calc(-1 * var(--pad-t)) 0 calc(-1 * var(--pad-b)) calc(-1 * var(--pad-x))}
+.side>.pic.sheet{padding:var(--pad-t) var(--pad-x) var(--pad-t) var(--gap)}
+.side[data-side="left"]>.pic.sheet{padding:var(--pad-t) var(--gap) var(--pad-t) var(--pad-x)}
+.pic.sheet{background:var(--white)}
+.L-figure-stage>.pic.sheet{margin:0 calc(-1 * var(--pad-x));padding:clamp(16px,2vmin,32px) var(--pad-x)}
 .pic.sheet svg{width:100%;height:100%}
 
 /* ---------- 1 photo-full: the photograph is the slide; title and a line on a solid block in a bottom corner */
@@ -239,10 +255,11 @@ body.dark-active #counter b{color:var(--navy)}
 .L-section .words{gap:.4em}
 .L-section[data-share="most"]{padding:0;grid-template:minmax(0,1fr)/minmax(0,1fr);grid-template-areas:"pic"}
 .L-section[data-share="most"]>.pic{grid-area:1/1;margin:0}
+.L-section[data-share="most"][data-side]>.pic.photo,.L-section[data-share="most"][data-side]>.pic.sheet,.L-section[data-share="most"][data-side]>.pic.panel{margin:0}   /* the ground picture, on the left too, has none of a side picture's bleed: with it, it was taller than the slide by the page's foot */
 .L-section[data-share="most"] .cap{grid-area:1/1;align-self:end;justify-self:start;z-index:2;width:min(58vw,1100px);margin:0 0 var(--pad-b);
   padding:clamp(24px,3.6vmin,52px) clamp(28px,3.6vw,68px);background:var(--navy);color:var(--white)}
 .L-section[data-share="most"][data-side="right"] .cap{justify-self:end}
-.L-section[data-share="most"]:not(.dark) .cap{background:var(--white)}
+.L-section[data-share="most"]:not(.dark) .cap{background:var(--white);color:var(--ink)}
 .L-section[data-share="most"]:not(.dark) .cap h2{color:var(--navy)}
 .L-section .cap h2{color:inherit}
 
@@ -253,9 +270,13 @@ body.dark-active #counter b{color:var(--navy)}
    crop is placed (--fx, --fy, as object-position) so that span shows. Pins are fractions of the photograph itself, so
    they stay on their parts at every screen shape and light with their line's step (.cur). The column clips the box. */
 .L-pins .pic{container-type:size}
-.L-pins .pic>.pinbox{--w:min(max(100cqw,calc(100cqh * var(--ar,1.3333))),calc(100cqw / var(--sx,1)),calc(100cqh * var(--ar,1.3333) / var(--sy,1)));
+.L-pins .pic>.pinbox{--rs:0px;--ph:calc(100cqh - var(--rs));
+  --w:min(max(100cqw,calc(var(--ph) * var(--ar,1.3333))),calc(100cqw / var(--sx,1)),calc(var(--ph) * var(--ar,1.3333) / var(--sy,1)));
   position:absolute;width:var(--w);height:auto;aspect-ratio:var(--ar,1.3333);
-  left:calc((100cqw - var(--w)) * var(--fx,.5));top:calc((100cqh - var(--w) / var(--ar,1.3333)) * var(--fy,.5))}
+  left:calc((100cqw - var(--w)) * var(--fx,.5));top:calc((var(--ph) - var(--w) / var(--ar,1.3333)) * var(--fy,.5))}
+/* a picture on the right has the page buttons over its foot: the pins' span is fitted into the column above them, the photo
+   goes on below it (a pin never sits under the buttons, IGF M09 s01c) */
+.L-pins:not([data-side="left"]) .pic>.pinbox{--rs:80px}
 .pinbox>img{display:block;width:100%;height:100%;object-fit:cover}
 .pin{--ps:clamp(44px,5vmin,60px);position:absolute;left:0;top:0;width:var(--ps);height:var(--ps);margin:calc(-.5 * var(--ps)) 0 0 calc(-.5 * var(--ps));
   display:grid;place-items:center;background:var(--navy);color:var(--white);border:3px solid var(--white);border-radius:50%;
@@ -269,8 +290,6 @@ body.dark-active #counter b{color:var(--navy)}
 /* ---------- 4 figure-stage: one drawing or 3D scene across the slide; its numbered names in a row under it */
 .L-figure-stage{grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"kick" "head" "pic" "body"}
 .L-figure-stage h2{max-width:none}
-.L-figure-stage>.pic{background:var(--white);border:var(--hair)}
-.dark.L-figure-stage>.pic{border:0}              /* a drawing keeps its white sheet on the Navy ground */
 .L-figure-stage .words{padding-top:.7em}
 .L-figure-stage .legend{grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:.4em var(--gap)}
 .L-figure-stage .legend>li{max-width:none;padding-top:.45em;border-top:var(--rule)}
@@ -292,28 +311,31 @@ body.dark-active #counter b{color:var(--navy)}
    reveal lay over the middle photograph and was cut (SCMA M05 s25). Their room is kept before the reveal shows */
 .L-compare:has(>.words){grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"kick" "head" "body" "under"}
 .L-compare>.words{grid-area:under;padding-top:.7em}
-.cols{grid-area:body;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));grid-template-rows:minmax(0,1fr);
-  gap:var(--gap);min-height:0}
-.col{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0}
+/* the columns share two rows: the photographs' row (as tall as the tiles' shape, or what the slide leaves above the
+   words) and the names' row, so every rule and heading starts at one height right under its photograph, whatever the
+   words under it */
+.cols{grid-area:body;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));grid-template-rows:minmax(0,max-content) auto;
+  align-content:center;gap:0 var(--gap);min-height:0}
+.col{display:grid;grid-row:span 2;grid-template-rows:minmax(0,max-content) auto;align-content:start;min-height:0;min-width:0}
+@supports (grid-template-rows:subgrid){.col{grid-template-rows:subgrid}}
 .col>*{grid-area:auto}                 /* the column's own two rows, not the slide's named areas */
-/* each thing's photo in its own shape (aspect-ratio from the build), standing on its name; a column too short crops it */
-.col .pic{min-height:0;background:transparent}
-.col .pic[style*="aspect-ratio"]{align-self:end;width:100%;height:auto;max-height:100%}
+/* every tile's photo fills the same box (one shape for the slide, --tile, the tiles' median), cropped by cover round its
+   focus point, so the tiles' tops and feet line up */
+.col .pic{min-height:0;background:transparent;aspect-ratio:var(--tile,4/3);width:100%;height:auto;max-height:100%;align-self:start}
 .col .pic:not(.keep)>img{object-fit:cover}
-.col .lab{padding-top:.5em;border-top:var(--rule)}
+.col .pic.fit>img{object-fit:contain}   /* a tile far from the shared shape (a tall drawing) is shown whole, never cropped to a strip */
+.col .lab{align-self:start;padding-top:.5em;border-top:var(--rule)}
 .dark .col .lab{border-top-color:var(--blue)}
+.col .line{font-weight:400}            /* a tile's one line is set in the same ink as the words under it */
 .col h3{margin:0;font-size:var(--fs-lead);line-height:1.1;font-weight:800;color:var(--navy)}
 .dark .col h3{color:var(--white)}
 .col p{margin:.25em 0 0;max-width:30ch}
-.col .line{color:var(--dim-l)}
-.dark .col .line{color:var(--on-navy)}
 
 /* ---------- 7 number: one value, very large, its meaning under it; the picture of the thing beside them (data-side,
    data-share as every side layout) */
-.L-number .words{gap:.4em}
+.L-number .words{gap:.4em}              /* the value and its lines stack from the top, right under the title, one small gap apart */
 .L-number .words>*{margin-top:0}
-.L-number .words::before{content:"";margin-top:auto}         /* centred as a group, and from the top when full */
-.big{margin:0;font-size:clamp(96px,16vmin,210px);line-height:1.2;font-weight:800;letter-spacing:-.045em;color:var(--navy)}
+.big{margin:0;white-space:nowrap;font-size:clamp(96px,16vmin,210px);line-height:1.2;font-weight:800;letter-spacing:-.045em;color:var(--navy)}
 .big small{font-size:.34em;letter-spacing:0;margin-left:.12em}
 .big[data-script-field] small{margin-left:0}     /* the value's own words: the space before the unit is in them */
 .dark .big{color:var(--white)}
@@ -330,7 +352,14 @@ body.dark-active #counter b{color:var(--navy)}
 /* ---------- 8 table: a table beside its picture */
 .L-table{--pw:34vw}
 .L-table h2{max-width:20ch}
-.L-table .words{gap:.4em}
+.L-table .words{gap:.4em;min-width:0}
+/* a table never runs past its column over the photograph beside it, whatever the picture's share (SCMA M02 s14): the
+   words column is never narrower than its table's longest word (min-content), so it is the picture that gives way, and a
+   word is never broken inside itself ("Readi/ng", SCMA 3.1.1) */
+.L-table.side{grid-template-columns:minmax(min-content,1fr) minmax(0,var(--pw))}
+.L-table.side[data-side="left"]{grid-template-columns:minmax(0,var(--pw)) minmax(min-content,1fr)}
+.L-table .tbl{max-width:100%}
+.L-table .tbl th,.L-table .tbl td{overflow-wrap:normal;word-break:normal;hyphens:manual}
 .L-table .answer{padding-top:.4em}
 .L-table .answer p{margin:0}
 .tbl{width:100%;border-collapse:collapse;line-height:1.22;font-size:1em}
@@ -351,17 +380,20 @@ body.dark-active #counter b{color:var(--navy)}
    With no picture the words take the slide (the compile reports it). */
 .L-case .words{gap:.55em;line-height:1.26}
 .L-case .words>.opts,.L-case .words>.vote{margin-top:.2em}    /* the room's answers stay right under the question */
-.L-case:not(.solo) .words>.answer{margin-top:auto}           /* the answer at the foot, under the question and the choices */
-/* the case's words come first: its photograph's column is the narrowest its share allows, so the facts, the question,
-   the choices and the answer fit beside it (SCMA M01 s07: four facts, four choices and four reasons) */
-@media (min-aspect-ratio:7/5){.L-case.side.fit[data-share]{--pw:var(--pw-lo)}}     /* a 4:3 screen leans already */
-/* a case with choices on a 4:3 tablet: the words take the wider column, so each choice stays on one line */
-@media (max-aspect-ratio:7/5){.L-case.side.fit[data-share]:has(.opts){--pw:38vw}}
+/* the answer takes the room under the question and the choices, its lines large and in the middle of it */
+.L-case:not(.solo) .words>.answer{flex:1 1 auto;align-content:center;padding-bottom:.3em}
+/* a claim: the answer's lines follow the vote, not the middle of the room under it; on a large screen each line takes
+   a little more room, its text in the middle of it, so the column is not left half empty */
+.L-case:not(.solo) .words>.vote+.answer{align-content:start;grid-auto-rows:minmax(min-content,2.6em)}
+.L-case .words>.vote+.answer .rv{align-content:center}
+.L-case .ask.said{display:none}      /* a question that only says the claim again is kept in the page, not shown twice */
+.L-case .answer:not(.why) .rt{font-size:1.2em}
+.L-case .answer:not(.why):not(:has(.rv + .rv)):not(:has(.rvs + .rvs)) .rt{font-size:1.5em;line-height:1.2}      /* one line: the answer itself, as large as the question */
 .L-case .words:has(>.answer.why){gap:.4em}
 .L-case .answer.why .rv{padding:.12em 0}/* no picture: the answer takes the second column, so the words never run past the foot */
 .L-case.solo .words:has(>.answer){position:relative;padding-right:calc(50% + var(--gap) / 2)}
 .L-case.solo .words>.answer{position:absolute;top:0;right:0;width:calc(50% - var(--gap) / 2)}
-.L-case h2{font-size:calc(var(--fs-h) * .9);margin-bottom:.3em}
+.L-case h2,.L-task h2{font-size:calc(var(--fs-h) * .9);margin-bottom:.3em}      /* the two layouts with most to say beside their title: one smaller title size */
 .L-case:has(.claim)>h2{display:none}          /* the claim is the headline; the title still names the slide in the overview */
 .L-case .claim{margin:0;font-size:var(--fs-h);line-height:1.08;font-weight:800;color:var(--navy);max-width:20ch;text-wrap:balance}
 .L-case.dark .claim{color:var(--white)}
@@ -388,7 +420,7 @@ body.dark-active #counter b{color:var(--navy)}
 /* a choice's reasons are lettered as the choices */
 .answer.why{counter-reset:why}
 .answer.why .rvs[data-script-field="why"] .rv::before{counter-increment:why;content:counter(why,upper-alpha)}
-.answer:not(:has(.rl)) .rv{grid-template-columns:1.3em minmax(0,1fr)}
+.answer:not(:has(.rl)){--lc:1.3em}      /* no label in the answer: its first column is the check mark's (or the reason's letter's) */
 .L-case .opt::before{counter-increment:opt;content:counter(opt,upper-alpha);font-weight:800;font-size:1.3em;color:var(--blue)}
 .L-case.dark .vote button.picked,.L-case.dark .opt.picked{background:var(--white);color:var(--navy)}
 .L-case .opt.picked::before{color:inherit}
@@ -396,6 +428,44 @@ body.dark-active #counter b{color:var(--navy)}
 .slide.L-case.dark[data-last] .vote button:not(.ok),.slide.L-case.dark[data-last] .opt:not(.ok){border-color:var(--line-d);color:var(--on-navy)}
 .slide.L-case.dark[data-last] .vote button.ok,.slide.L-case.dark[data-last] .opt.ok{background:var(--good-d);border-color:var(--good-d);color:var(--navy)}
 .slide.L-case[data-last] .opt.ok::before{color:inherit}
+/* the 4:3 tablet: the body type is already at its 22 px floor there, so a case's and a worked example's words column gives
+   its spacing instead, and a case's words never scroll (IGF M02 s03, s04, M05 s09) */
+@media (max-aspect-ratio:7/5) and (min-aspect-ratio:1/1){
+  .L-case .words{gap:.3em;line-height:1.2}
+  .L-case .words:has(>.answer.why){gap:.25em}
+  .L-case h2{margin-bottom:.15em}
+  .L-case .claim{font-size:calc(var(--fs-h) * .85)}
+  .L-case .facts>li{padding:.12em 0}
+  .L-case .vote,.L-case .opts{gap:5px}
+  .L-case .vote button,.L-case .opt{min-height:44px;padding:.05em .8em}
+  .L-case .answer{padding-top:.15em}
+  .L-case:not(.solo) .words>.answer{padding-bottom:0}
+  .L-case .answer .rv{padding:.12em 0}
+  .L-steps .steps{gap:.3em;font-size:1.05em}
+  .L-steps .steps>li{padding-bottom:.25em}
+  .L-steps .words{gap:.4em}
+  .L-steps .answer{padding-top:.3em}
+}
+/* a case that carries more than a slide's 35 words (deck_render CASE_TIGHT: a claim, the question, the vote or the choices,
+   then the slide's facts and the approved reveal as up to six lines): the claim is a step smaller and runs the column's
+   width, the question and the answer lines are set at the body size, the answer lines close together - so the words column
+   holds 54 words at 1024x768, 1280x720, 1280x800 and 1920x1080 and never scrolls (IGF M05 s09, M08 s01d, M10 s01f, M14 s03c) */
+.L-case.tight .claim{font-size:calc(var(--fs-h) * .78);max-width:none;line-height:1.1}
+.L-case.tight .ask{font-size:var(--fs);line-height:1.22}
+.L-case.tight h2{margin-bottom:.15em}
+.L-case.tight .words{gap:.3em}
+.L-case.tight .words>.answer{padding-top:.1em;padding-bottom:0}
+.L-case.tight .answer:not(.why) .rt{font-size:1em;line-height:1.2}
+.L-case.tight .answer .rv{padding:.12em 0}
+.L-case.tight .facts>li{padding:.12em 0}
+.L-case.tight .vote,.L-case.tight .opts{gap:5px}
+.L-case.tight .vote button,.L-case.tight .opt{min-height:44px;padding:.05em .8em;line-height:1.15}      /* 44 px is the tap target's floor */
+.L-case.tight .opt::before{font-size:1.15em}
+/* a table of more than 45 words (deck_render TABLE_TIGHT): the rows close together, so 4-5 rows of three cells hold at 1024x768 (IGF M12 s01d) */
+.L-table.tight .tbl{line-height:1.15}
+.L-table.tight .tbl th,.L-table.tight .tbl td{padding:.14em .9em .14em 0}
+.L-table.tight .words{gap:.25em}
+.L-table.tight .answer{padding-top:.2em}
 .vote,.opts{display:flex;gap:12px;flex-wrap:wrap}
 .opts{flex-direction:column;align-items:stretch;max-width:34em}
 .vote button,.opt{min-height:56px;min-width:150px;padding:.4em 1.1em;border:2px solid var(--navy);border-radius:var(--r-s);background:transparent;
@@ -407,12 +477,21 @@ body.dark-active #counter b{color:var(--navy)}
 .answer p{margin:0 0 .3em}
 /* an answer as short lines: one a sentence, a label apart where the line has one (the separator's words stay in the
    page, unseen, so the approved words are unchanged) */
+.answer{--lc:fit-content(7.5em)}         /* the widest label's width, a longer one wraps */
 .answer .rvs{margin:0}
-.answer .rv{display:grid;grid-template-columns:5.6em minmax(0,1fr);column-gap:.8em;padding:.28em 0;border-top:var(--hair)}
+.answer .rv{display:grid;grid-template-columns:var(--lc) minmax(0,1fr);column-gap:.8em;padding:.28em 0;border-top:var(--hair)}
+/* one label column for the whole answer, so every line's text starts at the same x whatever its label (a line with none
+   has the check mark in the column; where subgrid is missing each line sizes its own column, as before) */
+@supports (grid-template-columns:subgrid){
+  .answer{display:grid;grid-template-columns:var(--lc) minmax(0,1fr);column-gap:.8em;align-content:start}
+  .answer>*{grid-column:1/-1}
+  .answer .rvs{display:contents}
+  .answer .rv{grid-column:1/-1;grid-template-columns:subgrid}
+}
 .dark .answer .rv{border-top-color:var(--line-d)}
 .answer .rvs:first-child .rv:first-child{border-top:0}
-.answer .rv>.rt{grid-column:2}
-.answer .rv:not(:has(.rl))::before{content:"\2713";grid-column:1;justify-self:end;font-weight:800}
+.answer .rv>.rt{grid-column:2;align-self:baseline}      /* the text on its label's (or its check mark's) baseline: alone in the row they sat at its top, the label above its line */
+.answer .rv:not(:has(.rl))::before{content:"\2713";grid-column:1;justify-self:end;align-self:baseline;font-weight:800}
 .answer .rl{grid-column:1;align-self:baseline;font-size:.72em;letter-spacing:.12em;text-transform:uppercase;font-weight:800}
 .answer .sep{display:none}
 .slide[data-last] .vote button.ok,.slide[data-last] .opt.ok{background:var(--good);border-color:var(--good);color:var(--white)}
@@ -431,9 +510,12 @@ body.dark-active #counter b{color:var(--navy)}
 .L-task{--pw:40vw;grid-template-rows:auto auto auto minmax(0,1fr);grid-template-areas:"kick pic" "code pic" "head pic" "body pic"}
 .L-task[data-side="left"]{grid-template-areas:"pic kick" "pic code" "pic head" "pic body"}
 .L-task.solo,.L-task.solo[data-side="left"]{grid-template-columns:minmax(0,1fr);grid-template-areas:"kick" "code" "head" "body"}   /* a room activity with no picture: its words take the width */
-.L-task .code{grid-area:code;margin:0 0 .08em;font-size:clamp(64px,13vmin,170px);line-height:1.2;font-weight:800;color:var(--steel);letter-spacing:-.03em}
+.L-task .code{grid-area:code;margin:0 0 .16em;font-size:clamp(64px,13vmin,170px);line-height:1.2;font-weight:800;color:var(--steel);letter-spacing:-.03em}
 .dark.L-task .code{color:var(--blue)}
-.L-task h2{margin-bottom:.35em;font-size:calc(var(--fs-h) * .85)}
+/* the code is a decoration: on a short screen it gives its room to the steps, which are what the slide is for */
+@media (min-height:781px) and (max-height:860px){.L-task .code{font-size:clamp(48px,8vmin,170px)}}      /* the tablet's 1280 x 800: room for the larger band */
+@media (max-height:780px){.L-task .code{font-size:clamp(32px,4.6vmin,170px)}}      /* line height and gap stay: less and its text box runs into the title */
+.L-task h2{margin-bottom:.35em}      /* (its size is set with the case's, above) */
 /* the meta row: time, group, place, what to hand in - small labels beside their values, between two rules */
 .L-task .meta{display:flex;flex-wrap:wrap;margin:0;font-size:var(--fs-s);font-weight:700;color:var(--navy);border-top:var(--rule);
   border-bottom:var(--hair)}
@@ -450,35 +532,45 @@ body.dark-active #counter b{color:var(--navy)}
 .dark.L-task .roles{color:var(--on-navy)}
 /* the steps spread over the full height between the meta row and the band */
 .L-task .words{gap:.5em}
+.L-task .words>.steps{font-size:.94em}      /* a little under the body size: the band and the safety line under the steps are set near it */
 /* the picture on the right carries the slide controls (about 480 px wide): where its column is at least that wide, the
    words may run down to the foot; a narrower column keeps the foot clear */
 .L-task.side[data-side="right"]{--pad-b:clamp(24px,calc((480px - var(--pw) - var(--pad-x)) * 100),clamp(84px,10.5vh,112px))}
+/* a 4:3 screen has no height to give away: the controls are 452 px wide with the margin (6 buttons, the counter, the gaps), and the
+   words stop a column gap short of the picture, so they keep the foot clear only where their right edge is past the controls' left */
+@media (max-aspect-ratio:7/5){.L-task.side[data-side="right"]{--pad-b:clamp(24px,calc((460px - var(--pw) - var(--pad-x) - var(--gap)) * 100),clamp(84px,10.5vh,112px))}}
 /* a 4:3 screen: the steps a little smaller, so a task's whole sheet fits beside its picture */
-@media (max-aspect-ratio:7/5){.L-task .words>.steps{font-size:.88em}.L-task .words{gap:.35em}}
+@media (max-aspect-ratio:7/5){.L-task .words>.steps{font-size:.88em}.L-task .words{gap:.35em}.L-task .tband p.done{-webkit-line-clamp:3;line-clamp:3}}
 /* ... and on a short screen (1280 x 720) a task's picture column stays narrow, the words wide */
-@media (max-height:760px) and (min-aspect-ratio:7/5){.L-task.side.fit[data-share="third"]{--pw-hi:38vw}.L-task .words>.steps{font-size:.94em}}
+@media (max-height:760px) and (min-aspect-ratio:7/5){.L-task .words>.steps{font-size:.94em}}
 .L-task .words>*{flex:0 0 auto}         /* nothing is squeezed: a long field is shortened by its own line count */
-.L-task .words>.steps{flex:1 0 auto;display:flex;flex-direction:column;gap:.3em}
+.L-task .words>.steps{flex:0 0 auto;display:flex;flex-direction:column;gap:.5em}
+@media (max-aspect-ratio:7/5){.L-task .words>.steps{gap:.3em}}
 .L-task .words>.steps>li{flex:none}
-.L-task .words>.steps>li{margin-top:auto}
-.L-task .words>.steps::after{content:"";margin-top:auto}
+.L-task .words>.intro{margin:0;max-width:none;font-size:var(--fs);line-height:1.3}
+.L-task .words>.intro+.steps{margin-top:.9em}                   /* a fixed, larger gap between the lead lines and the list */
 .L-task .words>.steps>li{max-width:none;line-height:1.28;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
   line-clamp:3;overflow:hidden}
+.L-task .words:not(:has(>.tband,>.safety))>.steps>li{-webkit-line-clamp:6;line-clamp:6}     /* nothing stands under the steps: they are read whole */
 .L-task .words>.steps.before{flex:0 1 auto;font-size:var(--fs)}     /* what the set covers, at reading size */
-/* the bottom band: one line - what fails it (each critical item by its short name, hazard colour) or when it is done */
-.L-task .tband{border-top:var(--rule);padding-top:.45em;font-size:var(--fs-s);line-height:1.3}
+/* the bottom band: what fails it (each critical item by its short name, hazard colour) or when it is done, and the safety
+   line - set near the steps' size, the labels never under 16 px: they are what a trainee must not miss */
+.L-task{--fs-band:max(18px,calc(var(--fs) * .9))}
+.L-task .tband{border-top:var(--rule);padding-top:.7em;font-size:var(--fs-band);line-height:1.3}
 .L-task .tband p{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
-.L-task .tband b{margin-right:.4em;font-size:max(12.5px,.72em);letter-spacing:.13em;text-transform:uppercase;color:var(--steel)}
+.L-task .tband b{margin-right:.5em;font-size:max(16px,.8em);letter-spacing:.12em;text-transform:uppercase;color:var(--steel)}
 .L-task .tband .fails b{color:var(--warn)}
 .L-task .tband .fails span+span::before{content:"\00b7";margin:0 .5em;color:var(--warn);font-weight:800}
 .dark.L-task .tband{border-top-color:var(--blue)}
 .dark.L-task .tband b{color:var(--on-navy)}
 .dark.L-task .tband .fails b,.dark.L-task .tband .fails span+span::before{color:var(--warn-d)}
 /* the safety line in the amber wash */
-.L-task .safety{margin:0;padding:.4em .8em;font-size:var(--fs-s);line-height:1.28;background:var(--amber-wash-l);color:var(--amber-ink);
+.L-task .safety{margin:.2em 0 0;padding:.55em .9em;font-size:var(--fs-band);line-height:1.28;background:var(--amber-wash-l);color:var(--amber-ink);
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
-.L-task .safety>b{font-size:max(12.5px,.74em);letter-spacing:.13em;text-transform:uppercase;margin-right:.6em}
+.L-task .safety>b{font-size:max(16px,.8em);letter-spacing:.12em;text-transform:uppercase;margin-right:.6em}
 .dark.L-task .safety{background:var(--amber-wash-d);color:var(--amber)}
+/* On a 4:3 screen the band and the safety line stay at 17 px (labels 16 px), so a full activity sheet fits without scrolling */
+@media (max-aspect-ratio:7/5){.L-task{--fs-band:max(17px,calc(var(--fs) * .77))}.L-task .tband{padding-top:.5em}.L-task .safety{padding:.4em .8em}}
 .L-task .pic.tablet{background:none;display:grid;place-items:center}     /* the tablet stands on the slide's own ground */
 .L-task .pic.tablet img{width:74%;height:auto;object-fit:contain}
 .act-now{margin:0}
@@ -494,7 +586,10 @@ body.dark-active #counter b{color:var(--navy)}
 .L-recap .steps>li{max-width:none;padding:.7em 0 0;border-top:var(--rule);font-weight:500}
 .L-recap .steps>li::before{position:static;display:block;margin-bottom:.1em;font-size:1.4em;line-height:1;letter-spacing:-.02em}
 .dark.L-recap .steps>li{border-top-color:var(--blue)}
+.dark.L-recap .asks{color:var(--white)}
 .L-recap .words{justify-content:flex-start;padding-top:3vh}
+/* the rows share the height under the title (the free space between and around them), so a tall screen is filled, not a huddle at the top */
+.L-recap .steps{flex:1 1 auto;min-height:0;align-content:space-evenly}
 
 /* ------------------------------------------------------------------ dense: more words than the layout holds */
 .slide.dense{--fs:clamp(22px,2.45vmin,30px);--fs-lead:clamp(22px,2.8vmin,34px);--fs-h:clamp(28px,4.2vmin,52px)}
@@ -508,6 +603,7 @@ body.dark-active #counter b{color:var(--navy)}
     grid-template-areas:"kick" "head" "pic" "code" "body"}
   #stage .slide:not(.L-photo-full):not([data-share="most"]) .pic{margin:0 calc(-1 * var(--pad-x));height:42vh}
   .cols{grid-template-columns:1fr}
+  .col+.col{margin-top:var(--gap)}
 }
 
 /* ------------------------------------------------------------------ a 3D scene's Full screen (gb_deck.js)
@@ -515,9 +611,10 @@ body.dark-active #counter b{color:var(--navy)}
    corner the engine finds free. A label is a button for its part: a 44 px tap area around it, the words unchanged. */
 .gb-fs3d{position:relative}
 .gb-fs3d-btn{position:absolute;bottom:8px;right:8px;z-index:6;width:44px;height:44px;padding:9px;border:0;
-  border-radius:10px;background:var(--navy);color:var(--white);cursor:pointer;opacity:.88;
+  border-radius:2px;background:var(--paper);color:var(--ink);cursor:pointer;
   display:flex;align-items:center;justify-content:center}
 .gb-fs3d-btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.gb-fs3d-btn .fsw{display:none}
 .gb-fs3d-btn:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .gb-fs3d.gb-fs3d-on{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;background:var(--navy);
   display:flex;flex-direction:column}

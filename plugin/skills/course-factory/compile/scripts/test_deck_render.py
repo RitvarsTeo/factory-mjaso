@@ -1,6 +1,7 @@
 """deck_render.py: the approved layout library, the writer's choice and settings drawn exactly, an unapproved layout
 never drawn, the markup contract the deck engine, the editor and the checks read, and the variety notes.
 No browser, no build: plain dicts in, HTML out (well under a second)."""
+import html
 import json
 import os
 import re
@@ -43,7 +44,84 @@ def tag(out):
     return re.match(r"<section ([^>]*)>", out).group(1)
 
 
+LINES_JS = r"""
+const fs = require('fs'), a = process.argv.slice(-2), out = [];
+for (const [f, re, end] of [[a[0], /    function lines\(n\) \{[\s\S]*?\n    \}\n/, 'lines'], [a[1], /    fig\.onstep = function \(n\) \{[\s\S]*?\n    \};\n/, 'fig.onstep']]) {
+  const src = fs.readFileSync(f, 'utf8').replace(/\r/g, '').match(re)[0], steps = [{ line: 1 }, { line: 2 }, { line: 3 }];
+  const els = [1, 2, 3, 4].map((i) => { const c = new Set(); return { i, c, getAttribute: () => String(i), classList: { add: (x) => c.add(x), remove: (...x) => x.forEach((y) => c.delete(y)) } }; });
+  const slide = { querySelectorAll: () => els, querySelector: (s) => els.find((e) => s.includes('.cur') ? e.c.has('cur') : s.includes('"' + e.i + '"')) || null };
+  const fn = new Function('slide', 'S', 'fig', src + ';return ' + end)(slide, { steps: () => steps }, { spec: { steps } });
+  for (let k = 0; k < 6; k++) {
+    els.forEach((e, j) => { e.c.clear(); if (j === k) { e.c.add('cur'); } if (j < k) { e.c.add('lit'); } });      // what the deck's own stops say
+    fn(Math.min(k, 2)); out.push(els.map((e) => e.c.has('cur') ? 'C' : e.c.has('lit') ? 'L' : '-').join(''));
+  }
+}
+console.log(out.join(' '));
+"""
+
+
+def lines_part():
+    """three steps, four lines: the line no step names has its turn and stays lit after it"""
+    import subprocess
+    skills = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    try:
+        r = subprocess.run(["node", "-e", LINES_JS, "--", os.path.join(skills, "course-visuals", "kit3d", "kit3d.js"),
+                            os.path.join(skills, "course-visuals", "n2d", "n2d.js")], capture_output=True, text=True)
+    except OSError:
+        print("  (no node: the lines beside a stepped figure were not checked)")
+        return
+    check("a line no step of the 3D scene or the 2D figure names keeps its turn and stays lit to the last stop",
+          r.stdout.split() == ["C---", "LC--", "LLC-", "LLLC", "LLCL", "LLCL"] * 2, r.stdout + r.stderr)
+
+
+def drill_part():
+    """a quick-fire drill opens with its prompts only; each Next shows one answer"""
+    ls = lines("Tank dry? | No", "Who is told? | The Master", "Gas in the mask? | Seal leaks")
+    look = lambda out: re.findall(r'data-i="(\d)".*?class="(?:lt-v )?reveal" data-k="(\d)">([^<]+)<', out)
+    want = [("1", "1", "No"), ("2", "2", "The Master"), ("3", "3", "Seal leaks")]
+    for lay, fig in (("steps", IMG), ("steps", None), ("table", IMG), ("table", None)):
+        out, drawn, _ = dr.render(slide(layout=lay, fig=fig, is_photo=bool(fig), aspect=1.5, lines=ls, drill="quick-fire"))
+        check("a quick-fire drill (%s, %s) hides each answer until its own Next, its prompts stand from the start" % (lay, "photo" if fig else "no picture"),
+              look(out) == want and 'data-drill="quick-fire"' in out and not re.search(r'<(?:li|p|tr)[^>]*data-k', out) and "<th>" not in out, out)
+    whole, _, _ = dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1.5, lines=ls))
+    check("the same lines without the drill open whole, and a drill with no answers says so", " data-k=" not in whole
+          and any("prompt | answer" in n for n in dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1.5, lines=lines("A", "B"), drill="quick-fire"))[2]))
+
+
+def degree_part():
+    """an angle stands whole as the big number, and the bar after it is not drawn"""
+    out, _, _ = dr.render(slide(layout="number", fig=IMG, is_photo=True, aspect=1.5, lines=lines("90° | water spray can bend the flame")))
+    big, lead = re.search(r'<p class="big".*?</p>', out).group(0), re.search(r'<p class="lead".*?</p>', out).group(0)
+    check("90° stands whole, its words follow with no bar and no dash", re.sub("<[^>]+>", "", big) == "90°"
+          and lead.endswith('<span class="said">90° <span class="lt-sep">| </span></span>water spray can bend the flame</p>'), (big, lead))
+    top = lambda x: re.search(r'<p class="big"[^>]*>(.*?)</p>', dr.render(slide(layout="number", fig=IMG, is_photo=True, aspect=1.5, lines=lines(x)))[0]).group(1)
+    got = [top(x) for x in ("90° | bends the flame", "90°", "90°-120° | the arc", "45 °C at most", "20-80 % open")]
+    check("the ring of an angle is as large as its figure, a range of angles is one value, a unit stays small",
+          got == ["90°", "90°", "90°-120°", "45<small>°C</small>", "20-80<small>%</small>"], got)
+    # every way a line that starts with a number meets a bar, through the build's own check of a finished page
+    import tempfile
+    import compile_module as cm
+    said = lambda x: " ".join(html.unescape(re.sub("<[^>]+>", "", x)).split())
+    d = tempfile.mkdtemp(prefix="bars_")
+    os.makedirs(os.path.join(d, "presentation"))
+    for lay, xs in (("number", ["90° | water spray can bend the flame", "1 Isolate the fuel source first"]), ("number", ["600 m3 | vapour from 1 m3 of LNG", "Venting | avoided"]),
+                    ("number", ["10 m | the longest walk to an extinguisher", "At least 2 | portable extinguishers"]), ("number", ["2 | gastight doors in the airlock"]),
+                    ("case", ["1 | vapour escapes heavily", "2 | a deck light fails: report it", "Alongside | alert the terminal"]),
+                    ("pins", ["1 | the relief valve", "2 | the vent mast"]),
+                    ("figure-stage", ["1 Leak | LPG vapour is heavier than air", "2 Heavy vapour may accumulate on deck", "3 Travels far | to a point of ignition"])):
+        out, drawn, _ = dr.render(slide(layout=lay, fig=IMG, is_photo=True, aspect=1.5, lines=lines(*xs), **(dict(ask="Your order?", reveal="The leak first", reveal_lines=["The leak first"]) if lay == "case" else {}),
+                                        spots={1: (300, 300), 2: (600, 400)} if lay == "pins" else None, px_w=1600))
+        with open(os.path.join(d, "presentation", "index.html"), "w", encoding="utf-8") as f:
+            f.write("<html><body>%s</body></html>" % out)
+        bars = cm.bare_bars(d)
+        check("a %s slide of \"%s\" has no bar on its page, and every word is kept" % (lay, xs[0]), drawn == lay and not bars and all(x in said(out) for x in xs), bars or said(out))
+    check("a temperature keeps its scale", dr.first_number([(1, "35 °C at most")]) == ("35", "°C"), dr.first_number([(1, "35 °C at most")]))
+
+
 def main():
+    drill_part()
+    degree_part()
+    lines_part()
     few = lines("Filled to the top less a margin", "Room to expand")
     lots = lines(*(["A line of about nine words that says one thing"] * 8))
 
@@ -98,8 +176,8 @@ def main():
           in st_out and re.search(r"\.lt-sep\{display:none\}", css) and '.lt-v::before{content:"\\2013"' in css, st_out[-600:])
     sc_out, _, _ = dr.render(slide(layout="task", kind="task-slide", lines=lines("Alone on the tablet: isolation."),
                                    task=dict(task, pic=IMG, tablet=True, before=["What proves dead", "The insulation test"])))
-    check("a task slide with few words is set larger (.grow), and what the set covers reads at body size, not small "
-          "(SCMA M01 SC1: 'too small text')", " grow" in tag(sc_out)
+    check("a task slide is one body size - few words are not set larger (no .grow), and what the set covers reads at body "
+          "size, not small (SCMA M01 SC1: 'too small text')", " grow" not in tag(sc_out) and " dense" not in tag(sc_out)
           and re.search(r"\.L-task \.words>\.steps\.before\{[^}]*font-size:var\(--fs\)", css), tag(sc_out))
     # M01 a01: the deck showed the title, the minutes and the steps - the roles, the safety, what fails it and what to hand
     # in were in the script and dropped
@@ -171,51 +249,49 @@ def main():
     check("task: long fields are clamped by the layout, never spill (deck.css line-clamp on the roles, the band, the safety)",
           re.search(r"\.L-task \.roles\{[^}]*-webkit-line-clamp", css) and re.search(r"\.L-task \.tband p\{[^}]*-webkit-line-clamp", css)
           and re.search(r"\.L-task \.safety\{[^}]*-webkit-line-clamp", css))
-    check("task: the steps spread over the full height", re.search(r"\.L-task \.words>\.steps\{[^}]*flex:1", css)
-          and re.search(r"\.L-task \.words>\.steps>li\{margin-top:auto\}", css))
+    check("task: the lists keep their own height (no stretching; test_task_slide_rhythm.py measures the gaps)",
+          re.search(r"\.L-task \.words>\.steps\{flex:0 0 auto", css) and not re.search(r"\.steps>li\{margin-top:auto\}", css))
 
     # one source photograph fits every screen: beside the words it fills its column's full height round its focus point
-    # (SCMA M01 s05 and a01: a photo in the top half, Navy below), the column as wide as the photo's shape and the share allow
-    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=1.33, share="third",
+    # (SCMA M01 s05 and a01: a photo in the top half, Navy below); the column is one of three fixed widths
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=1.0, share="third",
                                 lines=lines("50 V | 1 MOhm", "500 V | 0.3 MOhm")))
-    check("a photo beside the words: the section is .fit with the photo's shape (--par), the picture .keep",
-          "fit" in tag(out).split('"')[1].split() and "--par:1.3300" in tag(out) and 'class="pic photo keep"' in out, out[:500])
+    check("a photo beside the words: the picture .keep, in a share's column (.fit only narrows it on a 4:3 tablet)",
+          "fit" in tag(out).split('"')[1].split() and "--par:1.0000" in tag(out) and 'class="pic photo keep"' in out
+          and 'data-share="third"' in tag(out), out[:500])
     keep = re.search(r"\.pic\.keep>img\{([^}]*)\}", css)
     check("deck.css: a .keep photo fills its whole column (100 % by 100 %, cover) - never a band of Navy under it",
           keep and "width:100%" in keep.group(1) and "height:100%" in keep.group(1) and "object-fit:cover" in keep.group(1),
           keep and keep.group(1))
-    bounds = {k: tuple(float(x) for x in re.search(r'\.side\.fit\[data-share="%s"\]\{--pw-lo:([\d.]+)vw;--pw-hi:([\d.]+)vw\}' % k, css).groups())
-              for k in ("third", "half", "most")}
-    check("deck.css's column bounds are deck_render.FIT_BOUNDS", bounds == {k: tuple(map(float, v)) for k, v in dr.FIT_BOUNDS.items()},
-          bounds)
-
-    four3 = re.search(r"@media \(max-aspect-ratio:7/5\)\{\s*\.side\.fit\[data-share\]\{--pw:clamp\(var\(--pw-lo\),calc\(100vh \* var\(--par\) \* ([\d.]+)\)", css)
-    b43 = {k: tuple(float(x) for x in re.findall(r'\.side\.fit\[data-share="%s"\]\{--pw-lo:([\d.]+)vw;--pw-hi:([\d.]+)vw\}' % k, css)[1])
+    widths = {k: float(re.search(r'\.side\[data-share="%s"\]\{--pw:([\d.]+)vw\}' % k, css).group(1)) for k in ("third", "half", "most")}
+    check("deck.css's three column widths are deck_render.SHARE_VW; outside a 4:3 screen nothing makes a column follow its photo",
+          widths == {k: float(v) for k, v in dr.SHARE_VW.items()} and ".fit" not in css.split("@media (max-aspect-ratio:7/5){")[0].split("/* ... and there")[0].replace(".side.fit[data-share]", ""), widths)
+    four3 = re.search(r"@media \(max-aspect-ratio:7/5\)\{\s*\.side\.fit\[data-fit\]\{--pw:clamp\(var\(--pw-lo\),calc\(100vh \* var\(--par\) \* ([\d.]+)\)", css)
+    b43 = {k: tuple(float(x) for x in re.findall(r'\.side\.fit\[data-fit="%s"\]\{--pw-lo:([\d.]+)vw;--pw-hi:([\d.]+)vw\}' % k, css)[0])
            for k in ("third", "half", "most")}
     check("... and on a 4:3 screen the lean column (FIT_LEAN, FIT_BOUNDS_43), the words first",
           four3 and float(four3.group(1)) == dr.FIT_LEAN and b43 == {k: tuple(map(float, v)) for k, v in dr.FIT_BOUNDS_43.items()},
           (four3 and four3.group(0), b43))
-
-    def shown(ar, share, W, H):
-        """the share of a photo a .fit column shows at a W x H screen (the CSS above, in numbers)"""
-        lean = W / float(H) <= 1.4
-        lo, hi = (dr.FIT_BOUNDS_43 if lean else dr.FIT_BOUNDS)[share]
-        w = min(max(lo * W / 100.0, H * ar * (dr.FIT_LEAN if lean else 1)), hi * W / 100.0)
-        return min(w / H, ar) / max(w / H, ar)
-    screens = ((1280, 800), (1024, 768), (1280, 720), (1920, 1080))
-    worst = min(shown(ar, sh, W, H) for W, H in screens for sh, ars in
-                (("half", (0.6, 0.75, 1.0, 1.33, 1.5, 1.78)), ("most", (0.6, 1.0, 1.39, 1.78)), ("third", (0.6, 0.78, 1.0, 1.33)))
-                for ar in ars)
-    check("... a photo 3:5 to 16:9 (to 4:3 in a third) shows at least the focus floor at every screen size - no crop by hand",
-          worst >= dr.FOCUS_SHOWN, worst)
+    check("a table never runs past its column over the photograph (SCMA M02 s14, M03 s21, s28): the words column is never "
+          "narrower than its longest word, so the picture gives way and no cell breaks a word (3.1.2)",
+          re.search(r"\.L-table \.words\{[^}]*min-width:0", css) and re.search(r"\.L-table \.tbl\{max-width:100%\}", css)
+          and re.search(r"\.L-table\.side\{grid-template-columns:minmax\(min-content,1fr\) minmax\(0,var\(--pw\)\)\}", css)
+          and re.search(r"\.L-table \.tbl th,\.L-table \.tbl td\{overflow-wrap:normal;word-break:normal", css)
+          and "overflow-wrap:anywhere" not in css)
+    case43 = {k: re.search(r'\.L-case\.side\.fit\[data-fit%s\]:has\(\.opts\)\{--pw:clamp\(([\d.]+)vw,calc\(100vh \* var\(--par\) \* \.42\),[\d.]+vw\)\}' % ("" if k == "half" else '="%s"' % k), css)
+              for k in ("third", "half", "most")}
+    check("a case with choices on a 4:3 screen: the share still sets the picture's width (third < half < most), never one width for all",
+          all(case43.values()) and float(case43["third"].group(1)) < float(case43["half"].group(1)) < float(case43["most"].group(1)),
+          {k: v and v.group(1) for k, v in case43.items()})
     # pins: M01 s13 showed 76 % and s02's pin 1 sat on blank wall - the generic ".pic>div" rule made the pin box the
     # column's shape, so the pins (in % of the box) left their parts
     pinrule = re.search(r"\.L-pins \.pic>\.pinbox\{([^}]*)\}", css)
     check("pins: the pin box keeps the photo's own shape over the generic .pic>div rule (higher specificity), covering the "
           "column no further than the pins' span allows",
           pinrule and "aspect-ratio:var(--ar" in pinrule.group(1) and "height:auto" in pinrule.group(1)
-          and "max(100cqw,calc(100cqh * var(--ar,1.3333)))" in pinrule.group(1) and "calc(100cqw / var(--sx,1))" in pinrule.group(1)
-          and "calc(100cqh * var(--ar,1.3333) / var(--sy,1))" in pinrule.group(1), pinrule and pinrule.group(1))
+          and "--ph:calc(100cqh - var(--rs))" in pinrule.group(1)       # the column above the page buttons (--rs, a right-hand picture)
+          and "max(100cqw,calc(var(--ph) * var(--ar,1.3333)))" in pinrule.group(1) and "calc(100cqw / var(--sx,1))" in pinrule.group(1)
+          and "calc(var(--ph) * var(--ar,1.3333) / var(--sy,1))" in pinrule.group(1), pinrule and pinrule.group(1))
     out, _, _ = dr.render(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, spots={1: (300, 400), 2: (1500, 600)}, px_w=1800,
                                 lines=lines("Hose", "Valve")))
     m = re.search(r'class="pinbox" style="--ar:1.5000;--sx:([\d.]+);--sy:([\d.]+);--fx:([\d.]+);--fy:([\d.]+)"', out)
@@ -237,11 +313,34 @@ def main():
                        ("section", {"fig": IMG, "is_photo": True, "aspect": 1.3, "share": "most"})):
         out, got, _ = dr.render(slide(layout=lay, lines=lines("CAT IV 300 V", "CAT III 600 V"), ask="Which do you stop?",
                                       reveal="CAT IV 300 V - stop.", reveal_lines=["CAT IV 300 V - stop."], **extra))
-        check("%s: its ask and its reveal are on the slide, the ask after the lines, the answer the last stop" % lay,
-              # the ask follows the stepped lines; under compare's pictures and beside a number the lines do not step
-              got == lay and 'data-script-field="ask" data-k="%d"' % (0 if lay in ("compare", "number") else 2) in out
-              and re.search(r'class="answer (over )?reveal" data-k="%d"' % (1 if lay in ("compare", "number") else 3), out)
-              and 'data-script-field="reveal"' in out, out[-700:])
+        check("%s: its ask and its reveal are on the slide with the lines, the answer the next stop - two stops" % lay,
+              got == lay and 'data-script-field="ask" data-k="0"' in out
+              and re.search(r'class="answer (over )?reveal" data-k="1"', out)
+              and 'data-script-field="reveal"' in out and sorted(set(re.findall(r'data-k="(\d+)"', out))) == ["0", "1"], out[-700:])
+    # a slide opens whole: a plain list is one stop, an ask and its reveal two (fewer-clicks rule)
+    for lay, extra in (("steps", {"fig": IMG, "is_photo": True, "aspect": 1.3}), ("table", {"fig": IMG, "is_photo": True, "aspect": 1.3}),
+                       ("recap", {}), ("band", {"fig": IMG, "is_photo": True, "aspect": 2.6}), ("section", {"fig": IMG, "is_photo": True, "aspect": 1.3})):
+        ls = lines("Alpha | one", "Bravo | two", "Charlie | three", "Delta | four", "Echo | five", "Foxtrot | six")
+        out, _, _ = dr.render(slide(layout=lay, lines=ls, recap=lay == "recap", **extra))
+        check("%s: a plain list of six lines shows whole - no stop at all, one view" % lay, "data-k=" not in out, out[:400])
+    out, _, _ = dr.render(slide(layout="case", lines=lines("A", "B", "C", "D"), ask="Which?", reveal="B.", reveal_lines=["B."]))
+    check("case: facts shown at once, the question, then the answer on one Next",
+          sorted(set(re.findall(r'data-k="(\d+)"', out))) == ["0", "1"] and 'class="facts"' in out, out)
+    LINED = SVG + '<script type="application/json" id="n2-s05">{"steps":[{"line":1},{"line":2},{"line":3}]}</script>'
+    out, _, _ = dr.render(slide(layout="steps", fig=LINED, fig_walks=True, lines=lines("One", "Two", "Three"), ask="Why?",
+                                reveal="Because.", reveal_lines=["Because."]))
+    check("a drawing that lights its lines beside a question: a stop a line, the question, its answer",
+          sorted(set(re.findall(r'data-k="(\d+)"', out))) == ["0", "1", "2", "3", "4"], out)
+    out, _, _ = dr.render(slide(layout="steps", fig=LINED, fig_walks=True, lines=lines("1", "2", "3", "4", "5"), ask="Name each part."))
+    check("five lines a drawing lights beside a question, no answer: a stop a line and the question (GB M17 s07)",
+          sorted(set(re.findall(r'data-k="(\d+)"', out))) == ["0", "1", "2", "3", "4", "5"], out)
+    out, _, notes = dr.render(slide(layout="steps", fig=LINED, fig_walks=True, lines=lines("1", "2", "3", "4", "5", "6", "7"), ask="Why?",
+                                    reveal="Because.", reveal_lines=["Because."]))
+    check("... but past six lines the lines show whole and only the answer is a Next",
+          sorted(set(re.findall(r'data-k="(\d+)"', out))) == ["0", "1"], out)
+    out, _, notes = dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1.3, build=True, lines=lines("1", "2", "3", "4", "5", "6", "7")))
+    check("the writer's \"build\" steps a list one line a stop - and a note says it is too many Nexts",
+          len(set(re.findall(r'data-k="(\d+)"', out))) == 7 and any("Nexts" in x for x in notes), (out[:300], notes))
     # M01 s19: "Next walks its lines twice" - the answer's lines carried data-i 0.., so a figure step lighting line 1 lit an
     # answer line too, and n2d_check counted them as slide lines
     out, _, _ = dr.render(slide(layout="steps", fig=SVG, fig_walks=True, lines=lines("One", "Two", "Three"), ask="PI?",
@@ -273,6 +372,20 @@ def main():
     check("a proposal waiting for the owners is refused as such", probs and "waiting for the owners' approval" in probs[0], probs)
     probs = dr.check(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, lines=few))
     check("a layout without what it needs (pins with no spots) is a must-fix", probs and "needs" in probs[0], probs)
+    c = slide(layout="photo-full", fig=SVG, fig_ar=1.4, lines=few)
+    out, lay, notes = dr.render(c)
+    check("photo-full on an idea slide whose picture is a drawing is no must-fix: the drawing is kept and drawn as figure-stage, said",
+          dr.check(c) == [] and lay == "figure-stage" and SVG in out and any("photo-full needs a photograph" in x for x in notes), (dr.check(c), lay, notes))
+    check("... and with no picture at all, photo-full still needs a photograph",
+          dr.check(slide(layout="photo-full", lines=few)) and "photograph" in dr.check(slide(layout="photo-full", lines=few))[0])
+    c = slide(layout="pins", fig=SVG, fig_ar=1.4, lines=few)
+    out, lay, _ = dr.render(c)
+    check("pins on a 3D scene or a drawing: kept, drawn beside the words as a section slide", dr.check(c) == [] and lay == "section", (dr.check(c), lay))
+    scene = '<div class="fill fig kit3d-fig" data-3d-box><div class="kit3d-stage" data-stage data-3d data-kit3d="#k3-s02"></div></div>'
+    c3 = [slide(layout=x, fig=scene, is_photo=False, is_3d=True, fig_ar=1.4, lines=few, spots={"1": [10, 10]}) for x in ("photo-full", "pins")]
+    got = [(dr.check(c), dr.render(c)[1]) for c in c3]
+    check("photo-full and pins on a live 3D scene (not photographable): no must-fix, drawn as figure-stage and section",
+          got == [([], "figure-stage"), ([], "section")], got)
     probs = dr.check(slide(layout="steps", side="up", share="all", tone="grey", fig=IMG, is_photo=True, lines=few))
     check("a setting the layout does not have is a must-fix, each named", len(probs) == 3, probs)
 
@@ -306,13 +419,13 @@ def main():
     check("the picture's side alternates by slide when the writer gave none", 'data-side="right"' in sides[0] and 'data-side="left"' in sides[1], sides)
 
     # the contract the engine, the editor and the checks read
-    out, lay, notes = dr.render(slide(layout="steps", fig=SVG, fig_ar=1.2, lines=lots))
+    out, lay, notes = dr.render(slide(layout="steps", fig=SVG, fig_ar=1.2, build=True, lines=lots))
     t = tag(out)
     check("the section is .slide with its layout class and data-layout", 'class="slide L-steps' in t and 'data-layout="steps"' in t, t)
     check("the cue and the title stay on the section", 'data-cue="Say: the cue."' in t and 'data-title="T"' in t and 'id="s05"' in t, t)
     check("every approved line is marked for the editor and numbered in script order",
           re.findall(r'data-script-field="text" data-i="(\d+)"', out) == [str(i) for i in range(1, 9)], out)
-    check("lines walk on Next: one stop each", re.findall(r'data-k="(\d+)"', out) == [str(i) for i in range(8)], out)
+    check("a \"build\" list walks on Next: one stop each", re.findall(r'data-k="(\d+)"', out) == [str(i) for i in range(8)], out)
     check("the title is marked for the editor", '<h2 data-script-field="title">The fuel tank</h2>' in out)
     check("more words than the layout holds: dense, and a note says how many", " dense" in t and any("80 words" in x for x in notes), (t, notes))
     out, _, _ = dr.render(slide(layout="steps", fig=SVG, fig_ar=1.2, fig_walks=True, lines=lots))
@@ -329,6 +442,20 @@ def main():
     out, _, _ = dr.render(slide(layout="case", claim="Methanol cannot meet the Code.", claim_is=False, lines=lines("False - it can.")))
     check("a claim: its vote, the right one marked, the answer waiting for the last Next",
           'data-v="f" class="ok"' in out and '<div class="answer reveal" data-k="1">' in out and 'data-script-field="claim"' in out, out)
+    out, _, _ = dr.render(slide(layout="case", claim="Methanol cannot meet the Code.", claim_is=False, ask="Why?",
+                                reveal="False - the two codes work together.", reveal_lines=["False - the two codes work together."],
+                                lines=lines("The IGF Code allows it.")))
+    check("a claim with a reveal: the script's reveal is on the slide with the claim's answer, its own words and field",
+          'data-script-field="reveal"' in out and "False - the two codes work together." in re.sub(r"<[^>]+>", "", out)
+          and 'data-script-field="text" data-i="1"' in out and out.count('class="answer reveal"') == 1, out)
+    out, _, _ = dr.render(slide(layout="case", claim="A burning gas leak is put out as soon as possible.", claim_is=False,
+                                ask="True or false: a burning gas leak is put out as soon as possible.", lines=lines("False - fuel first.")))
+    check("a claim whose question says the claim again: the question stays in the page but is marked as said, not shown twice",
+          '<p class="ask said" data-script-field="ask"' in out and "True or false: a burning gas leak" in out, out)
+    out, _, _ = dr.render(slide(layout="case", claim="A burning gas leak is put out as soon as possible.", claim_is=False,
+                                ask="True or false?", lines=lines("False - fuel first.")))
+    check("a claim with its own question (it does not say the claim): the question is shown",
+          '<p class="ask" data-script-field="ask"' in out and "ask said" not in out, out)
     out, _, _ = dr.render(slide(layout="pins", fig=IMG, is_photo=True, aspect=1.5, spots={1: (100, 50), 2: (300, 60)}, px_w=1200,
                                 ask="Name each part.", lines=lines("Hose", "Valve")))
     check("pins: one pin per spot, in percent of the photo (its own pixels over the width they were given in), in a box of "
@@ -348,7 +475,7 @@ def main():
     check("a pin on the photo's edge is kept 3 % inside it", "left:3.00%;top:3.00%" in out and "left:97.00%;top:97.00%" in out, out)
     _, _, notes = dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1, lines=lines(*(["seven words in this one line here"] * 6)) [:6]))
     check("a slide over about 35 words on screen is a note", any("a slide carries about 35" in x for x in notes), notes)
-    out, _, _ = dr.render(slide(layout="number", side="right", share="third", fig=IMG, is_photo=True, aspect=1.4, lines=lines("98 %: never full")))
+    out, _, _ = dr.render(slide(layout="number", side="right", share="third", fig=IMG, is_photo=True, aspect=1.0, lines=lines("98 %: never full")))
     check("number: the picture beside the value (a picture column), the value very large, its meaning under it",
           "side" in tag(out).split('"')[1].split() and 'data-share="third"' in tag(out) and '<div class="cap">' not in out
           and out.index('class="big"') < out.index('data-script-field="text"'), out[:400])
@@ -369,7 +496,8 @@ def main():
           '<p class="big" data-script-field="text" data-i="1">1<small> MΩ</small></p>' in w and w.count("MΩ") == 1
           and w.count('class="lead"') == 1, w)
     # SCMA M05 s05 / s28: "20-80 %" and "18/16/13" showed only the first number big, the rest on a small line under it
-    for first, val, unit in (("20-80 %", "20-80", "<small> %</small>"), ("18/16/13", "18/16/13", ""), ("4–20 mA", "4–20", "<small> mA</small>")):
+    check("number: the value and its unit never part at a line's end", re.search(r"\.big\{[^}]*white-space:nowrap", css))
+    for first, val, unit in (("6 bar(g)", "6", "<small> bar(g)</small>"), ("20-80 %", "20-80", "<small> %</small>"), ("18/16/13", "18/16/13", ""), ("4–20 mA", "4–20", "<small> mA</small>")):
         out, lay, _ = dr.render(slide(layout="number", fig=IMG, is_photo=True, aspect=1.33, lines=lines(first, "what it means")))
         w = out[out.index('<div class="words">'):]
         nc = ' style="--nc:%d"' % len(val) if len(val) > 4 else ""
@@ -408,10 +536,11 @@ def main():
           w.index('class="facts"') < w.index('class="ask"') < w.index('class="opts"') < w.index('class="answer')
           and "</div>" not in w[w.index('class="ask"'):w.index('class="opts"')], w[:900])
     check("case: the choices are buttons, the right one marked", len(re.findall(r'class="opt[ "]', out)) == 3 and 'class="opt ok"' in out)
-    check("case: the answer is at the foot of the words column, under the question and the choices - never over the "
-          "picture (SCMA M01 s07, s15: \"answers should be on the bottom\")",
+    check("case: the answer takes the room under the question and the choices, its lines in the middle of it - never over the "
+          "picture (SCMA M01 s07, s15: \"answers should be on the bottom\"; GB M07 s05: large, in the free space)",
           'answer over' not in out and w.index('class="opts"') < w.index('class="answer reveal why"') < w.rindex("</div>")
-          and re.search(r"\.L-case:not\(\.solo\) \.words>\.answer\{margin-top:auto\}", css), out[-900:])
+          and re.search(r"\.L-case:not\(\.solo\) \.words>\.answer\{flex:1 1 auto;align-content:center", css)
+          and "margin-top:auto" not in re.search(r"\.L-case:not\(\.solo\) \.words>\.answer\{[^}]*\}", css).group(0), out[-900:])
     o2, _, _ = dr.render(slide(layout="case", fig=IMG, is_photo=True, aspect=0.61, lines=lines("The pump is running.", "It reads zero."),
                                ask="What does he do first?", reveal="First - fit the shorting link.",
                                reveal_lines=["First - fit the shorting link."]))
@@ -429,6 +558,17 @@ def main():
     field = re.search(r'data-script-field="reveal"[^>]*>(.*?)</p>', ans).group(1)
     check("case: the reveal is short lines, one a sentence, a \"label: text\" line with its label apart",
           ans.count('class="rv"') == 4 and '<b class="rl">Alarm</b><span class="sep">: </span>' in ans, ans[:900])
+    bars = ["Card 2, gas jet fire | dry chemical powder", "Officer | cargo control room | gives the orders"]
+    out, _, _ = dr.render(slide(layout="case", fig=IMG, is_photo=True, aspect=1.33, lines=few, ask="Which agent?", reveal="\n".join(bars), reveal_lines=bars))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "scripts"))
+    import check_slide_text
+    got = re.sub(r"<[^>]+>", "", out[out.index('class="answer'):])
+    check("case: an answer's \"label | value\" row has its label apart and no bar to see, its words unchanged",
+          '<b class="rl">Card 2, gas jet fire</b><span class="sep"> | </span><span class="rt">dry chemical powder</span>' in out
+          and all(x in got for x in bars) and check_slide_text.bare_bars(out) == [], out[-1200:])
+    check("... a bar that is on the page is found, on a slide and in a played task's packed words",
+          check_slide_text.bare_bars("<p>Card 2 | dry powder</p>") == ["Card 2 | dry powder"] and len(check_slide_text.bare_bars(
+              '<i data-play="%s"></i>' % __import__("base64").b64encode(b'{"w":"Alarm | at once"}').decode("ascii"))) == 1)
     check("... and its words (what check_script_match reads) are the approved answer exactly",
           " ".join(re.sub(r"<[^>]+>", "", field).split()) == " ".join(rev.split()), field)
     out, _, _ = dr.render(slide(layout="case", fig=IMG, is_photo=True, aspect=1.33, lines=few, ask="Which?", options=["A", "B"],
@@ -464,6 +604,21 @@ def main():
     check("... and the text the editor and the script check read is still the approved words",
           "35 °C instead of 45 °C?" in re.sub(r"<[^>]+>", "", out) and "2 199 mm2, 44 %" in re.sub(r"<[^>]+>", "", out))
     check("... the CSS keeps the piece on one line", re.search(r"\.nb\{white-space:nowrap\}", css))
+    check("a table whose first line is a fact has no header row; one that names its columns does",
+          not dr.has_header(lines("Compressor | heats the vapour", "Puddle heat line | leads it to the sump", "Purge line | clears it"))
+          and dr.has_header(lines("Point | up-scale | down-scale", "At 25 % | 7.98 mA | 8.03 mA", "At 50 % | 11.9 mA | 12.1 mA"))
+          and dr.has_header(lines("Element | How it senses", "Manometer | a liquid column", "DP cell | a diaphragm between two plates")))
+    check("units: \"0.7 bar g\" never leaves its g alone on a line",
+          dr.units("below 0.7 bar g") == 'below <span class="nb">0.7 bar g</span>' and "bar</span> as" in dr.units("5 bar as a rule")
+          and dr.units("at -2 degrees C") == 'at -<span class="nb">2 degrees C</span>',
+          dr.units("below 0.7 bar g"))
+    two = [{"img": "<img>", "caption": "Refrigerated liquid - prismatic tank", "line": "", "aspect": 1.3},
+           {"img": "<img>", "caption": "Pressurised liquid - Type C tank", "line": "", "aspect": 1.3}]
+    out, _, _ = (lambda r: r if isinstance(r, tuple) else (r, 0, 0))(dr.render(slide(
+        tiles=two, layout="compare", lines=lines("Refrigerated liquid - cold, no pressure", "Pressurised liquid - Type C tank, above ambient"))))
+    check("a compare slide names each thing once: the shared name goes from the caption, or the caption goes",
+          "<h3 data-script-ignore>Prismatic tank</h3>" in out and out.count("<h3") - out.count("<h3 data-script-ignore>") == 0
+          and out.count("Type C tank") == 1, out[-900:])
     check("units: a number with no unit, a word after a number, and an M02-style module code are left alone",
           dr.units("Step 3 to 5 steps, M02 m2x") == "Step 3 to 5 steps, M02 m2x", dr.units("Step 3 to 5 steps, M02 m2x"))
     check("on the tablet the small kicker line is dropped (it would fall under 22 px)",
@@ -497,10 +652,10 @@ def main():
                                 lines=lines("Fault current, time, distance", "PPE is the last line")))
     big_out, _, _ = dr.render(slide(layout="steps", fig=IMG, is_photo=True, aspect=1.4, lines=lots))
     check("a short words column is filled by larger type (.grow, --grow), a full one is not",
-          " grow" in tag(out) and "--grow:1.70" in tag(out) and " grow" not in tag(big_out)
+          " grow" in tag(out) and "--grow:1.50" in tag(out) and " grow" not in tag(big_out)
           and re.search(r"\.slide\.grow\{--fs:calc\([^}]*var\(--grow", css), (tag(out), tag(big_out)))
-    check("case: the words come first - the photo's column is the narrowest its share allows",
-          re.search(r"\.L-case\.side\.fit\[data-share\]\{--pw:var\(--pw-lo\)\}", css))
+    check("a short column is set larger by 1.5 at most (it was 1.7)",
+          dr.GROW == ((16, 1.5), (22, 1.3), (28, 1.15)) and dr.grow(8) == 1.5 and dr.grow(20) == 1.3 and dr.grow(29) is None)
     out, _, _ = dr.render(slide(layout="case", fig=SVG, fig_ar=1.4, lines=few, ask="Why?", reveal_lines=["Because."]))
     check("case: a drawing is never under the words - it stands whole in its own column beside them (PPP M02 s06, M03 s32)",
           "side" in tag(out).split('"')[1].split() and 'class="pic sheet"' in out, out[:400])
@@ -518,6 +673,85 @@ def main():
     check("a line that starts with a number that is not its own step number gets no step badge", out.count('class="n"') == 0, out)
     out = "".join(dr.items([(1, "1 Isolate"), (2, "2 Lock"), (3, "3 Test")], "text"))
     check("a numbered list keeps its step badges", out.count('class="n"') == 3, out)
+
+    # one title size, a table's header only when it is one, the tone of a layout, the dark cap
+    check("title sizes: the case and the task share one smaller title (the two with most beside it), the rest the one size",
+          re.search(r"\.L-case h2,\.L-task h2\{[^}]*font-size:calc\(var\(--fs-h\) \* \.9\)", css)
+          and not re.search(r"(?<!,)\.L-task h2\{[^}]*font-size", css))
+    cells = lines("Duty | Choose | Because", "Fuse | Short circuit | Cuts the current", "Relay | Overload | Opens the circuit")
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=1.3, lines=cells))
+    check("a table whose first line reads as a header draws it as one", out.count("<th>") == 3, out)
+    data = lines("Supply swing | +6 %", "Load swing | -10 %", "Dead band | 2 %")
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=1.3, lines=data))
+    check("a first data row (it has numbers) is never drawn as a header", "<th>" not in out, out)
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=1.3, lines=data, header=True))
+    check("... unless the writer says it is one (\"header\": true), and the writer's false wins over a header look",
+          out.count("<th>") == 2 and "<th>" not in dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=1.3,
+                                                                 lines=cells, header=False))[0], out)
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=1.8, share="third", lines=cells))
+    check("a wide photo in a third takes a half (data-share), and a 4:3 tablet still bounds its column by the third asked for "
+          "(data-fit)", 'data-share="half"' in tag(out) and 'data-fit="third"' in tag(out), tag(out))
+    check("a photo that its column would crop past the floor on a 1280 x 800 screen takes the next share up - three widths "
+          "only; every photo from 3:5 to 16:9 is then shown at the floor",
+          [dr.photo_share("third", ar) for ar in (0.6, 1.0, 1.4, 1.6, 1.8)] == ["third", "third", "third", "half", "half"]
+          and dr.photo_share("most", 0.6) == "most"
+          and all(min(r, ar) / max(r, ar) >= dr.FOCUS_SHOWN for ar in (0.6, 1.0, 1.4, 1.8) for r in [
+              (dr.SHARE_VW[dr.photo_share("third", ar)] * 12.8 + dr.PAD_X) / 800.0]))
+    out, _, _ = dr.render(slide(layout="table", fig=IMG, is_photo=True, aspect=4.6, share="third", fit="contain", lines=cells))
+    check("a picture shown whole (fit contain) keeps the share the writer asked for: nothing is cropped, so no wider column",
+          'data-share="third"' in tag(out), tag(out))
+
+    # a case with a full words column is set a step smaller (class tight): a vote's claim, facts and reveal, or four choices
+    claim = dict(layout="case", fig=SVG, claim="Every LNG sheet gives the same property values.", claim_is=False,
+                 ask="True or false: every LNG sheet gives the same property values.",
+                 reveal_lines=["False - each supplier states its own values.", "Rule - quote the sheet of your own fuel.",
+                               "Rule - not applicable is no number."])
+    big = lines("Boiling point: Enagas -161 C, TotalEnergies -166 to -157 C", "Flash point: Enagas -188 C, TotalEnergies none",
+                "Lower limit: Enagas 4.4 %, TotalEnergies 5 %")
+    small = lines("Boiling point: -161 C")
+    out_big, _, _ = dr.render(slide(lines=big, words=51, **claim))
+    out_small, _, _ = dr.render(slide(lines=small, words=24, **dict(claim, reveal_lines=["False - each supplier states its own."])))
+    check("a claim case over a slide's 35 words is tight; a short one keeps its large type",
+          "tight" in re.search(r'class="([^"]*)"', tag(out_big)).group(1).split()
+          and "tight" not in re.search(r'class="([^"]*)"', tag(out_small)).group(1).split(), (tag(out_big)[:80], tag(out_small)[:80]))
+    opts = slide(layout="case", fig=SVG, lines=lines("Our ferry runs aground on a falling tide.", "No gas alarm has sounded and the tanks look sound."),
+                 words=29, ask="What do you do?",
+                 options=["All ESDs, fuel system safe, then check every fuel space", "Gas stays on; check the fuel spaces at end of watch",
+                          "Close the bunkering line only; then check the tanks", "Wait for a leak alarm before any ESD; then check"],
+                 correct=0, why_lines=["ESDs and a safe system first, then the checks"],
+                 reveal_lines=["Do - after a grounding, activate all ESDs", "Check - that no leaks have taken place"])
+    check("a case with four choices is tight by its whole words column, though the slide's own words are few",
+          dr.case_load(opts) > dr.CASE_LOAD and "tight" in re.search(r'class="([^"]*)"', tag(dr.render(opts)[0])).group(1).split())
+    wide = lines(*(["Vapour release | Duty officer sounds the alarm | Stop the transfer and isolate the line"] * 4))
+    cls_of = lambda x: re.search(r'class="([^"]*)"', tag(dr.render(x)[0])).group(1).split()
+    check("a table of more than 45 words sets its rows close together (tight); a short one keeps its larger type",
+          "tight" in cls_of(slide(layout="table", fig=SVG, lines=wide)) and "tight" not in cls_of(slide(layout="table", fig=SVG, lines=cells)))
+    check("deck.css sets a tight case's claim, question and answer lines a step smaller",
+          re.search(r"\.L-case\.tight \.claim\{[^}]*font-size", css) and re.search(r"\.L-case\.tight \.ask\{[^}]*font-size", css)
+          and re.search(r"\.L-case\.tight \.answer:not\(\.why\) \.rt\{[^}]*font-size:1em", css) is not None)
+    check("tone follows the layout: a value, an opener, a question and a full photograph dark; a drawing never on Navy; "
+          "the writer's tone wins",
+          [dr.tone_of(slide(), x) for x in ("number", "section", "case", "photo-full", "steps", "table")] ==
+          ["dark", "dark", "dark", "dark", "light", "light"]
+          and dr.tone_of(slide(fig=SVG), "case") == "light" and dr.tone_of(slide(tone="dark", fig=SVG), "steps") == "dark"
+          and dr.tone_of(slide(tone="light"), "case") == "light")
+    mix = [("s%02d" % k, lay, True, k % 2 == 1) for k, lay in enumerate(["section", "steps", "steps", "case", "number", "table",
+                                                                       "steps", "steps", "steps", "steps"])]
+    gone = dr.lighten(mix, 0.2)
+    check("the dark cap: ten slides, all dark, two may stay - the drawings go light first, then the layouts that are not dark "
+          "by default, the opener and the value stay dark", sorted(gone) == [1, 2, 3, 5, 6, 7, 8, 9], gone)
+    check("... under the cap nothing is lightened, and a full photograph is not counted",
+          dr.lighten(mix[:4], 1.0) == [] and dr.lighten([("a", "photo-full", True, False)] * 5, 0.2) == [])
+
+    # a tall drawing among wide tiles is fitted whole, never cropped to a strip (Gas Basic M04 s27: deepwell pump at 48 %)
+    out, got, _ = dr.render(slide(layout="compare", lines=lines("Deepwell | motor outside", "Submerged | motor inside"),
+                                  tiles=[dict(TILE, aspect=0.5), dict(TILE, aspect=1.2), dict(TILE, aspect=1.2)]))
+    pics = re.findall(r'<div class="pic photo keep( fit)?"', out)
+    check("compare: a tile whose shape is far from the slide's tile shape is fitted whole (class fit), the others are not",
+          got == "compare" and pics == [" fit", "", ""], (got, pics))
+    css = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "course-module-ui", "templates",
+                            "deck.css"), encoding="utf-8").read()
+    check("... and deck.css draws a fit tile with contain", re.search(r"\.col \.pic\.fit>img\{[^}]*object-fit:contain", css) is not None)
 
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     return 1 if FAIL else 0

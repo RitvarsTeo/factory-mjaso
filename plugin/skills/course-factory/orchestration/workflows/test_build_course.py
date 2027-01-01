@@ -6,7 +6,7 @@
 
 Checks: the script parses (node --check), its phases are the meta's, every factory file a prompt names exists, no
 prompt sends an agent to a rule file, the writer reads only the writer card and the builder only the builder card, the
-reviewer is never the builder, and the AI's decisions are signed as the AI's. Standard library and node only.
+reviewer is never the builder, and nothing is approved in anybody's name. Standard library and node only.
 """
 from __future__ import annotations
 
@@ -61,6 +61,15 @@ def main():
     check("every factory file a prompt names exists", names and not missing, missing)
     for n in ("walk_review.py",):
         check("the review script it names exists (%s)" % n, os.path.isfile(os.path.join(SKILLS, "course-module-ux", "measure", "scripts", n)))
+    card = io.open(os.path.join(os.path.dirname(SKILLS), "agents", "scene-composer.md"), encoding="utf-8").read() \
+        if os.path.isfile(os.path.join(os.path.dirname(SKILLS), "agents", "scene-composer.md")) else ""
+    builder_card = io.open(os.path.join(CF, "compile", "BUILDER_CARD.md"), encoding="utf-8").read()
+    check("3D: the camera is an Opus agent's job (card scene-composer, model opus, looks at the pictures, never touches a part); "
+          "the workflow runs it on opus after the build; the builder card says the builder only places parts",
+          "model: opus" in card and "never moves, adds or removes a part" in card and "Never report a scene you did not look at" in card
+          and "scene-composer" in builder_card and "only place the parts" in builder_card
+          and re.search(r"compose3d\(n\).*model: 'opus'", JS) and JS.index("compose3d(n)") > JS.index("build(n),"),
+          (card[:120], "compose3d(n)" in JS))
     for a in ("fact-checker", "task-readiness"):
         check("the reviewer agent %s exists" % a, os.path.isfile(os.path.join(os.path.dirname(SKILLS), "agents", a + ".md")))
 
@@ -71,16 +80,38 @@ def main():
           "script/GUIDE.md" in w and "NOTHING else" in w and "BUILDER_CARD" not in w, w[:200])
     check("the builder reads the builder card and nothing else, and never signs a review",
           "BUILDER_CARD.md" in b and "nothing else" in b and "Never run walk_review.py" in b, b[:200])
+    rules_page = io.open(os.path.join(os.path.dirname(HERE), "RUN_RULES.md"), encoding="utf-8").read()
+    check("RUN_RULES.md: tracked background jobs, never a turn ended waiting, pin read and retried, the watcher on "
+          "_build + figures + COURSE_STATE.md, builds through the gate and never beside factory tests; the guide points to it",
+          all(x in rules_page for x in ("run_in_background", "never ends a turn \"waiting\"", "FACTORY_PIN.json", "`working_claude/figures`",
+                                        "`working_claude/_build`", "COURSE_STATE.md", "build_gate.py", "never alongside factory tests"))
+          and "RUN_RULES.md" in GUIDE, rules_page[-600:])
+    check("the builder card says the same to every queue session",
+          all(x in builder_card for x in ("run_in_background", "end your turn \"waiting\"", "FACTORY_PIN.json", "build_gate.py",
+                                          "never while factory tests run")), builder_card[3000:4200])
     look = prompt_of("look")
     check("the visual review reads the contact sheet for the whole and judges every slide at full size, by someone who did "
           "not build it, signed with the builders named", "did NOT build" in look and "contact sheet" in look
           and "FULL SIZE" in look and "last-stop tile" in look and "sign-visual" in look and "--built-by" in look, look[:200])
     pics = prompt_of("pictures")
     check("a picture pass finds every picture before the build, libraries first, never a hand crop",
-          "photo_search.py library" in pics and "visual-sourcer" in pics and "Never crop by hand" in pics
+          'photo_search.py" library' in pics and "visual-sourcer" in pics and "Never crop by hand" in pics
           and pics.index("subject libraries first") < pics.index("then the web")
           and JS.index("agent(pictures(n)") < JS.index("agent(pictureCheck(n)") < JS.index("agent(build(n)"), pics[:200])
-    one = re.search(r"async function oneModule.*?\n\}\n", JS, re.S)
+    plan, look1, less = prompt_of("photoPlan"), prompt_of("photoCheck"), prompt_of("lessons")
+    check("the photographs are chosen in one go for the whole course: libraries, then the web, then a figure, never one to take",
+          "whole course in one go" in plan and plan.index("--library") < plan.index("--web") < plan.index("leave") and "photo_plan.py" in JS
+          and "no\nphotograph to take" in plan and "${SEEN}" in plan, plan[:300])
+    check("someone else looks at each once, 3D parts too, and only passed ones go into the modules",
+          "You did NOT pick these" in look1 and "--part" in look1 and look1.index(" verdict ") < look1.index(" place ") and "--people" in look1, look1[:300])
+    turn = re.search(r"async function wave.*?\n\}\n", JS, re.S)
+    turn = turn.group(0) if turn else ""
+    check("a wave: every script, then the photographs, then every build; its lessons before the next one starts",
+          turn and turn.index("script(n)") < turn.index("photographs()") < turn.index("finish(n)") < turn.index("agent(lessons(mods)")
+          and "i += WAVE" in JS and "await wave(rest.slice" in JS, turn)
+    check("the lessons: a part of RUN_LESSONS.md headed with the wave's modules, the later modules searched, nothing changed in them",
+          "RUN_LESSONS.md" in less and " found " in less and "Already there:" in less and "Change nothing in a module" in less, less[:300])
+    one = re.search(r"async function finish.*?\n\}\n", JS, re.S)
     one = one.group(0) if one else ""
     check("each module's own turn builds, then looks, then fixes, before it returns - the look is never left to the whole course",
           one.index("agent(build(n)") < one.index("agent(look(n") < one.index("agent(build(n, v.fails") < one.index("return { module: n, stage: 5")
@@ -88,13 +119,14 @@ def main():
     check("the look leads with gate 9 and demands the full-size check of every unit in question",
           look.index("gate 9 first") < look.index("sheet") and "for EVERY unit the sheet raises any question on" in look, look[:200])
     check("the writer, picture and builder briefs carry the list of faults seen in earlier modules",
-          all("${SEEN}" in prompt_of(k) for k in ("write", "pictures", "build")) and "SEEN_IN_EARLIER_MODULES.md" in JS)
+          all("${SEEN}" in prompt_of(k) for k in ("write", "carryOut", "pictures", "build")) and "SEEN_IN_EARLIER_MODULES.md" in JS
+          and "RUN_LESSONS.md" in JS[JS.index("const SEEN"):JS.index("const SONNET")])
     check("the package step runs the order check", 'walk_review.py" order' in JS)
-    check("the first module is built alone and the run stops for the owner's look, unless first_ok",
-          "A.first_ok" in JS and "the owner looks at the first module" in JS)
+    check("the first module is built alone; the run stops there for the expert in manual mode only",
+          "gate.first_module_waits" in JS and "await wave([A.modules[0]], true)" in JS and "manual mode: the expert checks module 1" in JS)
     check("two looks at most: one fix round, one more look", JS.count("agent(look(") == 2 and "never a third" in JS)
-    check("the AI's decisions are signed as the AI's, only when ai is given",
-          "AI (${A.ai.session}) for ${A.ai.for}" in JS and "accept-all" in JS and JS.count("A.ai ?") >= 2)
+    check("no step approves anything in anybody's name", "A.ai" not in JS and "content_script.py\" approve" not in JS
+          and "Never use --approve" in JS and "course_mode.py" in JS)
     check("no KB, no script: the run stops when the intake built none", "no knowledge base - no script" in JS)
 
     stages = re.findall(r"^\| (\d)b? \| ([^|]+) \|", GUIDE, re.M)

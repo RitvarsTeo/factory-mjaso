@@ -104,6 +104,8 @@ class Collect(HTMLParser):
             self.screens.setdefault(a["data-script"], {"fields": {}, "flags": {}, "loose": [], "ignored": 0})
             if a.get("data-cue"):
                 self.screens[a["data-script"]]["cue"] = a["data-cue"]
+            if a.get("data-lines"):
+                self.screens[a["data-script"]]["lines"] = a["data-lines"]
             if "data-group" in a:
                 self.screens[a["data-script"]]["group"] = a["data-group"]
         if "data-script-ignore" in a:
@@ -142,6 +144,17 @@ class Collect(HTMLParser):
             s["fields"][field][-1] += data
         elif not exempt:
             s["loose"].append(norm(data))
+
+
+def without_other_taps(mech, items, built):
+    """tap where it sits on a 3D scene: every other pickable part of the scene is a tap area too (a wrong tap the script
+    does not list), so the built answer may hold more than the approved items; the approved ones must all be there"""
+    if mech != "where_it_sits":
+        return built
+    extra = Counter(built) - Counter(items)
+    if Counter(built) - extra != Counter(items):
+        return built
+    return list((Counter(built) - extra).elements())
 
 
 def marked_right(sid, got, field):
@@ -184,7 +197,7 @@ def main(argv=None):
         for sid, v in c.screens.items():
             found.setdefault(sid, dict(v, file=os.path.relpath(f, mdir)))
     probs, notes = [], []
-    if not (script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script)):
+    if not cs.cleared(script):
         probs.append("the content script of module %s is not approved (or changed after approval) - the slides "
                      "must be built from an approved script (L29)" % a.module)
     ids = {s["id"] for s in script["screens"]}
@@ -229,6 +242,7 @@ def main(argv=None):
                         built = list((Counter(built) - extra).elements())
                 # 2.137.4 - an order / label card no longer shows its marker number ("1 Firewall" is built "Firewall":
                 # the number gave the order away, task_pages 2.137.2); compared without it on both sides
+                built = without_other_taps(cs.mech(s), [norm(x) for x in items], built)
                 nonum = lambda t: re.sub(r"^\d{1,2}[.)]?\s+", "", t) if cs.mech(s) in ("order", "label_diagram") else t
                 if sorted(nonum(norm(x)) for x in items) != sorted(nonum(x) for x in built):
                     probs.append("%s in %s: the answer's items are not the approved ones - approved: \"%s\" / built: \"%s\"" % (
@@ -245,8 +259,9 @@ def main(argv=None):
             # a line starting with "•" is a list item; the bullet is drawn by the list, so the built line may omit it (2.25.0)
             want_lines = [unbullet(x) for x in (s.get("text") or "").split("\n") if unbullet(x)]
             got_lines = [unbullet(x) for x in fields.get("text", []) if unbullet(x)]
-            if s.get("points") and not got_lines:
-                # short points on the slide: the full approved words are the instructor's, in the slide's notes
+            if (s.get("points") or got.get("lines") == "figure") and not got_lines:
+                # short points on the slide, or its drawing shown alone because it says every line (figure_said.py): the
+                # full approved words are the instructor's, in the slide's notes
                 cue = norm(got.get("cue"))
                 if all(norm(x) in cue for x in want_lines):
                     got_lines = want_lines

@@ -34,10 +34,14 @@ from test_audit_drawing import browser, browser_slots  # noqa: E402
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 FIX = Path(__file__).resolve().parent.parent / "fixtures" / "deck_rise_in.html"
 MARK = FIX.parent / "deck_mark.html"
+NOTE = FIX.parent / "deck_note_line.html"
+NUMBER = FIX.parent / "deck_number_lines.html"
 LOGO = FIX.parent / "deck_logo_overhang.html"
 FLOOR = FIX.parent / "deck_svg_floor.html"
 TAP = FIX.parent / "deck_tap_hitbox.html"
 PINBOX = FIX.parent / "deck_pinbox.html"
+SPLIT = FIX.parent / "deck_split_word.html"
+CUT = FIX.parent / "deck_cut_words.html"
 PASS, FAIL = [], []
 
 
@@ -72,12 +76,22 @@ def main():
         old = run(exe, prof, "?old", MARK)
         check("the old look: the amber box marked .cur looks like itself at rest - mark fails",
               bool(old) and old.get("mark", 0) >= 1 and any(m.get("looksLike") == "itself" for m in old.get("marks", [])), old)
+        note = run(exe, prof, "", NOTE)
+        check("two numbered steps plus an unnumbered note line audit clean: the note is not a selected-at-rest step",
+              bool(note) and note.get("mark") == 0 and note.get("marks") == [], note)
+        # the number layout sets its first line in a stronger ink than the lines under it: a text colour, not a selected look
+        num = run(exe, prof, "", NUMBER)
+        check("the number layout's first line, set in a stronger ink, is not a selected-at-rest line (IGF M04 s07)",
+              bool(num) and num.get("mark") == 0 and num.get("marks") == [], num)
         # 2.62.0 - the official logo's clear space hangs below the template's top line: a pseudo-element, no words
         logo = run(exe, prof, "", LOGO)
         check("the logo box hanging 35 px below the top line of a photograph slide is no scroll (IGF M04 s01, s08)",
               bool(logo) and logo.get("scroll") == 0 and logo.get("verdict") == "VERDICT: PASS", logo)
         words = run(exe, prof, "?words", LOGO)
         check("... a line of words that falls out of the top line still is", bool(words) and words.get("scroll") == 1, words)
+        cut = [run(exe, prof, q, CUT) for q in ("", "?short")]
+        check("words ended by a line limit are lost words, a scroll; a step that fits its lines is not",
+              all(cut) and [c.get("scroll") for c in cut] == [1, 0], cut)
         # 2.72.7 - one 12.5 px rule: the deck audit keeps audit_drawing.js's 0.05 px tolerance (2.72.5 run: 27 builds
         # failed only on drawing words "12.5 px" that the studio called clean)
         fl = run(exe, prof, "", FLOOR)
@@ -96,6 +110,13 @@ def main():
         tp = run(exe, prof, "", TAP)
         check("a 26 px label with a 44 px hit box passes; the same label without one, or whose box takes no tap, fails",
               bool(tp) and tp.get("tap") == 2 and tp.get("sels") == ["26x90", "26x90"], tp)
+        # 3.1.2 - a word broken inside itself in a table cell ("Efficien/cy") fails the slide; a hyphenated compound may break
+        sp = run(exe, prof, "?broken", SPLIT)
+        check("a table cell that breaks a word across lines fails split; a hyphenated compound does not",
+              bool(sp) and (sp.get("split") or 0) >= 1 and "Self-regulating" not in sp.get("words", [])
+              and sp.get("verdict") == "VERDICT: FAIL n=%d" % sp.get("split"), sp)
+        sp = run(exe, prof, "", SPLIT)
+        check("the same table with room for its words passes split", bool(sp) and sp.get("split") == 0, sp)
     finally:
         shutil.rmtree(prof, ignore_errors=True)
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))

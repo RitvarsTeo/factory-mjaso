@@ -10,7 +10,7 @@
      6. the simulator run page and its grading sheet (body.sim, body.sim-sheet)
    Every colour is a token; right and wrong are a word and a glyph as well as a colour.
    ========================================================================== */
-@font-face{font-family:"Raleway";src:url("raleway-variable.ttf") format("truetype");font-style:normal;font-weight:100 900;font-display:block}
+@font-face{font-family:"Inter";src:url("inter-variable.ttf") format("truetype");font-style:normal;font-weight:100 900;font-display:block}
 
 /* ==================================================================================================== 1. CONTROLS */
 /* the state bar, sticky under the 48 px back bar */
@@ -165,6 +165,9 @@ html{scroll-padding-top:var(--state-h);scroll-padding-bottom:var(--dock-h)}
   .scr[data-pic="beside"] .instrument .ga{--gaw:min(100%,calc((100vh - 310px) * var(--ar,1.6)))}
   .scr[data-pic="beside"]:has(>.opts-say:not(.do)) .instrument .ga{--gaw:min(100%,calc((100vh - 340px) * var(--ar,1.6)))}
   .scr[data-pic="beside"] .opts{grid-column:2;margin:0;max-width:none}
+  /* single choice with long options: the choices take the wider column, so four long options do not run past the Check
+     bar at 1024 x 768 (GB M05 q05, q25, m19: the last option ended 40 to 125 px under it) */
+  .scr[data-pic="beside"][data-mech="single_choice"]{grid-template-columns:minmax(0,.6fr) minmax(0,1.4fr)}
   /* sort / put in order / match with a picture (2.49.1, IGF M06 q09): the drop zones went under the Check bar when the
      photo sat above them. The layout of the same question without a picture, and the picture under the first column:
      sort - the cards, the picture under them, the groups stacked beside both; order and match - the places, the picture
@@ -198,7 +201,7 @@ html{scroll-padding-top:var(--state-h);scroll-padding-bottom:var(--dock-h)}
   .scr[data-pic="lab"]>.q,.scr[data-pic="lab"]>.opts-say{grid-column:1/-1}
   .scr[data-pic="lab"]>.opts-say{grid-row:2}
   .scr[data-pic="lab"]>.stage{grid-column:1;grid-row:3}
-  .scr[data-pic="lab"] .ga.lab{--gaw:min(100%,calc((100vh - 280px) * var(--ar,1.6)))}
+  .scr[data-pic="lab"] .ga.lab{--gaw:min(100%,calc((100vh - 310px) * var(--ar,1.6)))}   /* the drawing's foot, where the lowest label box lies, stays above the Check bar (1024 x 768) */
   .scr[data-pic="lab"]>.tray{grid-column:2;grid-row:3;margin:0;max-width:none;min-width:0;box-sizing:border-box;align-content:flex-start}
   .scr[data-pic="lab"]>.tray .chip{width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere}   /* a card wraps its words inside the tray, never past its edge (1024 x 768) */
   .scr[data-pic="lab"]>.why{grid-column:2;grid-row:3;margin:0;flex-direction:column;align-self:center}
@@ -217,12 +220,49 @@ html{scroll-padding-top:var(--state-h);scroll-padding-bottom:var(--dock-h)}
     --gaw:min(33vw,calc((100vh - 310px) * var(--ar,1.6)))}
   .scr:is([data-mech="scenario"],[data-mech="cloze"],[data-mech="choose_and_justify"],[data-mech="build_the_plan"],[data-mech="timeline"]):not([data-pic]):not([data-many]):has(>.instrument).on>.instrument~*{
     grid-column:2;margin-left:0;margin-right:0;max-width:none}
+  /* ... choose the answer and the reason: the two halves keep the full width (in the right-hand column they ran the last
+     reason under the Check bar at 1024 x 768, GB M15 m02), so the picture sits at the end of the question's row, as tall as
+     the screen's spare room allows (90 to 240 px) and opens full screen on a tap */
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on{grid-template-columns:minmax(0,1fr) auto}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on>*{grid-column:1/-1}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on>.q{grid-column:1;grid-row:1}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on>.instrument{grid-column:2;grid-row:1;align-self:center}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on>.instrument .ga{
+    --gaw:min(32vw,calc(clamp(90px,calc(100vh - 700px),240px) * var(--ar,1.6)))}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on>.instrument~*{grid-column:1/-1}
+  /* long actions and reasons beside a picture: tighter rows (never under 44 px), so the last reason clears the Check bar at
+     1024 x 768 (GB M19 sc1 q02: the foot stood 8 to 110 px under it) */
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on .cj .opt{padding-top:6px;padding-bottom:6px;min-height:44px;font-size:18px;line-height:1.25}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on .cj .opts{gap:6px}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on .cj .phead{margin:0 0 4px}
+  .scr[data-mech="choose_and_justify"]:not([data-pic]):not([data-many]):has(>.instrument).on .cj{gap:12px;margin-top:0}
+  /* ... the same for a timeline and a plan to build (GB M04 q14, q23, M08 q03, M12 m06, M13 q02): the picture at the end of the
+     question's row; a plan's places and its cards stand side by side under it, as the full-width halves of a timeline do */
+  .scr:is([data-mech="build_the_plan"],[data-mech="timeline"]):not([data-pic]):not([data-many]):has(>.instrument).on{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .scr:is([data-mech="build_the_plan"],[data-mech="timeline"]):not([data-pic]):not([data-many]):has(>.instrument).on>*{grid-column:1/-1}
+  .scr:is([data-mech="build_the_plan"],[data-mech="timeline"]):not([data-pic]):not([data-many]):has(>.instrument).on>.q{grid-column:1;grid-row:1}
+  .scr:is([data-mech="build_the_plan"],[data-mech="timeline"]):not([data-pic]):not([data-many]):has(>.instrument).on>.instrument{grid-column:2;grid-row:1;justify-self:end;align-self:center}
+  .scr:is([data-mech="build_the_plan"],[data-mech="timeline"]):not([data-pic]):not([data-many]):has(>.instrument).on>.instrument .ga{
+    --gaw:min(32vw,calc(clamp(90px,calc(100vh - 700px),240px) * var(--ar,1.6)))}
+  .scr:is([data-mech="build_the_plan"],[data-mech="timeline"]):not([data-pic]):not([data-many]):has(>.instrument).on>.instrument~*{grid-column:1/-1}
+  .scr[data-mech="build_the_plan"]:not([data-pic]):not([data-many]):has(>.instrument).on>.rows{grid-column:1;grid-row:3 / span 2}
+  .scr[data-mech="build_the_plan"]:not([data-pic]):not([data-many]):has(>.instrument).on>.phead{grid-column:2;grid-row:3}
+  .scr[data-mech="build_the_plan"]:not([data-pic]):not([data-many]):has(>.instrument).on>.tray{grid-column:2;grid-row:4;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
+  .scr[data-mech="build_the_plan"]:not([data-pic]):not([data-many]):has(>.instrument).on>.tray .chip{width:100%;min-width:0;min-height:44px;box-sizing:border-box;overflow-wrap:anywhere;padding-top:5px;padding-bottom:5px;line-height:1.25}
+  .scr[data-mech="build_the_plan"]:not([data-pic]):not([data-many]):has(>.instrument).on>.instrument .ga{--gaw:min(24vw,calc(clamp(60px,calc(100vh - 700px),240px) * var(--ar,1.6)))}
+  .scr[data-mech="build_the_plan"]:not([data-pic]):not([data-many]):has(>.instrument).on>.phead{margin:0 0 4px;min-height:0}
+  .scr[data-mech="build_the_plan"]:not([data-pic]):not([data-many]):has(>.instrument).on>.opts-say{margin:0 0 4px}
   /* ... a long list to put in order, build or match with a picture: the picture under the numbered places, the cards
      beside both - the cards are the taller column, so the picture takes room the screen had left empty */
   .scr[data-many="1"]:has(>.instrument).on>.instrument{grid-column:1;grid-row:5;margin:10px 0 0;max-width:none}
   .scr[data-many="1"]:has(>.instrument).on>.instrument .ga{--gaw:min(100%,calc((100vh - 480px) * var(--ar,1.6)))}
   .scr[data-many="1"]:has(>.instrument).on>.tray:not(.unused){grid-row:3 / span 3}
-  .scr[data-many="1"]:has(>.instrument).on>.tray.unused{grid-row:4 / span 2}  /* a long list to put in order, build or match (6 rows or more): the numbered places beside the cards, so the cards
+  .scr[data-many="1"]:has(>.instrument).on>.tray.unused{grid-row:4 / span 2}
+  /* ... long cards beside a picture: one column of compact cards (two columns wrapped each card to eight lines of 22 px
+     words, 240 px high - the last card ended under the Check bar, GB M02 sc4 q14 at 1024 x 768 and 1280 x 800) */
+  .scr[data-many="1"][data-mech="build_the_plan"]:has(>.instrument).on>.tray{grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
+  .scr[data-many="1"][data-mech="build_the_plan"]:has(>.instrument).on>.tray .chip{min-height:44px;box-sizing:border-box;overflow-wrap:anywhere;
+    padding-top:5px;padding-bottom:5px;font-size:18px;line-height:1.25}  /* a long list to put in order, build or match (6 rows or more): the numbered places beside the cards, so the cards
      are on the screen without scrolling at 1280 x 800 (2.46.0, IGF M03 - 8 rows) */
   .scr[data-many="1"].on,.scr[data-many] .part.lay.on{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
     column-gap:20px;align-items:start}
@@ -270,7 +310,7 @@ html{scroll-padding-top:var(--state-h);scroll-padding-bottom:var(--dock-h)}
 /* 2.134.1 - after Check the empty card tray folds away (gb_answer.js verdict) and the groups take its room, so the last
    group is not left under the Next bar */
 .scr .tray.spent{display:none}
-.scr[data-mech="categorise"].on:has(>.tray.spent)>.grps{grid-column:1/-1}
+.scr[data-mech="categorise"]:not([data-pic]).on:has(>.tray.spent)>.grps.grps{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 /* compare: a picture over each column's choice */
 .cmpfig{margin:0 0 8px}
 .cmpfig .ga{--gaw:100%}
@@ -284,6 +324,8 @@ html{scroll-padding-top:var(--state-h);scroll-padding-bottom:var(--dock-h)}
    scroll up under the top bar to bring them into view */
 .scr[data-mech="hotspot"]:not([data-pic])>.stage .ga{--gaw:min(100%,calc((100vh - 410px) * var(--ar,1.6)))}
 .ga svg.taskfig,.ga img.taskfig{display:block;width:100%;height:auto;background:var(--white);border-radius:var(--r-m)}
+/* a 2D figure (n2d) shown with a question: still, at its last step, in the picture's frame */
+.ga .n2d-still{position:relative;width:100%;aspect-ratio:var(--ar,1.6);background:var(--white);border-radius:var(--r-m)}
 /* a figure-kit drawing is the deck's dark screen in a task too (kit.css: "a monitor in the room"): drawn for a dark
    ground, it read inverted on white - a closed valve pale grey, an open one solid (2.46.0) */
 .ga svg.taskfig.kit{background:var(--deep-2)}
@@ -621,6 +663,9 @@ body.handed .wrap{opacity:.55}
 .try-drop .tray{margin:0;min-width:200px;min-height:80px}
 .try-drop .slot{min-width:200px;min-height:80px;justify-content:center}
 .try-arrow{font-size:30px;color:var(--steel)}
+.try-pick{display:flex;gap:14px;flex:0 0 auto}
+.try-pick button{min-width:170px;min-height:80px;padding:12px 18px;font:inherit;font-size:20px;font-weight:650;background:var(--white);border:2px solid var(--navy);border-radius:var(--r-s);color:var(--navy);cursor:pointer}
+.try-pick button.on{background:var(--navy);color:var(--white)}
 .try-hello{margin:6px 0 0;text-align:center;font-size:19px;color:var(--good-d);font-weight:700;
   visibility:hidden}
 .try-hello.on{visibility:visible;color:var(--good)}
@@ -1085,6 +1130,10 @@ body:has(.scr.on.th-n) .dock .sub.next{background:var(--tk-white);border-color:v
   border:1.5px solid var(--navy);background:var(--white);color:var(--navy);font-family:inherit;font-weight:700;font-size:15px;
   letter-spacing:.02em;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #kbd-done.on{display:block}
+/* in the played frame it stands on the line over the field it closes, never over the row of numbers */
+[data-frame=job] .sim-f{position:relative}
+[data-frame=job] .sim-f[data-kind=text] .sim-how{min-height:48px;display:flex;align-items:center;margin:0 0 8px;padding-right:130px}
+[data-frame=job] .sim-f #kbd-done{position:absolute;right:0}
 #kbd-done:active{background:var(--blue-wash-l)}
 @media print{ #kbd-done{display:none !important} }
 
@@ -1096,7 +1145,7 @@ body:has(.scr.on.th-n) .dock .sub.next{background:var(--tk-white);border-color:v
   --sm-bad:#B4453A;--sm-bad-l:#FBECEA;--sm-amber-ink:#7A5300;--sm-amber-l:#FDF4DE}
 :is(body.sim,body.sim-sheet),:is(body.sim,body.sim-sheet) *{box-sizing:border-box}
 html:has(body.sim),body.sim,body.sim-sheet{margin:0;background:var(--sm-page);color:var(--sm-ink)}
-body.sim,body.sim-sheet{font-family:var(--font,"Raleway","Segoe UI",Arial,sans-serif);font-size:18px;line-height:1.5}
+body.sim,body.sim-sheet{font-family:var(--font,"Inter","Segoe UI",Arial,sans-serif);font-size:18px;line-height:1.5}
 .sim .gbt-topback{position:absolute;left:-9999px;top:0;min-width:44px;min-height:44px}
 :is(.sim,.sim-sheet) h1{font-size:30px;line-height:1.2;margin:4px 0 18px;font-weight:700}
 :is(.sim,.sim-sheet) h2{font-size:21px;margin:26px 0 10px;padding-top:14px;border-top:1px solid var(--sm-rule);font-weight:700}
@@ -1174,6 +1223,17 @@ body.sim,body.sim-sheet{font-family:var(--font,"Raleway","Segoe UI",Arial,sans-s
 .sim-dock[hidden]{display:none}
 .sim-dock .sim-back{margin-right:auto}
 [hidden]{display:none}
+/* the bench sheet of a hands-on practical (bench_sheets.py): the real equipment's photograph, a reading's limit flag, a note box */
+.bench-photo{margin:0 0 18px;max-width:520px}
+.bench-photo img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--sm-rule)}
+.bench-photo figcaption{margin-top:6px;color:var(--sm-steel)}
+.bench-flag{margin:10px 0 0;padding:8px 12px;font-weight:700;color:var(--sm-bad);border:1px solid var(--sm-bad);border-radius:6px;background:var(--sm-bad-l)}
+.sim-f.is-flag .sim-num input{border:2px solid var(--sm-bad);background:var(--sm-bad-l)}
+.sim-f[data-when]{margin-left:28px}
+.bench-text{display:block;width:100%;font:inherit;padding:10px 12px;border:1px solid var(--sm-steel);border-radius:8px;
+  color:var(--sm-ink);background:var(--sm-page);resize:vertical}
+.bench-text:focus{outline:3px solid var(--sm-pale);border-color:var(--sm-ink)}
+.bench-sheet .bs-gap{margin:6px 0;color:var(--sm-steel)}
 @media (max-width:760px){
   .sim-facts>div{grid-template-columns:1fr;gap:2px}
   .sim-step{grid-template-columns:36px 1fr}
@@ -1396,6 +1456,196 @@ body.sim{font-size:22px}
 .sim-step{grid-template-columns:56px 1fr auto;gap:8px 20px;padding:16px 12px}
 .sim-sn{font-size:26px}
 .sim-do{font-size:22px;line-height:1.4}
+.bench-photo figcaption,.bench-flag,.bench-sheet .bs-gap{font-size:22px}
+.bench-text{font-size:22px}
+.sign-gate{max-width:46em;margin:28px 0 0}
+.sign-gate p{margin:0 0 22px;font-size:24px;line-height:1.35}
+.sign-gate .sim-btn{min-height:72px;padding:10px 28px;font-size:22px}
+:is(.sign-gate,#signMarks)[hidden]{display:none}
+
+/* a played question (gb_play.js): its frame covers the page and keeps its own styles; the page's own markup steps back */
+.gbp{position:fixed;inset:0;z-index:40;background:var(--navy);overflow:hidden}
+.gbp[hidden],.pl-words{display:none}
+body[data-frame=play] .scr[data-lab-type=play]>*:not(.lab){display:none!important}
+body[data-frame=play] .gbt-topback{z-index:41}
+body[data-frame=play] .teambar{z-index:42}
+
+/* cards that would run under the Check bar, a step smaller and then another (gb_task.js fitCards) */
+.scr[data-snug] .chip.chip{font-size:19px;line-height:1.2;min-height:48px;padding:5px 12px 5px 10px;gap:8px}
+.scr[data-snug] :is(.tray,.grp .zone){gap:8px;padding:8px}
+.scr[data-snug] .grp .gname{font-size:19px;padding:6px 10px}
+.scr[data-snug] .grp .zone.zone{min-height:64px}
+.scr[data-snug] .rows{gap:7px}
+.scr[data-snug] .row .name.name,.scr[data-snug] .row .slot.slot{min-height:52px;font-size:19px;padding-top:4px;padding-bottom:4px}
+.scr[data-snug="2"] .chip.chip{font-size:17px;min-height:44px;padding:3px 10px}
+.scr[data-snug="2"] .chip::before{display:none}
+.scr[data-snug="2"] :is(.tray,.grp .zone){gap:6px;padding:6px}
+.scr[data-snug="2"] .grp .gname{font-size:18px;padding:4px 10px}
+.scr[data-snug="2"] .rows{gap:5px}
+.scr[data-snug="2"] .row .name.name,.scr[data-snug="2"] .row .slot.slot{min-height:46px;font-size:18px;padding-top:2px;padding-bottom:2px}
+/* a final shows no explanation, so it keeps no room for one */
+body[data-blind] .scr>.why{display:none}
+
+/* a practical or a simulator run in the played frame (gb_task.js part 3,body[data-frame=job]): the job, the parts, the clock
+   and the safety lines on Navy at the left; the one step or the one record at the right, read from arm's length */
+html:has(body[data-frame=job]){height:100%;overflow:hidden}
+body[data-frame=job]{display:grid;grid-template-columns:328px minmax(0,1fr);grid-template-rows:minmax(0,1fr) 92px;overflow:hidden;background:var(--white);color:var(--ink);font-size:20px;line-height:1.4}
+[data-frame=job] :is(.sim-top,.sim-kick,.sim-wrap h1:not(#simDone h1),.sim-state .g){display:none}
+.jb-side{grid-row:1/3;background:var(--navy);color:var(--white);padding:28px 28px 24px;display:flex;flex-direction:column;min-height:0}
+.jb-side .sim-id{font-size:16px;font-weight:700;color:var(--blue)}
+.jb-side .sim-id b{color:inherit}
+.sim .jb-job{margin:6px 0 20px;font-size:26px;line-height:1.16;letter-spacing:-.018em;font-weight:750;color:var(--white)}
+.jb-side .sim-path{display:block;margin:0 -12px;font-size:17px;color:var(--dim-d)}
+.jb-side .sim-path li{padding:9px 12px;border:0;gap:8px}
+.jb-side .sim-path li.on{background:var(--blue);color:var(--on-blue)}
+.jb-side .sim-path li.past{color:var(--on-navy)}
+.jb-side .sim-path li.past .n{font-size:0}
+.jb-side .sim-path li.past .n::after{content:"\2713";font-size:17px}
+.jb-side .sim-clock{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:2px 10px;margin:18px 0 0;padding:16px 0 0;border:0;border-top:1px solid var(--steel)}
+[data-part=simBrief] .jb-side .sim-clock,[data-part=simDone] .jb-side .sim-clock{display:none}
+.jb-side .sim-time{font-size:46px;min-width:0}
+.jb-side .sim-of{font-size:17px;color:var(--on-navy)}
+.jb-side .sim-over{grid-column:1/3;font-size:17px;justify-self:start;background:var(--white)}
+.jb-side .sim-clock .sim-btn{grid-column:1/3;margin:6px 0 0;min-height:52px;font-size:17px;background:none;color:var(--on-navy);border:2px solid var(--steel)}
+.jb-safe{margin-top:auto;padding-top:16px;min-height:0;overflow:auto}
+.jb-lab{margin:0 0 4px;font-size:16px;font-weight:700;color:var(--amber)}
+.jb-safe .sim-limits li{border:0;padding:3px 0;font-size:17px;line-height:1.35}
+.jb-safe .sim-limits .g{display:none}
+[data-part=simBrief] .jb-safe{display:none}
+[data-frame=job] .sim-wrap{max-width:none;margin:0;padding:0;min-height:0;position:relative}
+[data-frame=job] .sim-scr.on{position:absolute;inset:0;display:flex;flex-direction:column;padding:28px 36px;overflow:auto}
+[data-frame=job] .sim-dock{position:static;padding:14px 36px;display:flex;align-items:center;gap:16px;border-top:1px solid var(--line-l);background:var(--white)}
+[data-frame=job] .sim-dock[hidden]{display:block;visibility:hidden}
+[data-frame=job] .sim-go{margin-left:auto;min-width:300px;min-height:62px;font-size:21px;background:var(--navy);border:2px solid var(--navy);color:var(--white)}
+[data-frame=job] .jb-wait{margin:0 0 0 auto;font-size:18px;color:var(--steel)}
+[data-frame=job] .jb-wait:not(:empty)+.sim-go{margin-left:0}
+[data-frame=job] #simSign .sim-f.is-set legend .n::after{content:none}      /* a tick here would read as passed */
+[data-frame=job] .sim-go:disabled{background:var(--grey);border-color:var(--grey);color:var(--dim-l)}
+[data-frame=job] .sim-go.quiet{background:var(--white);color:var(--navy);border-color:var(--line-l)}
+[data-frame=job] .sim-back{min-height:62px;border:2px solid var(--line-l);color:var(--navy);font-size:19px}
+
+/* the briefing: the photograph, what is needed, who does what, the safety lines */
+#simBrief .bench-photo{margin:0 0 20px;max-width:none;flex:1 1 220px;min-height:180px}
+[data-frame=job] .bench-photo{position:relative;overflow:hidden;border-radius:var(--r-m)}
+[data-frame=job] .bench-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0;border-radius:0}
+[data-frame=job] .bench-photo.whole img{object-fit:contain}
+[data-frame=job] .bench-photo figcaption{position:absolute;right:0;bottom:0;margin:0;padding:3px 10px;max-width:100%;overflow-wrap:anywhere;font-size:12px;line-height:1.3;background:var(--white);color:var(--dim-l);border-radius:var(--r-s) 0 0 0}
+[data-frame=job] .sim-facts{border:0;font-size:20px}
+[data-frame=job] .sim-facts>div{grid-template-columns:150px 1fr;padding:10px 0;border-color:var(--line-l)}
+[data-frame=job] .sim-facts dt{color:var(--steel);font-size:18px}
+[data-frame=job] .sim-facts ul{margin:0;padding:0;list-style:none}
+[data-frame=job] .sim-facts ul li+li{margin-top:4px}
+[data-frame=job] :is(#simBrief,#simDone) h2{margin:16px 0 4px;padding:0;border:0;font-size:18px;color:var(--steel)}
+#simBrief .sim-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;font-size:19px}
+#simBrief .sim-roles tbody{display:contents}
+#simBrief .sim-roles tr{display:block}      /* a role's name stays over what that role does */
+#simBrief .sim-roles th{display:none}
+[data-frame=job] #simBrief .sim-roles td{display:block;border:0;border-radius:var(--r-s);padding:12px 16px;background:var(--blue-wash-l);font-weight:600}
+[data-frame=job] #simBrief .sim-roles th:not(:empty){display:block;width:auto;padding:12px 0 0;border:0}
+[data-frame=job] #simBrief .sim-limits{background:var(--amber-wash-l);border-radius:var(--r-s);padding:8px 16px}
+[data-frame=job] #simBrief .sim-limits li{border:0;padding:4px 0;font-size:20px;font-weight:650;color:var(--ink)}
+[data-frame=job] #simBrief .sim-note{margin:14px 0 0;font-size:18px}
+
+[data-frame=job]:not(.bench) #simBrief .sim-facts>div:first-child{display:none}      /* the simulator is named in the panel */
+[data-frame=job] #simBrief.on.tight{display:block;padding-top:22px}
+#simBrief.tight .bench-photo{float:right;width:36%;height:300px;margin:0 0 12px 28px}
+#simBrief.tight .sim-facts{display:flow-root;font-size:18px}
+#simBrief.tight .sim-facts>div{grid-template-columns:110px 1fr;padding:8px 0}
+#simBrief.tight .sim-facts dt{font-size:17px}
+#simBrief.tight .sim-roles{font-size:17px}
+[data-frame=job] #simBrief.tight .sim-limits li{font-size:18px;padding:2px 0}
+
+/* the row of numbers: which one is open, which are done */
+.jb-strip{display:flex;gap:8px;list-style:none;margin:0 0 22px;padding:0;flex:none}
+.jb-strip li{flex:1;max-width:120px}
+.jb-strip button{width:100%;min-height:48px;font:inherit;font-size:19px;font-weight:700;border:2px solid var(--line-l);border-radius:var(--r-s);background:var(--white);color:var(--dim-l);cursor:pointer}
+.jb-strip button.done{background:var(--good-wash-l);border-color:var(--good);color:var(--good)}
+.jb-strip button.not{background:var(--warn-wash-l);border-color:var(--warn);color:var(--warn)}
+.jb-strip button.now{background:var(--navy);border-color:var(--navy);color:var(--white)}
+
+/* the steps: all in sight, the one to do now open and large */
+[data-frame=job] #simRun{padding:20px 36px}
+/* a long list scrolls inside itself: the open step is never pressed together, its button never lies on its words */
+[data-frame=job] .sim-steps{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;overflow-y:auto;position:relative}
+[data-frame=job] .sim-step{flex:none;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:0 12px;align-items:center;min-height:62px;padding:6px 18px;border:0;border-radius:var(--r-s);cursor:pointer}
+[data-frame=job] .sim-step:not(.now){box-shadow:inset 0 0 0 2px var(--line-l)}
+[data-frame=job] .sim-step.is-done:not(.now){background:var(--good-wash-l);box-shadow:none}
+[data-frame=job] .sim-step.is-not:not(.now){background:var(--warn-wash-l);box-shadow:none}
+[data-frame=job] .sim-sn{text-align:left;font-size:24px;color:var(--steel)}
+[data-frame=job] .sim-sbody{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 20px;align-items:center}
+[data-frame=job] .sim-do{font-size:19px;line-height:1.3;font-weight:500}
+[data-frame=job] .sim-state{font-size:17px}
+[data-frame=job] .sim-step:not(.is-done):not(.is-not) .sim-state{display:none}
+[data-frame=job] .sim-step:not(.now) :is(.sim-mark,.sim-who,.bench-photo),[data-frame=job] .sim-step:not(.now)>.sim-mark{display:none}
+[data-frame=job] .many .sim-step:not(.now){min-height:44px;padding:2px 18px}
+[data-frame=job] .many .sim-step:not(.now) .sim-do{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px}
+[data-frame=job] .sim-step.now{flex:1 0 auto;max-height:310px;grid-template-rows:minmax(0,1fr) auto;gap:14px 12px;align-items:start;padding:22px 22px 20px 18px;background:var(--blue-wash-l);cursor:default}
+[data-frame=job] .sim-step.has-pic.now{grid-template-columns:44px minmax(0,1fr) 340px}
+[data-frame=job] .sim-step .bench-photo{grid-column:3;grid-row:1/3;height:100%;min-height:200px;margin:0;max-width:none}
+[data-frame=job] .now .sim-sn{font-size:34px;line-height:1.2;color:var(--navy)}
+[data-frame=job] .now .sim-sbody{display:block}
+[data-frame=job] .now .sim-do{font-size:32px;line-height:1.22;letter-spacing:-.018em;font-weight:700;color:var(--navy)}
+[data-frame=job] .now.has-pic .sim-do{font-size:26px}
+[data-frame=job] .sim-who{margin-top:8px;font-size:20px;font-weight:600;color:var(--steel)}
+[data-frame=job] .now .sim-state{margin-top:10px;font-size:19px}
+[data-frame=job] .sim-mark{grid-column:2/-1;display:grid;grid-template-columns:3fr 2fr;gap:12px}
+[data-frame=job] .has-pic .sim-mark{grid-column:2}
+[data-frame=job] .sim-mark .sim-btn{min-height:76px;font-size:22px;padding:8px 12px;border:2px solid var(--steel);color:var(--navy)}
+[data-frame=job] .sim-mark .sim-yes{background:var(--navy);border-color:var(--navy);color:var(--white)}
+[data-frame=job] .sim-mark .sim-yes[aria-pressed=true]{background:var(--good);border-color:var(--good);color:var(--white)}
+[data-frame=job] .sim-mark .sim-no[aria-pressed=true]{background:var(--warn);border-color:var(--warn);color:var(--white)}
+[data-frame=job] .sim-count{margin:14px 0 0;font-size:18px;flex:none}
+
+/* the one thing to record */
+[data-frame=job] #simRep :is(.sim-note,.sim-count),[data-frame=job] #simSignCount{display:none}
+[data-frame=job] #simRep .sim-f{display:none;border:0;padding:0;margin:0 0 18px}
+[data-frame=job] #simRep .sim-f.now:not([hidden]){display:block}
+[data-frame=job] #simRep .sim-f legend{font-size:28px;line-height:1.22;letter-spacing:-.018em;color:var(--navy);margin-bottom:8px}
+[data-frame=job] #simRep .sim-f legend .n{display:none}
+[data-frame=job] #simRep .sim-f[data-when] legend{font-size:21px;letter-spacing:0}
+[data-frame=job] .sim-how{font-size:18px;margin-bottom:14px}
+[data-frame=job] .sim-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px}
+[data-frame=job] #simRep .sim-opts:not(:has(.sim-opt:nth-child(9))) .sim-opt{min-height:92px}
+[data-frame=job] #simRep .sim-f[data-when] .sim-opt.sim-opt{min-height:68px}
+[data-frame=job] .sim-opt{min-height:72px;padding:12px 18px;font-size:21px;font-weight:600;text-align:left;border:2px solid var(--line-l);color:var(--ink)}
+[data-frame=job] .sim-opt.sel{background:var(--navy);border-color:var(--navy);color:var(--white)}
+[data-frame=job] .sim-num input{width:320px;height:92px;font-size:52px;font-weight:700;color:var(--navy);border:2px solid var(--navy);text-align:right}
+[data-frame=job] .sim-num .u{font-size:28px;color:var(--steel)}
+.jb-pad{display:grid;grid-template-columns:repeat(4,96px);gap:10px;margin-top:16px}
+.jb-pad button{min-height:66px;font:inherit;font-size:27px;font-weight:650;border:2px solid var(--line-l);border-radius:var(--r-s);background:var(--white);color:var(--navy);cursor:pointer}
+.jb-pad .zero{grid-column:1/5}
+[data-frame=job] .bench-flag{font-size:19px;border:0}
+/* a reading outside its limit: the reading stays at the left, what is decided about it at the right */
+[data-frame=job] #simRep.on:has(.sim-f.now.is-flag){display:grid;grid-template-columns:414px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);gap:0 36px;align-items:start}
+[data-frame=job] #simRep:has(.sim-f.now.is-flag) .jb-strip{grid-column:1/3}
+[data-frame=job] #simRep .sim-f.now.is-flag{grid-column:1;grid-row:2/4}
+[data-frame=job] #simRep .sim-f.now.is-flag legend{font-size:23px}
+[data-frame=job] #simRep .sim-f.now.is-flag .sim-num input{width:240px;height:76px}
+[data-frame=job] #simRep .sim-f.now.is-flag .jb-pad button{min-height:56px}
+[data-frame=job] #simRep .sim-f.now[data-when]{grid-column:2}
+[data-frame=job] .sim-f[data-when] .sim-opts{grid-template-columns:1fr}
+[data-frame=job] .sim-f[data-when]{margin-left:0}
+[data-frame=job] .bench-text{font-size:22px;min-height:180px;border:2px solid var(--line-l)}
+[data-frame=job] .sim-f[data-when] .bench-text{min-height:84px}
+[data-frame=job] .sim-stamp{min-height:84px;font-size:22px}
+[data-frame=job] .sim-tv{font-size:46px;color:var(--navy)}
+
+/* the instructor's marks: a criterion a row */
+[data-frame=job] #simSign .sim-note{margin:0 0 6px;font-size:19px}
+[data-frame=job] #simSign .sim-f{display:grid;grid-template-columns:minmax(0,1fr) 400px;align-items:center;gap:20px;padding:12px 0;border-color:var(--line-l)}
+[data-frame=job] #simSign .sim-f legend{margin:0;font-size:20px;line-height:1.3;font-weight:600}
+[data-frame=job] #simSign .sim-how{display:none}
+[data-frame=job] #simSign .sim-opts{grid-template-columns:1fr 1fr;gap:10px}
+[data-frame=job] #simSign .sim-opt{min-height:60px;font-size:18px;padding:8px 12px}
+
+/* handed in */
+[data-frame=job] #simDone h1{font-size:44px;letter-spacing:-.02em;margin:0 0 10px;color:var(--good)}
+[data-frame=job] #simDone p{margin:0 0 6px}
+.jb-gave{margin:0}
+.jb-gave>div{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:9px 0;border-top:1px solid var(--line-l);font-size:18px}
+.jb-gave dt{color:var(--dim-l)}
+.jb-gave dd{margin:0;font-weight:650}
+
 
 /* ---- phone width (IA LMS, 2026-12-10): below 600 px a match puts each name above its own place, full width, and the
    result puts the ring above its words. At 375 px the 300 px name column left the places 23 px wide and the 190 px ring

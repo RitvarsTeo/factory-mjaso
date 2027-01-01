@@ -9,7 +9,7 @@ Pinned:
   * run makes a new trial course: the marker, source_files and the old course LINKED (never copied), the decisions in
     working_claude, the prompt naming the trial's modules; a second run deletes the first - and the real source_files and
     old course behind the links are untouched; a folder without the marker is never deleted;
-  * a trial signs its own STOPs ("Factory trial") only with NOVIKONTAS_TRIAL=1 and the marker; course_portal.py refuses
+  * a trial approves nothing; course_portal.py refuses
     a trial course - it never goes to the training app;
   * run starts Claude Code (a stub here) unattended in the trial course, then scores it; the scorecard is saved and set
     beside the last trial's, each number that moved said better or worse.
@@ -23,6 +23,8 @@ import os
 import shutil
 import sys
 import tempfile
+
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -85,8 +87,8 @@ def main():
               and io.open(os.path.join(master, "old_course", "deck.txt")).read() == "the old deck")
         runs = sorted(os.listdir(os.path.join(home, "runs")))
         prompt = io.open(os.path.join(home, "runs", runs[-1], "prompt.txt"), encoding="utf-8").read()
-        check("... the prompt names the trial's modules, its signer and that the training app is never called",
-              "Only modules 1, 4 get" in prompt and '--by "Factory trial"' in prompt and "Never call course_portal.py" in prompt, prompt)
+        check("... the prompt names the trial's modules, that nothing is approved and that the training app is never called",
+              "Only modules 1, 4 get" in prompt and "approve nothing" in prompt and "Never call course_portal.py" in prompt, prompt)
         io.open(os.path.join(master, "course", "working_claude", "left_over.txt"), "w").write("x")
         code, out = cli("run", "--home", home, "--dry-run")
         check("a second run starts from an empty course again", code == 0 and not os.path.isfile(os.path.join(master, "course", "working_claude", "left_over.txt")), out)
@@ -102,19 +104,6 @@ def main():
 
         print("\n-- the trial's guards")
         course = os.path.join(master, "course")
-        os.environ.pop("NOVIKONTAS_TRIAL", None)
-        check("without NOVIKONTAS_TRIAL the trial signs nothing", cs.unattended_signer(course) != "Factory trial")
-        os.environ["NOVIKONTAS_TRIAL"] = "1"
-        check("with it and the marker, every STOP is signed \"Factory trial\"", cs.unattended_signer(course) == "Factory trial")
-        os.environ["NOVIKONTAS_AUTO_BUILD"] = "1"
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = cs.cmd_approve(course, 1, "a writer")
-        check("an approval by another name is refused with the name to use, not with the expert's Ready (the factory trial's "
-              "writers were told every row was unanswered)", code == 1 and '--by "Factory trial"' in buf.getvalue()
-              and "Ready" not in buf.getvalue(), buf.getvalue())
-        os.environ.pop("NOVIKONTAS_AUTO_BUILD", None)
-        os.environ.pop("NOVIKONTAS_TRIAL", None)
         import course_portal
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

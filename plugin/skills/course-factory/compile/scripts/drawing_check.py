@@ -71,6 +71,7 @@ TASK = WRITE + ("setTimeout(function(){try{var out=[],n=0,ab='';"
                 "[].forEach.call(document.querySelectorAll('.scr[data-script]'),function(s){"
                 " if(!s.querySelector('.ga, img, svg')){return;}"
                 " [].forEach.call(document.querySelectorAll('.scr'),function(x){x.classList.remove('on');});s.classList.add('on');"
+                " window.dispatchEvent(new Event('resize'));"
                 " [].forEach.call(s.querySelectorAll('.ga[data-fig]'),function(h){var v=document.querySelector("
                 "'svg.taskfig[data-fig=\"'+h.getAttribute('data-fig')+'\"]');if(v&&v.parentNode!==h){h.insertBefore(v,h.firstChild);}});"
                 " var r=AuditDrawing.page();n+=r.drawings||0;if(r.ABORTED){ab=r.ABORTED;}"
@@ -171,7 +172,7 @@ def run_page(exe, page, prof, tmp, keep=None):
     io.open(w, "w", encoding="utf-8").write(wrapper(page, deck, keep))
     t0 = time.time()
     try:
-        with browser_slots.slot():
+        with browser_slots.slot(short=True):              # seconds long, and the compile waits for it
             t1 = time.time()
             # --disable-3d-apis (2.62.1): the drawing check judges drawings and words, never a WebGL render - a 3D scene
             # shows its poster, as on a tablet without WebGL. Software WebGL was the stalled pages' one common part, and the
@@ -335,6 +336,11 @@ def check(pages, root=None, cache=None, full=False, only=None):
                     probs.append("%s, %s: inset - %s: %s - %s (move \"over\" to a blank corner of the drawing, keep the credit "
                                  "short, or put the photo beside the drawing: \"inset\" without \"over\")"
                                  % (name, f.get("where"), f.get("part"), f.get("detail"), f.get("other")))
+                    continue
+                if f.get("check") == "not drawn":
+                    probs.append("%s, %s: not drawn - %s: %s (its spec or the page's script failed, or the page never told it to "
+                                 "draw: open the slide in a browser and read its console)"
+                                 % (name, f.get("where"), f.get("part"), f.get("detail")))
                     continue
                 if f.get("check") == "empty":        # judged at the figure's busiest step; the finding names the blank piece (2.49.1)
                     probs.append("%s, %s: empty - %s: %s (see every step at once: course-visuals\\kit\\scripts\\studio.py "

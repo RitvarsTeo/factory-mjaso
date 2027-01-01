@@ -123,8 +123,11 @@ if HERE not in sys.path:                                       # 2.49.1 - `pytho
     sys.path.insert(0, HERE)                                   # sys.path: task_pages, module_plan, answer_key, label_layout
 import content_script as cs  # noqa: E402
 import deck_render  # noqa: E402
+import figure_said  # noqa: E402
+import ilo_map  # noqa: E402
 import layout_fit  # noqa: E402
 import workspace  # noqa: E402
+import packed  # noqa: E402
 
 STYLES = ("tokens.css", "deck.css")           # the brand values, then the deck: frame and layouts (course-module-ui/templates)
 ENGINE = "gb_deck.js"                         # the deck engine, the picture viewer and the drawing fit (course-module-ux/assets)
@@ -413,6 +416,11 @@ def photo_topic_problems(script, s, b, mdir, where):
     # the independent checker's words when it has looked at this very file; the picker's own "shows" never stands in for them
     import picture_check
     seen = picture_check.checker_sees(mdir, rel)
+    # a picture the checker looked at is judged by that verdict (the thing the slide names, no wrong-subject flag), not by
+    # whether its words share a word with an abstract title (a control room under "Keeping the ship's power safe")
+    verdict = picture_check.checker_verdict(mdir, rel)
+    if verdict and verdict.get("subject_match") == "yes" and not [f for f in verdict.get("wrong_subject") or [] if f]:
+        return []
     if seen:
         meta = dict(meta, shows=seen)
     got = cs.slide_mix.photo_topic(meta, s.get("title"), s.get("text"), cs.picture_of(s)["shows"], first)
@@ -446,6 +454,28 @@ def ai_picture_note(mdir):
             "sheet marks them" % (len(names), ", ".join(names))) if names else ""
 
 
+def credit_words(s):
+    """one part of a photo's record as a reader may see it: no "none", no link, no file name, no word of the course's making"""
+    out = []
+    for x in re.split(r"\s*;\s*", str(s or "").strip()):
+        if re.search(r"\bkit3d\b|\b3D kit\b", x, re.I):
+            x = "3D picture made for this course"
+        x = re.sub(r"^NOVIKONTAS course factory$|^course factory$", "NOVIKONTAS", x)
+        x = re.sub(r"https?://(?:www\.)?([^/\s]+)\S*", lambda m: "Wikimedia Commons" if m.group(1).endswith("wikimedia.org") else m.group(1), x)
+        x = re.sub(r"\bFile:\s*", "", x)
+        x, files = re.subn(r"\.(?:pdf|pptx?|docx?|jpe?g|png|gif|webp|tiff?)\b", "", x, flags=re.I)
+        x = x.replace("_", " ") if files else x
+        x = re.sub(r"\s*\([^()]*\bknowledge[- ]base\b[^()]*\)|\bknowledge[- ]base(?: figure)?\b:?", " ", x, flags=re.I).strip(" ,;")
+        if x and x.lower() not in ("none", "n/a", "-", "unknown", "owner_cleared"):
+            out.append(x)
+    return "; ".join(dict.fromkeys(out))
+
+
+def credit_text(s):
+    """a credit written whole on the build sheet, each part as credit_words gives it"""
+    return " · ".join(filter(None, map(credit_words, str(s or "").split(" · "))))
+
+
 def credit_line(meta, with_title=True):
     """Title · Author · Source · Licence · resized - who made it, where it is from, the licence, and that it was
     changed (CC BY / BY-SA 4.0 require these; the title is good practice, left out beside a caption that already
@@ -454,7 +484,7 @@ def credit_line(meta, with_title=True):
     if is_generated(meta):
         return ""
     if named_clearance(meta) and not meta.get("licence") and (meta.get("source_work") or meta.get("credit")):
-        return "Source: " + (meta.get("credit") or meta.get("source_work"))   # 2.63.2: a cleared book figure - its book, edition, page
+        return "Source: " + credit_words(meta.get("credit") or meta.get("source_work"))   # 2.63.2: a cleared book figure - its book, edition, page
     author = re.split(r"\s*[(,]", (meta or {}).get("author") or "")[0].strip()
     owner = str((meta or {}).get("owner") or "").strip() or author
     licence = (meta or {}).get("licence") or (meta or {}).get("license")
@@ -471,7 +501,7 @@ def credit_line(meta, with_title=True):
         title = unquote(m.group(1)).replace("_", " ").strip()
     o, st = str(meta.get("orig_size") or ""), str(meta.get("stored_size") or "")
     changed = meta.get("modification") or ("resized" if "resized" in st or (o and st and o.split()[0] != st.split()[0]) else "")
-    parts = [x for x in (title, author, meta.get("source"), licence, changed) if x]
+    parts = list(dict.fromkeys(x for x in map(credit_words, (title, author, meta.get("source"), licence, changed)) if x))
     return "Photo: " + " · ".join(parts) if parts else ""
 
 
@@ -677,7 +707,9 @@ def n2d_figure(text, s, probs, where, figdir, mdir=None):
         probs.append("%s: its 2D figure is still the starter - write %s" % (where, spec["_todo"]))
         return ""
     worlds = n2d_check.load_worlds(figdir) if figdir else {}
-    n_lines = len(cs.lines_of(s.get("text")) or []) or None
+    # a slide whose template walks its "points" (figure-stage, pins) has more lines than its text: the slide as built is the
+    # judge then (n2d_built), so the spec is not held to the text's count (Gas Basic M01 s07: 1 line here, 4 as built)
+    n_lines = None if cs.lines_of(s.get("points")) else (len(cs.lines_of(s.get("text")) or []) or None)
     found = n2d_check.check(spec, worlds, n_lines)
     found += map_photo_problems(spec, mdir)
     probs += ["%s: its 2D figure is refused - %s (course-visuals\\n2d\\SPEC.md); the build stops until it is fixed, the "
@@ -708,7 +740,8 @@ class _BuiltLines(html.parser.HTMLParser):
         if tag in ("br", "img", "hr", "input", "meta", "link", "source"):
             return
         k = None
-        if not self.svg and re.fullmatch(r"\d+", a.get("data-i") or ""):
+        # a task slide's "Fails if missed" names carry the criteria's own numbers, not the slide's lines
+        if not self.svg and a.get("data-script-field") != "criteria" and re.fullmatch(r"\d+", a.get("data-i") or ""):
             k = int(a["data-i"])
             self.lines.setdefault(k, [])
         self.stack.append((tag, k))
@@ -747,6 +780,9 @@ def n2d_built(section, s, probs, where):
     p = _BuiltLines()
     p.feed(section)
     built = {k: " ".join("".join(v).split()) for k, v in p.lines.items()}
+    if re.search(r'<section\b[^>]*\bdata-lines="figure"', section):
+        # the drawing is shown alone, its lines are in the notes: its steps still name the approved lines
+        built = {k: " ".join(x.split()) for k, x in enumerate(cs.lines_of(s.get("text")), 1)}
     # the stops the slide walks by itself before its figure: data-stops, or the marked stops a template draws (data-k)
     stops = re.search(r'<section\b[^>]*\bdata-stops="(\d+)"', section)
     own = int(stops.group(1)) if stops else max([int(k) + 1 for k in re.findall(r'\bdata-k="(\d+)"', section)] or [0])
@@ -838,10 +874,10 @@ def figure_html(mdir, figdir, s, b, probs, where):
     if body is not None:
         credits = []
         page = hint_ignored(photos_in(body, mdir, probs, where, credits))
-        return page, b.get("credit") or fragment_credit(page, credits), False
+        return page, credit_text(b.get("credit")) or fragment_credit(page, credits), False
     meta = with_focus(photo_meta(mdir, rel), b)
     alt = b.get("alt") or first_sentence(s.get("visual")) or first_sentence(meta.get("description"))
-    credit = b.get("credit") or credit_line(meta)
+    credit = credit_text(b.get("credit")) or credit_line(meta)
     if meta.get("attribution_required") and not credit:
         probs.append("%s: the photograph %s needs a credit line, and assets\\img\\_photo_meta.json does not give one" % (where, rel))
     return '<img src="../%s" alt="%s"%s>' % (a(rel), a(alt), photo_panel(meta, credit, rel, probs, where, mdir)), credit, True
@@ -1480,7 +1516,7 @@ def ship_only_shown(mdir):
         for f in fs:
             if f.lower().endswith(SHOWN_EXT) and not f.startswith("_"):     # a record (_photo_meta.json ...) shows nothing
                 p = os.path.join(dp, f)
-                texts.append((os.path.relpath(p, mdir).replace("\\", "/"), io.open(p, encoding="utf-8", errors="replace").read()))
+                texts.append((os.path.relpath(p, mdir).replace("\\", "/"), packed.unpacked(io.open(p, encoding="utf-8", errors="replace").read())))
     mp = os.path.join(img, "_photo_meta.json")
     try:
         meta = json.load(io.open(mp, encoding="utf-8")) if os.path.isfile(mp) else {}
@@ -1503,6 +1539,33 @@ def ship_only_shown(mdir):
     for name in left:
         move_record(img, os.path.join(img, UNUSED), name)
     return left, changed
+
+
+def lost_pictures(mdir):
+    """a problem for each picture a played task page names and would not show: its panel stays empty on the tablet"""
+    return ["%s: its picture %s - the task would show an empty panel" % (rel, x)
+            for rel, text, dp in trainee_pages(mdir, ("tasks", "assessment")) for x in packed.missing(text, dp)]
+
+
+def bare_bars(mdir):
+    """a problem for each page the class sees with the script's "|" still in its text"""
+    out = []
+    for rel, text, _ in trainee_pages(mdir, ("presentation", "tasks", "assessment")):
+        bars = cs.slide_text.bare_bars(text)
+        if bars:
+            out.append('%s: %d line(s) show a bare "|", such as "%s"' % (rel, len(bars), bars[0][:80]))
+    return out
+
+
+def trainee_pages(mdir, subs):
+    """(name, text, folder) of every built page the class sees in these folders"""
+    for sub in subs:
+        for dp, dirs, fs in os.walk(os.path.join(mdir, sub)):
+            dirs[:] = [x for x in dirs if not x.startswith("_")]
+            for f in sorted(fs):
+                if f.lower().endswith(".html") and not f.startswith("_") and "answer_key" not in f.lower():
+                    p = os.path.join(dp, f)
+                    yield os.path.relpath(p, mdir).replace("\\", "/"), io.open(p, encoding="utf-8", errors="replace").read(), dp
 
 
 def other_modules(mdir):
@@ -2252,7 +2315,7 @@ def inset_html(mdir, ins, probs, where):
         probs.append("%s: its inset photograph %s is not in the module folder" % (where, rel or "(none named)"))
         return ""
     meta = photo_meta(mdir, rel)
-    credit = "" if is_generated(meta) else (ins.get("credit") or credit_line(meta))
+    credit = "" if is_generated(meta) else (credit_text(ins.get("credit")) or credit_line(meta))
     cap = (ins.get("caption") or "").strip()
     alt = ins.get("alt") or first_sentence(cap) or first_sentence(meta.get("description"))
     return ('<figure class="inset" data-script-ignore><img src="../%s" alt="%s"%s>%s</figure>'
@@ -2274,7 +2337,7 @@ def tiles_list(mdir, b, probs, where):
             continue
         meta = with_focus(photo_meta(mdir, rel), t)
         cap = str(t.get("caption") or t.get("name") or "").strip()
-        credit = t.get("credit") or credit_line(meta)
+        credit = credit_text(t.get("credit")) or credit_line(meta)
         if meta.get("attribution_required") and not credit:
             probs.append("%s: the photograph %s needs a credit line, and its _photo_meta.json record gives none" % (where, rel))
         alt = cap or first_sentence(meta.get("description")) or os.path.basename(rel)
@@ -2425,11 +2488,12 @@ def enlarge_photos(mdir, keep_dir, rels, notes):
     return done
 
 
-def cue_with_text(s):
-    """the instructor's notes; a slide that shows short "points" gives its full "text" to the instructor - added to the notes
-    when they do not already hold it (the words check finds it there)"""
+def cue_with_text(s, said=False):
+    """the instructor's notes; a slide that shows short "points", or its drawing alone because the drawing says every line
+    (said), gives its full "text" to the instructor - added to the notes when they do not already hold it (the words check
+    finds it there)"""
     notes = (s.get("notes") or "").strip()
-    text = (s.get("text") or "").strip() if s.get("points") and isinstance(s.get("text"), str) else ""
+    text = (s.get("text") or "").strip() if (s.get("points") or said) and isinstance(s.get("text"), str) else ""
     if text and " ".join(text.split()) not in " ".join(notes.split()):
         notes = ("Say: %s\n%s" % (text, notes)).strip()
     why, right = cs.lines_of(s.get("why")) if s.get("choices") else [], scenario_right(s)
@@ -2457,6 +2521,21 @@ def layer_label(label, s):
     return "%s · %s" % (label, word) if word else label
 
 
+def sitting_minutes(script, s):
+    """the minutes a task slide gives its trainees: its own - or, for another variant of the final (a retake, a second group),
+    those of the variant whose slide counts them, so the time is said and set on both and counted in the hours once"""
+    if cs.minutes(s) or not FINAL_SET.match((s.get("opens") or "").strip()):
+        return cs.minutes(s)
+    return max([cs.minutes(x) for x in (script or {}).get("screens", [])
+                if x.get("kind") == "task-slide" and FINAL_SET.match((x.get("opens") or "").strip())] or [0])
+
+
+def is_hands_on(s):
+    """a practical done at real equipment: the trainee's tablet gets a bench sheet for it (bench_sheets.py)"""
+    import bench_sheets
+    return bench_sheets.is_bench(s)
+
+
 def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
     """a task slide (a set the tablets open) or a room activity, as the task layout: what the script says of it - the
     steps, the time, the group and roles, what to hand in, what fails it (or when it is done), the safety line - and
@@ -2465,7 +2544,10 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
     code = (s.get("opens") or "").strip() or s["id"].upper()
     title = s.get("title") or ""
     short = title.split(" - ", 1)[1] if " - " in title else title
-    graded = is_check(code)
+    graded, final = is_check(code), bool(FINAL_SET.match(code))
+    if final:
+        import task_pages as tp
+        short = tp.final_title(title, tp.WORDS["en"])
     opens = kind == "task-slide" or bool((s.get("opens") or "").strip())
     d = {"data-title": ("%s — %s" % (code, short[:1].upper() + short[1:])) if opens else (title[:1].upper() + title[1:]),
          "data-kind": "Check" if graded else "Task",
@@ -2481,10 +2563,13 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
         if s.get("simulator"):
             import sim_tasks
             d["data-task-href"] = task_href(sim_tasks.code_of(script, s), title, mdir, script)
+        elif is_hands_on(s):
+            import bench_sheets
+            d["data-task-href"] = bench_sheets.href(script, s, mdir)
         elif opens:
             d["data-task-href"] = task_href(code, short, mdir, script)
     d.update(base)
-    d["data-track"] = "practice" if kind == "activity" else "theory"
+    d["data-track"] = "practice" if cs.is_practical(s) else "theory"
     if kind == "activity" and s.get("practice_minutes"):
         d.update({"data-mins": "0", "data-active": "0", "data-practical-mins": "%g" % float(s["practice_minutes"])})
     if code == "MC" and re.search(r"\bPASSED\b|\bpass mark\b|\bnot passed\b", " ".join(lines), re.I):
@@ -2492,10 +2577,12 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
                   "only - change the words with content_script.py propose" % where)
     w = words_of(script)
     meta, roles = [], cs.as_text(s.get("roles")).strip() if s.get("roles") else ""
-    mins = s.get("practice_minutes") if kind == "activity" and s.get("practice_minutes") else cs.minutes(s)
+    mins = s.get("practice_minutes") if kind == "activity" and s.get("practice_minutes") else sitting_minutes(script, s)
+    if final and mins and not cs.minutes(s):
+        d["data-minutes"] = "%g" % mins                  # what the classroom's clock starts at; data-mins is what the hours count
     if kind == "task-slide":
         team = (s.get("team") or {}).get("size")
-        meta = ([("time", w["minutes"].format(n="%g" % cs.minutes(s)))] if cs.minutes(s) else []) + \
+        meta = ([("time", w["minutes"].format(n="%g" % mins))] if mins else []) + \
                ([("", w["questions"].format(n=set_questions(script, code)))] if set_questions(script, code) else []) + \
                [("group", w["team"].format(n=team) if team else w["alone"])]
     else:
@@ -2523,7 +2610,8 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
     # each critical item by its "short" name on the slide (the writer's, else its first words - deck_render.short_item)
     crit = [(j, x["item"], cs.as_text(x.get("short")).strip() if x.get("short") else "")
             for j, x in enumerate(s.get("criteria") or []) if isinstance(x, dict) and x.get("critical") and x.get("item")]
-    c = {"attrs": d, "title": title, "label": layer_label(d["data-kind"], s), "place": "%s · %s" % (m, code) if opens else m,
+    c = {"attrs": d, "title": title, "label": layer_label("Final assessment" if final else d["data-kind"], s),
+         "place": code if final else "%s · %s" % (programme_code(script, m), code) if opens else programme_code(script, m),
          "lines": list(enumerate(lines, 1)), "field": "text", "kind": kind, "n": 1,
          "task": {"code": code, "code_shown": opens, "meta": meta, "before": cs.lines_of(s.get("before")), "pic": pic,
                   "tablet": tablet, "pic_kind": pic_kind, "aspect": aspect, "roles": roles,
@@ -2532,6 +2620,10 @@ def task_html(script, s, b, base, m, mdir, probs, where, figdir=None):
                   "done": cs.as_text(s.get("observe")).strip() if s.get("observe") else "",
                   "safety": cs.as_text(s.get("safety")).strip() if s.get("safety") else "",
                   "standin": first_sentence(s.get("visual")) or s.get("visual") if take and pic and not tablet else ""}}
+    if b.get("fit") not in (None, "", "contain", "cover"):
+        probs.append("%s: \"fit\" is \"contain\" (the picture shown whole, centred, never cropped) or \"cover\" - not \"%s\"" % (where, b.get("fit")))
+    if b.get("fit") == "contain" and pic and not tablet:
+        c["fit"] = "contain"
     c.update({k: v for k, v in writer_layout(s, b).items() if k != "layout"})
     return deck_render.render(dict(c, layout="task"))
 
@@ -2643,6 +2735,9 @@ def slide_html(script, s, n, total, b, mdir, figdir, foot, probs, notes=None, po
         if s.get("simulator"):
             import sim_tasks
             d["data-task-href"] = task_href(sim_tasks.code_of(script, s), s.get("title") or "", mdir, script)
+        elif is_hands_on(s):
+            import bench_sheets
+            d["data-task-href"] = bench_sheets.href(script, s, mdir)
         elif (s.get("opens") or "").strip():
             ttl = s.get("title") or ""
             d["data-task-href"] = task_href(code, ttl.split(" - ", 1)[1] if " - " in ttl else ttl, mdir, script)
@@ -2653,19 +2748,24 @@ def slide_html(script, s, n, total, b, mdir, figdir, foot, probs, notes=None, po
     if isinstance(claim_is, str):
         claim_is = claim_is.strip().lower() in ("true", "yes", "t")
     options = cs.lines_of(s.get("choices")) or (s.get("options") if s.get("claim") is None and kind == "slide" and s.get("correct") is not None else None)
-    words = cs.wc(" ".join(lines)) + cs.wc(s.get("claim") or "") + cs.wc(cs.as_text(s.get("ask")))
-    c = {"attrs": d, "title": s.get("title"), "label": label, "place": "%s · %d / %d" % (m, n, total), "n": n, "kind": kind,
-         "lines": list(enumerate(lines, 1)), "field": field, "words": words,
+    words = cs.screen_words(dict(s, header=b.get("header", s.get("header"))))
+    if n and cs.wc(s.get("title")) > cs.TITLE_WORDS:
+        note_once("Note: %s - the title is %d words; keep it to %d" % (where, cs.wc(s.get("title")), cs.TITLE_WORDS))
+    c = {"attrs": d, "title": s.get("title"), "label": label, "place": "%s · %d / %d" % (programme_code(script, m), n, total), "n": n, "kind": kind,
+         "lines": list(enumerate(lines, 1)), "field": field, "words": words, "header": b.get("header", s.get("header")),
          "fig": fill(fig) if fig and not is_photo else fig, "is_photo": is_photo, "panel": panel, "is_3d": is_3d(s) or "data-kit3d" in (fig or ""),
          "aspect": photo_aspect(mdir, rel) if rel else None, "fig_ar": fig_aspect(fig), "fig_walks": walks,
-         "static": bool(b.get("static")) or kind == "activity", "tiles": tiles, "spots": spots,
+         "static": bool(b.get("static")) or kind == "activity", "build": bool(b.get("build")), "drill": s.get("drill"), "tiles": tiles, "spots": spots,
          "px_w": spot_width(mdir, m, rel) if spots else 0, "recap": bool(s.get("recap")),
          "claim": s.get("claim"), "claim_is": claim_is, "options": options, "correct": scenario_right(s),
          "why_lines": cs.lines_of(s.get("why")) if s.get("choices") else [], "asks": cs.lines_of(s.get("asks")),
          "true_word": w.get("true"), "false_word": w.get("false"),
          "ask": cs.as_text(s.get("ask")), "reveal": s.get("reveal"), "reveal_lines": cs.lines_of(s.get("reveal")),
          "inset": inset_html(mdir, b["inset"], probs, where) if b.get("inset") else "",
+         "fit": "contain" if b.get("fit") == "contain" else None,
          "own_class": re.sub(r"[^\w -]", "", b.get("class") or "")}
+    if b.get("fit") not in (None, "", "contain", "cover"):
+        probs.append("%s: \"fit\" is \"contain\" (the picture shown whole, centred, never cropped) or \"cover\" - not \"%s\"" % (where, b.get("fit")))
     if b.get("aside"):
         aside, err = read_figure(mdir, b["aside"], figdir)
         if err:
@@ -2680,6 +2780,17 @@ def slide_html(script, s, n, total, b, mdir, figdir, foot, probs, notes=None, po
         note_once("Note: %s - the build sheet's \"layout\": %s is not drawn; the writer's %s is" % (where, chosen["layout"], mine))
         chosen["layout"] = mine
     c.update(chosen)
+    # a drawing that already says every line is shown alone; the lines go to the notes, the script's words unchanged
+    spec = figure_said.spec_in(fig, sid) if kind == "slide" and field == "text" and lines and not b.get("keep_lines") else None
+    if spec:
+        got = figure_said.carried(lines, spec)
+        c["fig_says"] = all(got)
+        if deck_render.figure_alone(c):
+            d["data-cue"] = cue_with_text(s, said=True)
+        elif any(got) and 2 * sum(1 for x in got if x) >= len(got) and deck_render.figure_alone(dict(c, fig_says=True)):
+            note_once("Note: %s - its drawing already says line%s %s word for word; let the drawing carry every line's "
+                      "point and the slide shows the drawing alone (figure_said.py)"
+                      % (where, "" if sum(1 for x in got if x) == 1 else "s", ", ".join(str(i) for i, x in enumerate(got, 1) if x)))
     probs += ["%s: %s" % (where, x) for x in deck_render.check(c)]
     out, layout, notes = deck_render.render(c)
     DECK_LAYOUTS[sid] = layout
@@ -2719,6 +2830,13 @@ def layout_mix(m, slides):
 # ------------------------------------------------------------------ the page
 def build_path(course, module):
     return os.path.join(cs.paths(course, module)["dir"], cs.mid(module) + ".build.json")
+
+
+def programme_code(script, m):
+    """the module's code as the trainee sees it: its own number in the programme ("M4. Sensors ..." is M04), else the
+    folder's - the build order and the programme order differ in some courses"""
+    t = re.match(r"\s*M(\d{1,2})\s*[.:]", script.get("title") or "")
+    return "M%02d" % int(t.group(1)) if t else m
 
 
 def short_title(title):
@@ -3650,7 +3768,8 @@ def starter_build(script, shared=(), figdir=None, specs=None, mdir=None, specs3=
             if sheet.get(key) not in (None, ""):
                 return sheet[key]
         return None
-    sheet = {"module": script.get("module"), "landing_rule": first("landing_rule") or "",
+    sheet = {"task_frame": first("task_frame") or "play", "module": script.get("module"),
+             "landing_rule": first("landing_rule") or "",
              "foot": short_title(script.get("title"))}
     if first("pass_mark") is not None:
         sheet["pass_mark"] = first("pass_mark")
@@ -3894,6 +4013,14 @@ def compile_deck(script, build, mdir, figdir, version, approved):
     screens = practical_before_recap([s for s in script["screens"] if s["kind"] in cs.INSTRUCTOR])
     short = short_title(title)                           # whole words only - never "CHARACTE"
     foot = "%s · %s · NOVIKONTAS" % (m, build.get("foot") or short)
+    if m == "FINAL" and (build.get("foot") or short).upper().startswith("FINAL"):
+        foot = "%s · NOVIKONTAS" % (build.get("foot") or short)
+    if lang_code(script.get("course_language") or "English") != "lv":      # only a Latvian course shows the programme's wording
+        for what, text, fix in (("title", title, "the script's \"title\" (english_titles.py <course> --apply)"),
+                                ("footer", build.get("foot"), "the build sheet's \"foot\" (english_titles.py <course> --apply drops it)")):
+            if ilo_map.latvian_letters(text):
+                probs.append("%s: the module's %s \"%s\" has Latvian letters, but the course is taught in %s - change %s"
+                             % (m, what, text, script.get("course_language") or "English", fix))
     total = len(screens)
     slides = []
     notes, pool = [], photo_pool(mdir)
@@ -3951,12 +4078,16 @@ def compile_deck(script, build, mdir, figdir, version, approved):
     for x in deck_render.variety([(cs.place(script, s["id"]), DECK_LAYOUTS.get(s["id"])) for s in screens]):
         note_once("Note: %s: %s - a note for the visual review" % (m, x))
     note_once(layout_mix(m, slides))
-    # at most a fifth of the module's slides on the Navy ground; a full-screen photograph is its own ground
-    dark = [s["id"] for s, x in zip(screens, slides) if re.search(r'<section class="[^"]*\bdark\b', x)
-            and DECK_LAYOUTS.get(s["id"]) != "photo-full"]
-    if len(dark) > DARK_SHARE * len(slides):
-        note_once("Note: %s: %d of its %d slides are on the dark ground (%s) - more than the 80 / 20 guide (%d); a note only "
-                  "(2.116.0), never a block" % (m, len(dark), len(slides), ", ".join(dark), int(DARK_SHARE * len(slides))))
+    # at most a fifth of the module's slides on the Navy ground (a full-screen photograph is its own ground): the slides
+    # that need it least are drawn light, and the build says which
+    is_dark = lambda x: bool(re.search(r'<section class="[^"]*\bdark\b', x))
+    gone = deck_render.lighten([(s["id"], DECK_LAYOUTS.get(s["id"]), is_dark(x), bool(re.search(r'class="pic (?:sheet|panel)\b', x)))
+                                for s, x in zip(screens, slides)], DARK_SHARE)
+    for k in gone:
+        slides[k] = re.sub(r'(<section class="[^"]*?)\s+dark\b', r"\1", slides[k], count=1)
+    if gone:
+        note_once("Note: %s: %s drawn on the light ground - the module may have a fifth of its slides on the dark one" % (
+            m, ", ".join(screens[k]["id"] for k in sorted(gone))))
     enlarge_photos(mdir, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(mdir))), "working_claude", "photo_originals", m),
                    [r for x in slides for r in IMG_SRC.findall(x) if r.startswith("assets/img/")], notes)
     # 2.116.0: the L61 "no more than two teaching slides in a row without a visual" is gone (operator, 2026-11-09)
@@ -4014,7 +4145,7 @@ def compile_deck(script, build, mdir, figdir, version, approved):
                      "that language, so they were written in English (compile_module.py LANDING, gb_deck.js)" % lang)
     stamp =("GENERATED by course-factory %s compile_module.py from working_claude/script/%s.json (%s) and %s.build.json.\n"
              "     Do not edit this file: change the script (content_script.py propose) or the build sheet, and compile again."
-             % (version, m, ("approved " + script.get("approved_hash", "")) if approved else "DRAFT - NOT APPROVED", m))
+             % (version, m, cs.stamp(script, approved), m))
     head = ['<!DOCTYPE html>', '<html lang="%s">' % a(lc or lang[:2].lower()), "<head>",
             "<!-- %s -->" % stamp, '<meta charset="utf-8">',
             '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
@@ -4037,7 +4168,9 @@ def compile_deck(script, build, mdir, figdir, version, approved):
                '    <div class="brand-chip"><img src="../assets/novikontas_logo.svg" alt="Novikontas Academy"></div>']
     if rule:
         landing.append('    <div class="landing-rule">%s</div>' % e(rule))
-    landing += ['    <div class="landing-mod">%s · %s</div>' % (m, e(w["module"].format(n=script.get("module")))),
+    shown = programme_code(script, m)
+    landing += ['    <div class="landing-mod">%s</div>' % (shown if m == "FINAL" else "%s · %s" % (
+                    shown, e(w["module"].format(n=int(shown[1:]) if shown[1:].isdigit() else script.get("module"))))),
                 '    <h1 class="landing-title">%s</h1>' % e(title),
                 '    <button id="startBtn" type="button">%s<span class="btn-label">Start</span></button>' % start_icon(),
                 "  </div>"]
@@ -4462,6 +4595,7 @@ def main(argv=None):
         print("Stopped - there is no content script for module %s:\n    %s" % (o.module, p["script"]))
         return 2
     script = cs.load(p["script"])
+    script["title"] = cs.english_title(o.course, o.module, script.get("title"))        # the programme's own wording is never shown
     bp = build_path(o.course, o.module)
     if o.fill_slots and not o.init_build:          # 2.73.0 - a sheet from before Phase A: its blanks become placeholders
         if not os.path.isfile(bp):
@@ -4484,7 +4618,7 @@ def main(argv=None):
             print("Stopped - the build sheet is already there; it is changed with the Edit tool, never replaced:\n    %s" % bp)
             return 2
         gate = cs.course_gate.problems(o.course, o.module)      # belt and braces (2.42.0): content_script.py stops first
-        if not gate and script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script):
+        if not gate and cs.cleared(script):
             changed = cs.basis_changes(o.course, script)
             if changed:
                 print(cs.course_gate.basis_message(o.module, changed, "built"))
@@ -4568,7 +4702,7 @@ def main(argv=None):
             except Exception as why:                    # noqa: BLE001 - the needs file is written again by every build
                 print("  (the needs file is written by the first build: %s)" % why)
         return 0 if code == 0 else 2
-    approved = script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script)
+    approved = cs.cleared(script)
     if not approved and not o.draft:
         print("Stopped - the content script of module %s is not approved (or changed after approval).\n"
               "  The deck is built only from approved words (L29). For a preview, add --draft." % o.module)
@@ -4682,7 +4816,9 @@ def main(argv=None):
         pages, tprobs, left = task_pages.compile_tasks(script, build, mdir, figdir, plugin_version(), approved)
         probs += tprobs
         import sim_tasks                               # a simulator activity: its trainee page and the instructor's grading sheet
-        pages.update(sim_tasks.module_pages(script, mdir, o.course, plugin_version(), approved, probs))
+        pages.update(sim_tasks.module_pages(script, mdir, o.course, plugin_version(), approved, probs, build))
+        import bench_sheets                            # a hands-on activity: the bench sheet and the instructor's sheet
+        pages.update(bench_sheets.module_pages(script, mdir, o.course, plugin_version(), approved, probs, build))
         try:
             deck_on_disk = page if o.only in ("all", "deck") else io.open(
                 os.path.join(mdir, "presentation", "index.html"), encoding="utf-8").read()
@@ -4745,6 +4881,7 @@ def main(argv=None):
                   % (UNUSED, "\n".join("  - %s" % x for x in left)))
         if changed:
             print("\"used_in\" rewritten from where the pages show them (assets\\img\\_photo_meta.json): %s" % ", ".join(changed))
+        probs += lost_pictures(mdir) + bare_bars(mdir)
     # L54 - every drawing whole and clean: checked by itself on every page just written, never left to memory
     if written and not o.no_drawing_check:
         import drawing_check

@@ -57,6 +57,7 @@ to make a screen look finished. An empty area is cheaper than a misleading figur
 
 ## L23 — a topic screen leads with the thing that shows it
 
+In a whole-course run the photographs are chosen for all modules at once (`course-factory/scripts/photo_plan.py`).
 For a topic screen, find the visual first: the source files and knowledge base, then a real photograph from the
 internet, author it if it is structural, generate only when all of that comes back empty. A screen without a figure
 is a declared decision (`data-novisual="<reason>"`), never silence. `scripts/check_visual_first.py --strict` enforces
@@ -68,6 +69,12 @@ their real photographs beside it when the build sheet names `photo_row` or the f
 real-thing-recognition (L57). Every drawing whole and clean (L54): nothing reaches past the frame, every label keeps
 4 px clear — proven by `course-module-ux/measure/scripts/audit_drawing.js`, numbers in
 `review/knowledge/visual-floor.json`.
+
+**The figure carries the full point, no second copy in words.** A 2D figure whose parts are the slide's terms carries
+each term's point too, in the short words under its part, so nothing is lost when the words go: the compiler then shows
+the figure alone, large, and the slide's lines go to the instructor's notes (course-factory `compile/GUIDE.md`, "A drawing
+that says every line"). Every word on the figure is fact-checked like a line: it says only what the line and its source
+say.
 
 ### When this model cannot make the picture
 
@@ -84,7 +91,8 @@ euros) and covers paid generation inside it; the free Gemini-app route (`gemini-
 Outside a course build, the person describes each paid picture and says yes to it. The count and cost are reported
 every time; nothing is generated past the budget without a new yes. The picture order for every slot: a real photo from
 the web (any licence, credited in the lightbox), then a generated picture (any subject - a person checks it), then a 2D /
-3D figure, and only then a photo to take. A real photo still missing
+3D figure, and only then a photo to take (a 3D scene is for what is genuinely spatial - about 1 to 3 a module, a
+recommendation only). A real photo still missing
 is listed in `PHOTOS_TO_TAKE.md` - a list, never a stop and never a question to the operator.
 
 ---
@@ -326,7 +334,11 @@ reference: IGF M03 `m03_station3d.js`).
 
 **3D: only where the why is spatial, never at a lower quality, and smooth (L46, L67).** 3D only where a shape, an
 inside or a layout in space is the lesson - never a chart, a symbol, a document, an idea, or 3D only because it can
-be; it has no share and no cap. Each 3D scene is made at full quality and built to `course-factory/knowledge/media-and-tasks.json` →
+be; it has no share and no cap. **A recommendation, never a block or a failed check** (owner, 2026-12-15): about 1 to 3
+3D scenes a module, scaled by the module's size and how spatial its subject is - a short or mostly-recall module needs one
+or none, a long one about three; a real photo comes first; a scene goes where the trainee taps a part or sees how parts
+connect; a pure-recall task screen may stay text-only; when a picture has to be replaced, prefer a photo or an existing
+figure to a new 3D scene. Each 3D scene is made at full quality and built to `course-factory/knowledge/media-and-tasks.json` →
 `three_d.performance`, where the speed comes from how the scene runs: one shared renderer for the deck; the scene
 built when its slide comes up and disposed two slides later (two alive at most); no frame drawn while nothing moves or
 is touched; soft shadows kept, and worked out once while the model is still (`shadowMap.autoUpdate = false`); the

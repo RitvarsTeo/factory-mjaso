@@ -73,7 +73,7 @@ def main():
               and cs.screen_of(after, "s02")["title"] == "A new title", out)
         log = io.open(os.path.join(c, "working_claude", "FEEDBACK_LOG.md"), encoding="utf-8").read()
         check("the change is logged with who confirmed it", "confirmed by Test Person" in log and not os.path.isfile(p["pending"]), log[-300:])
-        check("a draft script is not approved by it", after.get("status") != "approved" and "not approved here" in out, out)
+        check("a draft script is not approved by it", after.get("status") != "approved" and "wait for approval" in out, out)
 
         code, out = slide(c, "--module", "1", "--slide", "s02", "--picture", jpg, "--credit", "Acme Marine Ltd, CC BY 4.0, https://acme.example/hull",
                           "--layout", "number", "--focus", "40,60", "--text-only-why", "words only on purpose", "--no-build")
@@ -92,7 +92,13 @@ def main():
         check("a picture with no credit is not cleared, and the next one gets the next number",
               code == 0 and meta.get("m01_s02_2.jpg", {}).get("rights_state") == "RIGHTS_REVIEW_REQUIRED", out)
 
+        was = io.open(p["script"], encoding="utf-8").read()
         code, out = slide(c, "--module", "1", "--slide", "s02", "--choices", "A|B|C", "--right", "B", "--no-build")
+        check("words that would leave the slide with new problems are not applied, and nothing is left waiting",
+              code == 1 and "would have" in out and io.open(p["script"], encoding="utf-8").read() == was
+          and not os.path.isfile(p["pending"]), out)
+        code, out = slide(c, "--module", "1", "--slide", "s02", "--choices", "A|B|C", "--right", "B", "--no-build",
+                          "--despite", "the rest of the scenario comes next")
         got = cs.screen_of(json.load(io.open(p["script"], encoding="utf-8")), "s02")
         check("choices become one per line and the right letter is set", code == 0 and got.get("choices") == "A\nB\nC" and got.get("right") == "B", out)
 

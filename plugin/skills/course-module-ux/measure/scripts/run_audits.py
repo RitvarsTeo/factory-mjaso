@@ -4,7 +4,7 @@
 
     python run_audits.py <deck index.html | folder with one> [--viewport 1920x1080 ...] [--json out.json] [--quiet]
 
-Loads audit_deck.js, audit_collide.js, audit_compose.js, audit_motion.js (2.78.0, L65) and audit_contrast.js (2.148.0)
+Loads audit_deck.js, audit_collide.js, audit_compose.js, audit_motion.js (2.78.0, L65), audit_contrast.js (2.148.0) and audit_labels.js (labels on photos and 3D models, every step and frame)
 into the deck, runs each one's `.all()` in turn at
 1280x800 (and at every --viewport given), and prints one compact summary per probe and viewport:
 
@@ -49,7 +49,11 @@ PROBES = (("deck", "audit_deck.js", "AuditDeck"), ("collide", "audit_collide.js"
           # 2.78.0 L65 - a drawing that moves for ever under a filter or a mask: it judders on the classroom tablets
           ("motion", "audit_motion.js", "AuditMotion"),
           # 2.148.0 S8 - every word, drawing label and mark against what is really behind it (WCAG 2.2: 4.5 / 3 / 3)
-          ("contrast", "audit_contrast.js", "AuditContrast"))
+          ("contrast", "audit_contrast.js", "AuditContrast"),
+          # a label against the photo or the 3D model behind it, at every step of every figure and part-way through each
+          ("labels", "audit_labels.js", "AuditLabels"),
+          # every 3D scene whole inside its panel, at every step, and filling a fair share of it (the kit's FRAMING_MIN_SHARE)
+          ("framing3d", "audit_framing3d.js", "AuditFraming3d"))
 
 RUN = """<script>
 (async function(){
@@ -172,6 +176,8 @@ def finding(kind, f):
         return "drawing text too small%s %s px on screen" % (quote(f.get("txt")), f.get("effPx", f.get("declaredPx")))
     if kind == "scroll":
         return "scrolls %s by %s px" % (sel, f.get("overflowPx"))
+    if kind == "split":
+        return 'word broken across lines%s in %s' % (quote(f.get("txt")), sel)
     if kind == "collide":
         return "labels collide %s / %s" % (f.get("a"), f.get("b"))
     return "%s %s" % (kind, sel)
@@ -193,7 +199,7 @@ def summarise(name, rec):
     lines = []
     if name == "deck":
         for s in r.get("failingSlides") or []:
-            bits = [finding(k, f) for k in ("low", "small", "spill", "tap", "strip", "svgSmall", "scroll", "collide") for f in s.get(k) or []]
+            bits = [finding(k, f) for k in ("low", "small", "spill", "tap", "strip", "svgSmall", "scroll", "collide", "split") for f in s.get(k) or []]
             # a line a stepping figure selects that does not look selected (IGF M05, 2026-10-19)
             bits += ["selected line looks unselected: %s (= %s)" % (m.get("txt") or m.get("sel"), m.get("looksLike"))
                      for m in s.get("mark") or []]
@@ -230,6 +236,15 @@ def summarise(name, rec):
                 x.get("ground"), x.get("ratio"), x.get("need")) for x in p.get("low") or []]
         tail = "%s slides (%s)%s" % (r.get("slidesTotal", "?"), r.get("need", ""),
                                      ", %d word(s) over a picture not judged" % r["onPicture"] if r.get("onPicture") else "")
+    elif name == "labels":
+        for p in r.get("problems") or []:
+            lines += ["%s: %s" % (where({"slide": p.get("n"), "id": p.get("id")}), f) for f in p.get("findings") or []]
+        tail = "%s slides, %s figure frames%s" % (r.get("slidesTotal", "?"), r.get("frames", 0),
+                                                  ", %d label(s) over a photo not read" % r["unread"] if r.get("unread") else "")
+    elif name == "framing3d":
+        for p in r.get("problems") or []:
+            lines += ["%s: 3D %s" % (where({"slide": p.get("n"), "id": p.get("id")}), f) for f in p.get("findings") or []]
+        tail = "%s slides, %s 3D scene(s), %s step(s)" % (r.get("slidesTotal", "?"), r.get("scenes", 0), r.get("steps", 0))
     else:
         for p in r.get("problems") or []:
             lines.append("screen %s %s%s: %s" % (p.get("n"), p.get("verdict"), (" - " + p["title"]) if p.get("title") else "",
@@ -244,7 +259,7 @@ def summarise(name, rec):
         # a WEAK screen - its content in one corner, a half-empty body, an empty band beside a picture - fails gate 9
         # (docs/FACTORY_LAWS.md: no slide is left half empty); a REVIEW screen is listed and never fails
         word = "FAIL " + str(v)
-    elif ex and name == "contrast":
+    elif ex and name in ("contrast", "labels", "framing3d"):
         word = "FAIL " + str(v)
     return ("PASS" if ex == 0 else "FAIL"), "%s   %s" % (word, tail), lines
 
@@ -279,6 +294,26 @@ def slides_hit(res):
 def counted(res):
     """how many slides each probe saw (the deck's, collide's and contrast's slidesTotal, compose's screens)"""
     return {((res.get(n) or {}).get("res") or {}).get("slidesTotal" if n != "compose" else "screens") for n, _, _ in PROBES}
+
+
+def prints(deck, exe, budget, offset):
+    """the deck's fingerprints for these probes, this browser and this budget (check_cache.fingerprints) - the build and the
+    layout check before an approval ask here, so a slide one of them measured clean is clean for the other"""
+    return check_cache.fingerprints(str(deck), True, check_cache.salt(
+        *[str(HERE / js) for _, js, _ in PROBES], __file__, extra="%s|%d|%s" % (check_cache.browser_id(exe), budget, offset)))
+
+
+def size_units(fps, size):
+    """[(cache key, fingerprint)] of every slide at one size"""
+    label = "%dx%d" % tuple(size)
+    return [("%s#%d" % (label, k), check_cache.sha(fp, label)) for k, (_, fp) in enumerate(fps)]
+
+
+def keep_clean(store, units, judged, res):
+    """what one size's result says of the slides judged: clean ones are recorded, the others struck out"""
+    hit = slides_hit(res)
+    for k in judged:
+        (store.bad(units[k][0]) if hit is None or k in hit else store.ok(*units[k]))
 
 
 def save_slots(path, full):
@@ -324,15 +359,13 @@ def main(argv=None):
     worst, full = 0, {}
     offset = frame_offset(exe)
     store, judged = check_cache.Cache(a.cache, use=not a.full), []
-    salt = check_cache.salt(*[str(HERE / js) for _, js, _ in PROBES], __file__,
-                            extra="%s|%d|%s" % (check_cache.browser_id(exe), a.budget, offset))
-    fps = check_cache.fingerprints(str(deck), True, salt) if a.cache else None
+    fps = prints(deck, exe, a.budget, offset) if a.cache else None
 
     def viewport(size):
         """one viewport measured: (label, units, slides to judge [] = none, only, result, error). 2.61.0: the viewports
         run side by side, each in its own thread and hidden browser (a slot of the computer's pool each)"""
         label = "%dx%d" % size
-        units = [("%s#%d" % (label, k), check_cache.sha(fp, label)) for k, (_, fp) in enumerate(fps)] if fps else None
+        units = size_units(fps, size) if fps else None
         todo = [k for k, (key, fp) in enumerate(units) if not store.clean(key, fp)] if units else None
         if todo == []:
             return label, units, todo, None, None, ""
@@ -361,9 +394,7 @@ def main(argv=None):
         full[label] = res
         if units:
             judged.append("%d of %d slides at %s" % (len(only or units), len(units), label))
-            hit = slides_hit(res)
-            for k in (only if only is not None else range(len(units))):
-                (store.bad(units[k][0]) if hit is None or k in hit else store.ok(*units[k]))
+            keep_clean(store, units, only if only is not None else range(len(units)), res)
         for name, _, _ in PROBES:
             st, line, detail = summarise(name, res.get(name) or {"ABORTED": "no result"})
             worst = max(worst, {"PASS": 0, "FAIL": 1, "ABORT": 2}[st])

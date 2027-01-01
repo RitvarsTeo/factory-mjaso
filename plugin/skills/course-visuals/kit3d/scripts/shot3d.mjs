@@ -1,6 +1,6 @@
 /* shot3d.mjs - pictures of 3D scenes, saved as PNG files, from a hidden Chrome (the 3D kit, course-visuals/kit3d).
  *
- *   node shot3d.mjs <plan.json> [--w=1280 --h=720] [--gl=swiftshader|gpu|none]
+ *   node shot3d.mjs <plan.json> [--w=1280 --h=720] [--gl=swiftshader|gpu|none]   (no --gl: the SHOT3D_GL variable, else swiftshader)
  *
  * plan.json: a list of shots, taken in order in one browser:
  *   [{"url": "http://127.0.0.1:47660/course-visuals/kit3d/studio3d.html?spec=examples/m01_hull.kit3d.json",
@@ -28,7 +28,7 @@ const args = process.argv.slice(2), opt = {}, pos = [];
 for (const a of args) { const m = /^--([\w-]+)(?:=(.*))?$/.exec(a); if (m) opt[m[1]] = m[2] ?? true; else pos.push(a); }
 if (pos.length !== 1 || !existsSync(pos[0])) { console.error('usage: node shot3d.mjs <plan.json> [--w=1280 --h=720] [--gl=swiftshader|gpu]'); process.exit(2); }
 const plan = JSON.parse(readFileSync(pos[0], 'utf8'));
-const W = Number(opt.w || 1280), H = Number(opt.h || 720), GL = String(opt.gl || 'swiftshader');
+const W = Number(opt.w || 1280), H = Number(opt.h || 720), GL = String(opt.gl || process.env.SHOT3D_GL || 'swiftshader');
 
 function findChrome() {
   const c = [process.env.CHROME_PATH];
@@ -40,11 +40,11 @@ function findChrome() {
 }
 const chromePath = findChrome();
 if (!chromePath) { console.error('shot3d: no Chrome found (set CHROME_PATH)'); process.exit(2); }
-if (existsSync(SLOTS)) { try { const { takeSlot } = await import('file:///' + SLOTS.replace(/\\/g, '/')); await takeSlot(); } catch { /* no pool */ } }
+if (existsSync(SLOTS)) { try { const { takeSlot } = await import('file:///' + SLOTS.replace(/\\/g, '/')); await takeSlot(null, { short: true }); } catch { /* no pool */ } }
 
 const profile = mkdtempSync(join(tmpdir(), 'shot3d-'));
 const glArgs = GL === 'none' ? ['--disable-3d-apis', '--disable-gpu', '--disable-software-rasterizer']   /* a tablet with no WebGL */
-  : GL === 'gpu' ? ['--ignore-gpu-blocklist', '--enable-gpu-rasterization']
+  : GL === 'gpu' ? ['--use-angle=d3d11', '--use-gl=angle', '--ignore-gpu-blocklist', '--enable-gpu']
   : ['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const chrome = spawn(chromePath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${W},${H}`,
   '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', '--no-sandbox',
@@ -90,6 +90,11 @@ try {
     else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   });
   await send('Page.enable'); await send('Runtime.enable');
+  if (GL === 'gpu') {                                      /* the graphics chip is asked for: is it the one that draws? said once */
+    let name = '';
+    try { name = await ev("(function(){var g=document.createElement('canvas').getContext('webgl'),d=g&&g.getExtension('WEBGL_debug_renderer_info');return d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'no WebGL';})()"); } catch {}
+    if (!/Direct3D11/i.test(name)) { console.error('shot3d: --gl=gpu asked for Direct3D11, the page names "' + name + '": ' + (/swiftshader|software|llvmpipe|no WebGL/i.test(name) ? 'drawing in software' : 'not Direct3D11')); }
+  }
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   for (const s of plan) {
     const t0 = Date.now(), errs0 = errors.length;

@@ -45,6 +45,8 @@ import sys
 import tempfile
 import zipfile
 
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "content_script.py")
@@ -94,7 +96,7 @@ SCRIPT = {
     "operator_facts": [{"fact": "On our simulator the ESD button is on the left console.", "where": "s03"}],
     "sources": ["IGC Code 2016: 1.2, 4.21-4.24 (containment systems)", "SIGTTO Liquefied Gas Handling Principles, 4th ed.: ch. 1-2"],
     "screens": [
-        {"id": "s01", "sub_ilo": "1.1", "kind": "slide", "title": "Why gas tankers are different", "text": S01_TEXT, "visual_kind": "photo",
+        {"id": "s01", "sub_ilo": "1.1", "kind": "slide", "title": "Why gas tankers are different", "text": S01_TEXT, "visual_kind": "photo", "layout": "section",
          "visual": "Photograph of a membrane LNG carrier alongside", "picture": {"kind": "photo", "aspect": "4:3", "shows": "A membrane LNG carrier alongside"}, "notes": S01_NOTES, "minutes": 5},
         {"id": "s02", "sub_ilo": "1.1", "kind": "slide", "title": "Three ways to keep the cargo liquid", "text": S02_TEXT, "visual_kind": "model_3d",
          "visual": "3D model of a semi-refrigerated tank - turn it and cut it open to see its insulation and its cooling coil",
@@ -361,6 +363,50 @@ def readiness_part():
         check("... never the answer: no feedback, no '*', a sort's groups and cargoes in no telling order, a value to set offers nothing",
               "feedback" not in out and "*" not in json.dumps(q02) and "Fully pressurised" in q02["items"]
               and next(x for x in packets if x["id"] == "q03")["items"] == [], q02)
+        two = cs.cold_items({"mechanic": "choose_and_justify", "options": ["Air first", "Inert gas first"], "correct": "B",
+                             "answer": "*It runs clear of the flammable zone\nIt is the faster way"})
+        check("... a choice with its reason offers the reasons too, none marked", two == ["Air first", "Inert gas first",
+              "Then the reason: It is the faster way", "Then the reason: It runs clear of the flammable zone"], two)
+        grid = cs.cold_items({"mechanic": "fill_matrix", "values": "LNG, LPG, -162, -0.5", "answer": "Cargo | Group | Boils at\nMethane | LNG | -162\nButane | LPG | -0.5"})
+        check("... a table to fill is given with its cells empty, no row with its answers", len(grid) == 3 and "Methane; Butane" in grid[1]
+              and "LNG" not in grid[1] and "-0.5; -162; LNG; LPG" in grid[2], grid)
+        for q, want in (
+                ({"mechanic": "scenario", "answer": "The alarm sounds. => Stop the pump* -> The flow dies away | Shut the valve -> The pressure jumps"},
+                 ["The alarm sounds. => Shut the valve | Stop the pump"]),
+                ({"mechanic": "calculate", "answer": "3.21 bar ± 0.02\n!The gauge shows 2.00 bar\n#Quantity | Value\n#Start | 288 K"},
+                 ["The gauge shows 2.00 bar", "Quantity | Value", "Start | 288 K", "The answer in bar"]),
+                ({"mechanic": "critique", "answer": "The budget is spent. => * | It is half spent | It is not opened\nThe plan is late. => It is on time* | It is early\n"
+                                                    "The team is full. => One is missing* | Two are missing"},
+                 ["The budget is spent. => Keep it: it is right | It is half spent | It is not opened",
+                  "The plan is late. => Keep it: it is right | It is early | It is on time",
+                  "The team is full. => Keep it: it is right | One is missing | Two are missing"]),
+                ({"mechanic": "compare", "options": ["Plan A", "Plan B"], "correct": "A", "answer": "Cost: 10 | 12\nDays: 4 | 3"},
+                 ["Plan A", "Plan B", "Compared by Cost: 10 | 12", "Compared by Days: 4 | 3"]),
+                ({"mechanic": "where_it_sits", "answer": "Tank dome"}, ["A place to tap on its picture"])):
+            got = cs.cold_items(dict(q, id="q01"))
+            check("... %s: all that is shown before the answer, and no more" % q["mechanic"], got == want, got)
+        with_sit = cs.load(cs.paths(c, 1)["script"])
+        screen(with_sit, "q01")["situation"] = "You stand at the manifold."
+        got = {x["id"]: x["situation"] for x in cs.readiness_packets(with_sit)}
+        check("... the situation above a question is given with it", got["q01"] == "You stand at the manifold." and got["q03"] == "", got)
+        job = {"id": "a01", "kind": "activity", "text": "1 Start the heater.", "criteria": [
+            {"item": "Starts seawater before the cargo", "short": "Heater start order", "critical": True},
+            {"item": "Reads the outlet temperature", "critical": True}, {"item": "Speaks clearly"}]}
+        got = [x for x in cs.readiness_packets(dict(with_sit, screens=with_sit["screens"] + [job])) if x["mechanic"] == "practical"]
+        check("... a practical is read too: the names its slide shows under 'fails if missed', and only those",
+              len(got) == 1 and got[0]["id"] == "a01" and got[0]["items"] == ["Heater start order", "Reads the outlet temperature"], got)
+        got = cs.seen_words({"title": "A full budget", "claim": "A full budget means the project is late", "claim_is": "false", "text": "Money and time are counted apart"})
+        check("... a slide's claim is given as what the class judges, with its verdict", got == "A full budget\nThe class judges, true or false: "
+              "\"A full budget means the project is late\" - the slide's verdict: False\nMoney and time are counted apart"
+              and "verdict: True" in cs.seen_words({"title": "x", "claim": "y", "claim_is": True}), got)
+        figs = os.path.join(cs.workspace.claude_path(c, "figures"), "M01")
+        os.makedirs(figs, exist_ok=True)
+        cs.save(os.path.join(figs, "s01.n2d.json"), {"form": "tree", "say": "Not on the screen", "why": "comparison", "root": {"id": "r", "is": "tank",
+                "name": "Cargo terms", "parts": [{"id": "fp", "name": "Flashpoint", "read": "Lowest temperature"}]}, "steps": [{"mark": "fp"}]})
+        cs.save(os.path.join(figs, "s02.kit3d.json"), {"parts": [{"id": "t1", "type": "tank"}], "labels": [{"part": "t1", "text": "Tank dome"}]})
+        slides = json.loads(cs_run("readiness", c, "--module", "1")[1])[0]["slides"]
+        check("... the words inside a slide's drawing are given with the slide, not what its file says to the engine",
+              slides[0].endswith("In its drawing: Cargo terms; Flashpoint; Lowest temperature") and slides[1].endswith("In its drawing: Tank dome"), slides[:2])
         f = os.path.join(tmp, "cold.json")
         cs.save(f, [{"id": "m04", "kind": "unclear", "what": "the unit is not said", "fix": "say: in bar"}])
         code, out = cs_run("readiness", c, "--module", "1", "--record", f)
@@ -545,6 +591,66 @@ def main():
               not os.path.exists(pk["review"]) and not os.path.exists(pk["docx"]) and
               io.open(pk["script"], encoding="utf-8", newline="").read() == before and "must-fix" in out, out[-300:])
         check("... and exits 1 only while a must-fix is open", code == (0 if "No must-fix open" in out else 1), code)
+        import preflight
+        bad = copy.deepcopy(SCRIPT)
+        s1 = bad["screens"][0]
+        s1["points"] = "Cold\nPressure\nBoth"                      # the points say as much as the text
+        s1["text"] = "Kept liquid."
+        cp = new_course(tmp, "preflight", bad)
+        seen = []
+        nolines, nored = preflight.run(cp, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (1, "  s01 - section: DOES NOT FIT - x"))
+        notxt = "\n".join(nolines)
+        check("preflight with no build sheet yet: the slides are laid out with stand-in pictures, and what does not fit is red",
+              len(seen) == 1 and "with stand-in pictures" in notxt and "DOES NOT FIT" in notxt
+              and [x for x in nolines if x.startswith("RED") and "fit" in x], notxt[-500:])
+        half = copy.deepcopy(bad)
+        half["screens"][0].update(title="", to_write="Teach it")
+        ch = new_course(tmp, "preflight_half", half)
+        seen.clear()
+        hl = "\n".join(preflight.run(ch, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (0, ""))[0])
+        check("... a script with screens still to write waits for its words", not seen and "waits for the words" in hl, hl[-400:])
+        now = cs.load(cs.paths(cp, 1)["script"])
+        os.environ.pop("CF_NO_FIT", None)
+        stops = preflight.fit_for_approval(cp, 1, now)
+        check("approval reads what the check of these very words found", stops == ["s01 - section: DOES NOT FIT - x"], stops)
+        run_, preflight.fit_run = preflight.fit_run, lambda c_, m_, sids: seen.append(sids) or (0, "  1 of 1 slides fit at x")
+        now["screens"][0]["title"] = "Another title"
+        again = preflight.fit_for_approval(cp, 1, now)
+        preflight.fit_run = lambda c_, m_, sids: (2, "no browser")
+        now["screens"][0]["title"] = "A third title"
+        blind = preflight.fit_for_approval(cp, 1, now)
+        preflight.fit_run = run_
+        os.environ["CF_NO_FIT"] = "1"
+        check("... words changed since are checked again; nothing measured stops nothing", len(seen) == 1 and again == [] and blind == [],
+              (seen, again, blind))
+        io.open(os.path.join(cs.paths(cp, 1)["dir"], "M01.build.json"), "w", encoding="utf-8").write("{}")      # the picture stage made it
+        said = preflight.fit_problems("  s01 - steps: fits at 1024x768\n    the slide after it, s02, has the same layout\n    1024x768 the bottom half of this "
+                                      "screen holds under 8% of the content\n  s02 - steps: DOES NOT FIT - x\n  (3 s; nothing written)")
+        check("the fit check's red lines are all listed, each with its slide, the notes on layout last", [x[:12] for x in said] ==
+              ["s02 - steps:", "s01: 1024x76", "s01: the sli"], said)
+        lines, red = preflight.run(cp, 1, fit_fn=lambda c_, m_, sids: seen.append(sids) or (1, "  s01 - section: DOES NOT FIT - x"))
+        txt = "\n".join(lines)
+        check("preflight lists the shape rule check hides, the words on screen and the fit, red, in one list",
+              red >= 3 and "the points say as much as the text" in txt and "words on screen" in txt and "DOES NOT FIT" in txt
+              and "s01" in seen[0], txt[-600:])
+        code, out = cs_run("preflight", cp, "--module", "1", "--no-fit")
+        check("... exit 1 while red; --no-fit leaves the fit check out", code == 1 and "RED" in out and "quick fit" not in out, out[-300:])
+        slide = lambda n, **kw: {"screens": [dict({"id": "s01", "kind": "slide", "title": "T", "text": " ".join("tank" for _ in range(n))}, **kw)]}
+        check("the words limit: 35 hard, a layout's own limit where the slide names one",
+              not preflight.word_problems(slide(34)) and preflight.word_problems(slide(36))
+              and preflight.word_problems(slide(30, layout="photo-full")) and not preflight.word_problems(slide(55, layout="steps")),
+              (preflight.word_problems(slide(36)), cs.LAYOUTS["photo-full"]["words"]))
+        tbl = {"screens": [{"id": "s08", "kind": "slide", "title": "Tank limits",
+                            "text": "\n".join("Item %s here | value goes here" % n for n in ("one", "two", "three", "four")),
+                            "ask": "Which limit applies when loading starts today?",
+                            "reveal": "The lower limit applies; the higher one is for stripping only."}]}
+        check("the words limit counts a table's both columns, the question and the reveal, not the title (31 by lines and question, 42 body)",
+              cs.wc(tbl["screens"][0]["text"], tbl["screens"][0]["ask"]) == 31 and preflight.screen_words(tbl["screens"][0]) == 42
+              and preflight.word_problems(tbl), preflight.word_problems(tbl))
+        check("a title of 11 words is a problem, 10 is not, and the title does not count toward the 35",
+              preflight.word_problems(slide(5, title=" ".join("w" * 3 for _ in range(11))))
+              and not preflight.word_problems(slide(5, title=" ".join("w" * 3 for _ in range(10))))
+              and not preflight.word_problems(slide(35, title="One two three four five")), "")
         # P2: render keeps the file's own indent and rewrites it only when something changed
         ci = new_course(tmp, "indent4")
         pi = cs.paths(ci, 1)["script"]
@@ -652,7 +758,7 @@ def main():
         check("six slides of one layout - over the cap and neighbours of one layout: notes naming it; the module's first "
               "slide is told about the section layout",
               rule(cs.mix_findings(mod(same))) == [("t_shape_cap", cs.NOTE), ("t_shape_neighbours", cs.NOTE),
-                                                  ("t_visual_neighbours", cs.NOTE), ("t_opening", cs.NOTE)]
+                                                  ("t_visual_neighbours", cs.NOTE), ("t_opening", cs.FAIL)]
               and "figure-stage" in cs.mix_findings(mod(same))[0]["detail"], cs.mix_findings(mod(same)))
         kept = cs.mix_findings(mod(same, shape_why="Old course.", visuals_why="One drawing kind."))
         check("... an old script's reason fields (\"shape_why\", \"visuals_why\") change nothing",
@@ -1196,27 +1302,8 @@ def main():
         os.environ["NOVIKONTAS_AUTO_BUILD"] = "1"
         try:
             code, out = cs_run("approve", nc, "--module", "1", "--by", "Raivis")
-            check("an unattended run never approves on a name it was given (script/GUIDE.md §4)",
-                  code == 1 and "nobody pressed Ready" in out, out)
-            rp = os.path.join(nc, "working_claude", "pedagogy_review.json")
-            rev = json.load(io.open(rp, encoding="utf-8")) if os.path.isfile(rp) else {}
-            rev["ready"] = {"by": "Anna Liepa", "on": "2026-11-04"}
-            rev["modules"] = {"1": {"rows": {"1.1": {"proposed": {"level": 2}}, "1.2": {"proposed": {"level": 2}}}}}
-            io.open(rp, "w", encoding="utf-8").write(json.dumps(rev))
-            code, out = cs_run("approve", nc, "--module", "1", "--by", "Anna Liepa (Ready in editor)")
-            check("a Ready over topic rows the expert never answered is not a review: no approval (GAS BASIC: 0 of 124 answered)",
-                  code == 1 and "2 of 2 topic rows unanswered (1/1.1, 1/1.2)" in out, out)
-            rev["modules"]["1"]["rows"]["1.1"]["expert_review"] = {"verdict": "ok", "by": "Anna Liepa"}
-            io.open(rp, "w", encoding="utf-8").write(json.dumps(rev))
-            code, out = cs_run("approve", nc, "--module", "1", "--by", "Anna Liepa (Ready in editor)")
-            check("... nor over some of them", code == 1 and "1 of 2 topic rows unanswered (1/1.2)" in out, out)
-            rev["modules"]["1"]["rows"]["1.2"]["expert_notes"] = [{"said": "Lift it to Apply.", "done": ""}]
-            io.open(rp, "w", encoding="utf-8").write(json.dumps(rev))
-            code, out = cs_run("approve", nc, "--module", "1", "--by", "Raivis (Ready in editor)")
-            check("... only with the expert's own Ready from the editor (L70), by the name they signed it with",
-                  code == 1 and "Anna Liepa (Ready in editor)" in out, out)
-            code, out = cs_run("approve", nc, "--module", "1", "--by", "Anna Liepa (Ready in editor)")
-            check("... which it records", code == 0 and "approved by Anna Liepa (Ready in editor)" in out, out)
+            check("an unattended run approves under no name, the expert's own Ready included: the course waits for one approval",
+                  code == 1 and "approves nothing" in out and "course_mode.py" in out, out)
         finally:
             del os.environ["NOVIKONTAS_AUTO_BUILD"]
 
@@ -1323,6 +1410,18 @@ def main():
         check("... their number comes from theory-rules.json \"points\"",
               any("\"points\" are %d-%d" % (cs.RULES["points"]["min"], cs.RULES["points"]["max"]) in p for p in cs.shape_problems(many)),
               cs.shape_problems(many))
+        twice = copy.deepcopy(good)
+        screen(twice, "s03")["points"] = screen(twice, "s04")["points"] = "First short point\nSecond short point"
+        screen(twice, "s04").pop("asks", None)
+        near = {"screens": [dict(screen(twice, "s03"), id="s03"), dict(screen(twice, "s04"), id="s04", recap=False)]}
+        same = lambda: any("(L62)" in x for x in cs.shape_problems(near))
+        alike = same()
+        near["screens"][0]["layout"], near["screens"][1]["layout"] = list(cs.LAYOUTS)[:2]
+        check("two neighbours with short points are one look only without two different layouts of their own", alike and not same(),
+              cs.shape_problems(near))
+        near["screens"][0].update(choices="Go in\nStop", why="No\nYes", right=2, active="scenario", ask="Which?")
+        check("a number for \"right\" is a must-fix in words, never a crash",
+              any("\"right\" is the letter" in x for x in cs.shape_problems(near)), cs.shape_problems(near))
         check("... and only the fields a slide has are its boxes", ("asks", screen(good, "s04")["asks"]) in cs.fields_of(screen(good, "s04"))
               and not [f for f, _ in cs.fields_of(screen(good, "s01")) if f in cs.SLIDE_EXTRA])
         cb5 = new_course(tmp, "shapes", good)
@@ -1460,7 +1559,7 @@ def main():
         code, out = cs_run("propose", ca, "--module", "1", "--changes", cha)
         ids0 = [x["id"] for x in cs.load(pa["script"])["screens"]]
         check("an added and a removed screen are proposed - listed in words, nothing changed yet, the pending list written",
-              code == 0 and "nothing has been changed yet" in out and 'a new screen q04 (self-check question, "%s")' % q_new in out
+              code == 1 and "nothing has been changed yet" in out and 'a new screen q04 (self-check question, "%s")' % q_new in out
               and "is added after" in out and "(q03)" in out and "is removed" in out and "(m05)" in out and "A closer look at Moss tanks" in out
               and os.path.isfile(pa["pending"]) and "q04" not in ids0 and "m05" in ids0, out)
         check("... the edit of the screen added in the same list reads its old value from the working copy",
@@ -1468,13 +1567,17 @@ def main():
         check("... and the problems the result would have are listed as notes (the minutes no longer add up)",
               "after these changes the script would have: " in out and "minutes add up" in out, out)
         code, out = cs_run("apply", ca, "--module", "1", "--confirmed")
+        check("apply refuses a list that would leave new problems: exit 1, the script and the list as they were",
+              code == 1 and "nothing is applied" in out and "--despite" in out and os.path.isfile(pa["pending"])
+              and [x["id"] for x in cs.load(pa["script"])["screens"]] == ids0, out)
+        code, out = cs_run("apply", ca, "--module", "1", "--confirmed", "--despite", "the minutes are set next")
         sa = cs.load(pa["script"])
         ids1 = [x["id"] for x in sa["screens"]]
         fb = io.open(os.path.join(ca, "working_claude", "FEEDBACK_LOG.md"), encoding="utf-8").read()
         check("applied after the yes: the new screen sits after q03, the other before s04, m05 is gone, the later edit landed, the script is a draft",
               code == 0 and ids1.index("q04") == ids1.index("q03") + 1 and ids1.index("s05") == ids1.index("s04") - 1 and "m05" not in ids1
               and screen(sa, "q04")["feedback"].startswith("Type C tanks are pressure vessels") and sa["status"] == "draft"
-              and not os.path.isfile(pa["pending"]), out)
+              and not os.path.isfile(pa["pending"]) and "despite new problems: the minutes are set next" in fb, out)
         check("... and each is logged with its question or title in words - never a raw screen",
               fb.count("| 3 · M01 · q04 |") == 2 and fb.count("| 3 · M01 · s05 |") == 1 and fb.count("| 3 · M01 · m05 |") == 1
               and q_new in fb and "A closer look at Moss tanks" in fb and "Put these cargoes in order" in fb and "'id'" not in fb and "{" not in fb, fb[-900:])
@@ -1633,6 +1736,7 @@ def main():
         check("approve stops the same way", code == 2 and "cannot be approved yet" in out
               and cs.load(cs.paths(ng, 1)["script"]).get("status") == "draft", out)
         gate_fixture.open_gate(ng, approve=False, kb=False)
+        cs.course_mode.keep(ng, mode="manual", by="Anna")        # who approves the plan: a person (automatic: test_course_mode.py)
         code, out = cs_run("render", ng, "--module", "1")
         check("an ILO map nobody approved, and no KB decision: still stopped - both named",
               code == 2 and "has not approved the Stage 2 page" in out and "--approve --by" in out
@@ -1801,7 +1905,8 @@ def main():
         arch_applied = [f for f in os.listdir(cs.paths(po, 1)["old"]) if ".applied" in f]
         check("... the archived list names who confirmed it", arch_applied and cs.load(os.path.join(cs.paths(po, 1)["old"], arch_applied[-1])).get("confirmed_by") == "Aleksis", arch_applied)
         check("... and the script remembers what changed since its approval",
-              rec.get("since_approval") == [{"op": "edit", "screen": "s01", "field": "visual"}] and rec["status"] == "draft", rec.get("since_approval"))
+              [{k: e[k] for k in ("op", "screen", "field")} for e in rec.get("since_approval")] == [
+                  {"op": "edit", "screen": "s01", "field": "visual"}] and rec["since_approval"][0]["new"] and rec["status"] == "draft", rec.get("since_approval"))
         code, out = cs_run("approve", po, "--module", "1", "--by", "Aleksis")
         rec = cs.load(cs.paths(po, 1)["script"])
         check("approve: the picture-only change re-approves cleanly - the new rules stay suggestions, said so",
@@ -2004,6 +2109,9 @@ def slide_quality_part():
                   reveal="Missing - prove dead at the motor, the point of work.")
     check("... nor a full side slide (M01 s06, a worked example beside its photo: 78 % of its column measured)",
           not cs.empty_findings(mod([worked]), {"screens": {"s06": {"figure": "assets/img/m01_s06.jpg"}}}))
+    check("flat_word: an activity whose picture shows a table as furniture is not a flat idea; a slide of a table still is",
+          cs.flat_word({"kind": "activity", "visual": "The unit with a maker's instruction on the table.", "title": "Walk"}) == ""
+          and cs.flat_word({"kind": "slide", "visual": "A table of rates.", "title": "Rates"}) == "table")
 
 
 if __name__ == "__main__":

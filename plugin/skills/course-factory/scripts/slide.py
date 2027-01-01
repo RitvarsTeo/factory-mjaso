@@ -8,7 +8,7 @@
 
 The words go to the module script through the factory's own flow - content_script.py propose, apply, the fact check of
 that slide's claims, approve. The picture, layout, focus and text-only reason go to the build sheet (MNN.build.json) and
-the picture's record (_photo_meta.json). Then the module is built: after a whole PASS that is a changed-slides build.
+the picture's record (_photo_meta.json). Then the module is built: only what changed is measured again.
 
 A step that stops prints its stop and ends with exit 1; nothing is forced. Words applied before a later stop stay applied
 (the script is a draft again, as after any change): run the step named in the stop, then this command again for the rest.
@@ -180,7 +180,7 @@ def build(course, module, slide):
     p = subprocess.run([sys.executable, "-I", BUILD, course, "--module", str(module), "--no-course-pages"], capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
     lines = (p.stdout + p.stderr).strip().splitlines()
-    keep = [x for x in lines if re.search(r"PASS|FAIL|NOT SIGNABLE|STOP|STILL BUILDING|Stopped", x)] or lines[-15:]
+    keep = [x for x in lines if re.search(r"PASS|FAIL|STOP|STILL BUILDING|Stopped", x)] or lines[-15:]
     print("\n".join(keep))
     tile = walk_tile(course, module, slide)
     print("Walk tile (last stop of %s): %s" % (slide, tile or "none yet - the walk runs at a whole build"))
@@ -192,7 +192,7 @@ def main(argv=None):
     ap.add_argument("course")
     ap.add_argument("--module", required=True, type=int)
     ap.add_argument("--slide", required=True)
-    for f in ("title", "text", "ask", "choices", "right", "reveal", "credit", "focus", "layout", "text-only-why", "by"):
+    for f in ("title", "text", "ask", "choices", "right", "reveal", "credit", "focus", "layout", "text-only-why", "by", "despite"):
         ap.add_argument("--" + f)
     ap.add_argument("--picture")
     ap.add_argument("--no-build", action="store_true")
@@ -226,8 +226,6 @@ def main(argv=None):
             return 2
         was_approved = script.get("status") == "approved"
         approver = (a.by or "").strip()
-        if entries and was_approved and not approver:
-            raise Stop("the script is approved: say who approves the new words again with --by \"<name>\"")
         if a.dry_run:
             print("Dry run - nothing is changed.\nModule %d, slide %s (%s)" % (a.module, a.slide, s.get("title", "")))
             for e in entries:
@@ -235,7 +233,7 @@ def main(argv=None):
                 print("  script %s: %r -> %r" % (f, str(s.get(f) or "")[:60], e["new"][:60]))
             if entries:
                 print("  then: apply%s, fact check of %s's claims, %s" % (" (confirmed by %s)" % (approver or "not stated"), a.slide,
-                      "approve by %s" % approver if was_approved else "no approve (the script is a draft)"))
+                      "approve by %s" % approver if was_approved and approver else "no approve (the words wait for approval)"))
             if a.picture:
                 print("  picture: %s -> %s (record: %s)" % (a.picture, os.path.join(imgdir, name),
                       "WEB_CREDITED, " + a.credit if a.credit else "RIGHTS_REVIEW_REQUIRED, no credit given"))
@@ -252,22 +250,31 @@ def main(argv=None):
             os.close(fd)
             try:
                 save(chg, entries)
-                step("propose", "content_script.py", "propose", course, "--module", str(a.module), "--changes", chg,
-                     "--proposed-by", "slide.py")
+                try:
+                    step("propose", "content_script.py", "propose", course, "--module", str(a.module), "--changes", chg,
+                         "--proposed-by", "slide.py")
+                except Stop:
+                    # a list that would leave new problems goes on only with the person's reason
+                    if not (a.despite and os.path.isfile(p["pending"])):
+                        raise
+            except Stop:
+                if os.path.isfile(p["pending"]):
+                    run("content_script.py", "discard", course, "--module", str(a.module))
+                raise
             finally:
                 os.remove(chg)
             try:
                 step("apply", "content_script.py", "apply", course, "--module", str(a.module), "--confirmed",
-                     "--confirmed-by", approver or "not stated")
+                     "--confirmed-by", approver or "not stated", *(["--despite", a.despite] if a.despite else []))
             except Stop:
                 if os.path.isfile(p["pending"]):
                     run("content_script.py", "discard", course, "--module", str(a.module))
                 raise
             fact_check_slide(course, a.module, a.slide)
-            if was_approved:
+            if was_approved and approver:
                 step("approve", "content_script.py", "approve", course, "--module", str(a.module), "--by", approver)
             else:
-                print("The script was a draft: not approved here.")
+                print("The words are not approved here: the build checks them, and they wait for approval (course_mode.py).")
         if a.picture:
             os.makedirs(imgdir, exist_ok=True)
             dest = os.path.join(imgdir, name)

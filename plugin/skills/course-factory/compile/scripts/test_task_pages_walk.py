@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,7 +70,8 @@ MECHS = [k for k in json.load(open(os.path.join(SKILLS, "course-factory", "knowl
 OWN = ("order", "categorise", "match", "cloze", "find_the_fault", "spot_the_error", "build_the_plan", "fill_matrix",
        "panel_operate", "timeline")
 SPECIAL = ("multi_select", "hotspot", "spot_the_hazard", "calculate")
-gap = [m for m in MECHS if m not in tp.SAY and m not in OWN and m not in SPECIAL and m not in tp.ip.fm.FRAMED]
+gap = [m for m in MECHS if m not in tp.SAY and m not in OWN and m not in SPECIAL
+       and m not in tp.pp.pf.TYPES]                       # a played question has its job and its steps (gb_play.js)
 check("every way of answering in media-and-tasks.json says what to do", not gap, gap)
 W = tp.WORDS["en"]
 check("a multi-select says how many to tap, from its answer",
@@ -118,6 +120,9 @@ check("CSS: the line spans the picture's layouts (tap the picture, label the dra
 # the engine
 check("CSS: the lines are shorter once checked", ".checked .doc .opt{min-height:42px" in CSS)
 check("CSS: a drawing that is not wide has its cards beside it", '.scr[data-pic="lab"]' in CSS and tp.LAB_SIDE_AR > 1)
+_lab = re.search(r'data-pic="lab"\] \.ga\.lab\{--gaw:min\(100%,calc\(\(100vh - (\d+)px\)', CSS)
+check("CSS: the drawing to label leaves room for the Check bar under its lowest label box (Gas Basic M10 q18, 1024 x 768)",
+      bool(_lab) and int(_lab.group(1)) >= 300, _lab and _lab.group(0))
 check("CSS: the label box stays visible on the Navy screens", ".th-n .ga .lbox.zone{" in CSS)
 check("CSS: a long match has its cards in one column beside the names",
       '.scr[data-many="1"][data-mech="match"].on>.tray{grid-template-columns:1fr}' in CSS)

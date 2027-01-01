@@ -69,6 +69,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import workspace  # noqa: E402
+import packed  # noqa: E402
+import ilo_map  # noqa: E402
 import design_choices  # noqa: E402  - the operator's design choices are theirs, not problems (L26, 2.30.0)
 import classroom_files  # noqa: E402  - the instructor-only classroom\ folder (prepare.json, forms\) the tablet app reads on publish
 import course_overview  # noqa: E402  - _course_shell\overview.json and materials\, the course's whole picture for LND (2.138.0)
@@ -252,6 +254,13 @@ def transient_items(folder):
     return out
 
 
+def walk_shipped(folder):
+    """os.walk without the build's working files (TRANSIENT): another build may write and remove them meanwhile"""
+    for dp, dn, fn in os.walk(folder):
+        dn[:] = [x for x in dn if not TRANSIENT.match(x)]
+        yield dp, dn, [f for f in fn if not TRANSIENT.match(f)]
+
+
 def sync_items(folder):
     """[relative path] of every sync-tool / system item in the folder"""
     out = []
@@ -315,6 +324,16 @@ def web_credited_notes(folder, mods):
                            % (mod, name, m.get("owner") or m.get("author") or "?", m.get("url_or_origin") or m.get("source") or "?",
                               ", ".join(slides) or "not on a slide"))
     return out
+
+
+def course_taught_in_latvian(folder):
+    """True when architecture.json (working_claude beside the modules folder) says the course is taught in Latvian - the one
+    course whose titles and footers may carry Latvian letters"""
+    p = os.path.join(os.path.dirname(os.path.abspath(folder)), "working_claude", "architecture.json")
+    try:
+        return ilo_map.latvian(json.loads(read(p)))
+    except (OSError, ValueError):
+        return False
 
 
 def check(folder):
@@ -412,10 +431,13 @@ def check(folder):
         for f in fn:
             p = os.path.join(dp, f)
             count += 1
-            size = os.path.getsize(p)
+            try:
+                size, body = os.path.getsize(p), open(p, "rb").read()
+            except FileNotFoundError:                 # another module is being built: its page was there a moment ago
+                notes.append("%s went away while the package was read - a build is running: check again when it is done" % rel(p))
+                continue
             if size > LIM["file_bytes"]:
                 probs.append("%s is %.1f MB - the classroom takes at most %d MB per file" % (rel(p), size / 1048576.0, LIM["file_bytes"] // 1048576))
-            body = open(p, "rb").read()
             if f.lower().endswith(".png") and PLACEHOLDER_MARK in body[:256]:       # 2.73.0 - never shipped
                 probs.append("%s is a Phase A placeholder, not a picture - fill its slot (working_claude\\visuals\\MNN_VISUAL_NEEDS.md) "
                              "and build the module again" % rel(p))
@@ -429,6 +451,7 @@ def check(folder):
         probs.append("%.0f MB of distinct files - the classroom takes at most 300 MB" % (distinct / 1048576.0))
 
     recap_probs, viewer_probs = [], []
+    taught_in_latvian = course_taught_in_latvian(folder)
     # ---- every module
     for mod in mods:
         md = os.path.join(folder, mod)
@@ -444,6 +467,13 @@ def check(folder):
             pg = parse(deck)
             if not pg.slides:
                 probs.append("%s/presentation/index.html has no element with class \"slide\"" % mod)
+            if not taught_in_latvian:
+                shown = [("title", pg.title.strip())] + [("footer", f) for f in sorted({s.get("data-foot", "") for s in pg.slides})]
+                for what, text in shown:
+                    if ilo_map.latvian_letters(text):
+                        probs.append("%s/presentation/index.html: the module's %s \"%s\" has Latvian letters, but the course is not taught in "
+                                     "Latvian - the programme's wording leaked in (the build sheet's \"foot\", or a script title that "
+                                     "kept it): english_titles.py <course> --apply, then build the module again" % (mod, what, text))
             for n, s in enumerate(pg.slides, 1):
                 where = "%s slide %d%s" % (mod, n, (" (%s)" % s["id"]) if s.get("id") else "")
                 if not s.get("data-title"):
@@ -491,12 +521,12 @@ def check(folder):
                         recap_probs.append("%s: the recap slide has %d point(s) - it needs 3 to 6 (L51)" % (mod, n))
                     if prev.get("data-kind", "") != "Summary":
                         notes.append("%s: the recap slide says data-kind=\"%s\" - it is \"Summary\"" % (mod, prev.get("data-kind", "")))
-            uses3d = any(THREE_LIB.match(f) for _, _, fn in os.walk(md) for f in fn)
+            uses3d = any(THREE_LIB.match(f) for _, _, fn in walk_shipped(md) for f in fn)
             if uses3d and not vis:
                 notes.append("%s uses 3D, but its slides do not say their kind of picture (data-visual) - the 3D share cannot be counted" % mod)
         # L46 - would a 3D scene lag on the tablet? read from the module's own scripts
         slow, renderers, pages = {}, {}, []
-        for dp, _, fn in os.walk(md):
+        for dp, _, fn in walk_shipped(md):
             for f in fn:
                 p = os.path.join(dp, f)
                 if f.lower().endswith((".glb", ".gltf")) and os.path.getsize(p) > 5 * 1048576:
@@ -600,7 +630,7 @@ def check(folder):
                     if sa.get("data-roles") and tp.metas.get("task-roles") and sa["data-roles"] != tp.metas["task-roles"]:
                         notes.append("%s: the roles on the slide (%s) and on the page (%s) differ" % (rel(p), sa["data-roles"], tp.metas["task-roles"]))
         # ---- every page and style of the module: inside the module, present, offline, no trainee link to instructor files
-        for dp, _, fn in os.walk(md):
+        for dp, _, fn in walk_shipped(md):
             for f in fn:
                 if not f.lower().endswith((".html", ".htm", ".css", ".svg")):
                     continue
@@ -612,7 +642,8 @@ def check(folder):
                     probs.append("%s loads a script from the internet - the classroom is offline" % rel(p))
                 if re.search(r"fonts\.(?:googleapis|gstatic)\.com", text):
                     notes.append("%s asks for Google Fonts - they are not loaded; it falls back to a system font" % rel(p))
-                if pg is not None and f.lower().endswith((".html", ".htm")) and pg.pictures and \
+                if pg is not None and f.lower().endswith((".html", ".htm")) and \
+                        (pg.pictures or packed.pictures(text) or '"node":"pf-' in packed.unpacked(text)) and \
                         re.search(r"(^|/)(presentation|tasks|assessment|handout)/", rel(p)):
                     loaded = {os.path.basename(local(v)[0] or "") for _, _, v in pg.refs}
                     # a sheet pulled in as <style>@import url("x.css") layer(components);</style> is loaded as much as a <link>
@@ -634,6 +665,8 @@ def check(folder):
                 if trainee and f.lower().endswith((".html", ".htm")) and ANSWER_ATTR.search(text):
                     probs.append("%s (a trainee page) carries its answers in the page (data-correct / data-answer) - they can be read without doing "
                                  "the task; mark answers with data-key (classroom-system.json task_page.answer_keys)" % rel(p))
+                if f.lower().endswith((".html", ".htm")):         # a played task's photographs, packed in its page
+                    probs += ["%s: its picture %s - the task would show an empty panel" % (rel(p), x) for x in packed.missing(text, dp)]
                 for ref in refs:
                     path, kind = local(ref)
                     if kind == "internet":
@@ -682,22 +715,78 @@ def framework_problems(given):
             % (where, c["id"], c["item"]) for where, c, st, _ in rows if st == "no"]
 
 
+def card_problems(given):
+    """(problems, notes): the activities that hand out a printed card or sheet nobody has written (activity_cards.py)"""
+    try:
+        import activity_cards as ac
+        course = workspace.work_folder(os.path.abspath(given), create=False)
+        found = ["the cards an activity hands out: " + x for x in ac.problems(course)]
+        if ac.asked_of(course):
+            return found, []
+    except Exception:
+        return [], []
+    return [], ["%d activities hand out printed cards nobody has written (activity_cards.py check)" % len(found)] if found else []
+
+
+def one_module(folder, module, tmp):
+    """-> a copy of the course's modules folder under tmp that holds this module only, beside the course's own files
+    (hard links where the disk allows): what a module's build in a run is judged on - no other module is read"""
+    def link(src, dst):
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+    dst = os.path.join(tmp, os.path.basename(os.path.abspath(folder)))
+    shutil.copytree(folder, dst, ignore=lambda d, names: [n for n in names if SYNC.match(n) or TRANSIENT.match(n)
+                                                          or (d == folder and ((MODULE.match(n) and n != module) or n == "classroom"))],
+                    copy_function=link)
+    return dst
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("folder")
     ap.add_argument("--no-importer", action="store_true", help="only the factory's own checks")
+    ap.add_argument("--module", help="module05: this module's own files only (a module's build in a run); the whole package "
+                                     "is checked once, after assembly")
+    ap.add_argument("--no-looks", action="store_true", help="without the looks over the whole course (course_looks.py)")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.folder):
         print("Stopped - that folder is not there:\n    %s" % a.folder)
         return 2
     folder = course_folder(a.folder)
+    if a.module:
+        if not os.path.isdir(os.path.join(folder, a.module)):
+            print("Stopped - there is no module folder %s in:\n    %s" % (a.module, folder))
+            return 2
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="package_") as tmp:
+            return judge(one_module(folder, a.module, tmp), a, only=a.module)
+    return judge(folder, a)
+
+
+def judge(folder, a, only=None):
+    """only: the one module judged - the findings about the course's own files are the whole check's"""
     probs, notes, mods = check(folder)
-    probs += framework_problems(a.folder)
+    if not only:
+        probs += framework_problems(a.folder)
+        must, said = card_problems(a.folder)
+        probs += must
+        notes += said
+        if not a.no_looks and len(mods) > 1:
+            try:
+                import course_looks
+                notes += course_looks.notes(folder)
+            except Exception as err:                     # noqa: BLE001 - a look never stops a package
+                notes.append("the looks over the whole course could not run (%s) - course_looks.py <course>" % err)
     imp, why = (None, None) if a.no_importer else run_importer_without_drafts(folder)
     if imp:
         probs += ["the classroom's importer: " + e for e in imp.get("errors", [])]
         notes += ["the classroom's importer: " + w for w in imp.get("warnings", [])
                   if not w.startswith("Module checks, marking sheets and Word documents are instructor-only for now")]
+    if only:
+        probs = [x for x in probs if only in x and not x.startswith(("_course_shell", "COURSE.html"))]
+        notes = [x for x in notes if only in x]
     print("Course folder: %s\n  %d module(s)%s" % (folder, len(mods), (" - the classroom would add it as \"%s\" (id %s, version %s), %d file(s) for the trainee tablets"
           % (imp["manifest"].get("title"), imp["manifest"].get("id"), imp["manifest"].get("version"), len(imp.get("trainee", []))) if imp and imp.get("manifest") else "")))
     if why:

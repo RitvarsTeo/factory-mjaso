@@ -17,13 +17,13 @@ settings side by side: `design/layout-preview/index.html` in the factory reposit
 | `tokens.css` | the brand values - the only place a colour, the typeface or a radius is written; loaded first on every page |
 | `deck.css` | the deck: its frame (landing, controls, overview, cue) and its layouts |
 | `gb_deck.js` | the deck engine; on every page also the full-screen picture viewer and the drawing fit |
-| `raleway-variable.ttf` | Raleway, bundled so it works offline (`tokens.css` loads it) |
+| `inter-variable.ttf` | Inter, bundled so it works offline (`tokens.css` loads it) |
 | `gb_page.css` | document pages and the frame of task pages |
 | `novikontas_logo.svg` | the landing screen |
 | `task_tablet.png` | a task slide's picture when the exercise has no photograph |
 | `na_pattern_on_light.svg`, `na_pattern_on_navy.svg` | the brandbook pattern on task screens |
 
-The task, simulator and figure files in the list (`gb_task.css`, `gb_task.js`, `gb_answer.css`, `gb_task_look.css`, `gb_lab.js`,
+The task, simulator and figure files in the list (`gb_task.css`, `gb_task.js`, `gb_play.css`, `gb_play.js`, `gb_answer.css`, `gb_task_look.css`, `gb_lab.js`,
 `gb_lab_navy.css`, `gb_lab_white.css`, `gb_answer.js`, `gb_interact.js`, `gb_interact.css`, `kbd_escape.css`,
 `kbd_escape.js`, `task_complete.css`, `task_complete.js`, `gb_sim.js`, `gb_sim.css`, `kit.js`, `kit.css`, `kit3d.js`,
 `kit3d.css`, `n2d.js`, `n2d-things.js`, `n2d.css`) belong to course-task-ux and course-visuals.
@@ -40,9 +40,9 @@ The task, simulator and figure files in the list (`gb_task.css`, `gb_task.js`, `
 | `.L-compare` | two to four real things side by side (`.cols`, each a `.col`): its photograph in its own shape, its `h3` name and one `.line` under it (`.lab`) | "tiles" or "items" |
 | `.L-number` | one value very large (`.big`), its meaning under it, the picture of the thing beside them (data-side, data-share); the value is shown once - a line it starts keeps the value's words unseen (`.said`) | a number with its unit in the first line |
 | `.L-table` | a short table (`.tbl`, from "a \| b \| c" lines) beside its picture | table lines |
-| `.L-case` | the picture of the thing beside its `.facts`; a claim to vote on (`.claim`, `.vote` buttons, the right one `.ok`) or a question (`.ask`) with its `.opts` / `.opt` (lettered A, B, C) directly under it; on the last Next the right one fills green, the others fade, and the `.answer` shows at the foot of the words column (beside a drawing on a steps or table slide it may lie over the picture, `.over`). With no picture the words take the slide, and the compile reports it | "claim", "choices", or "ask" + "reveal" |
+| `.L-case` | the picture of the thing beside its `.facts`; a claim to vote on (`.claim`, `.vote` buttons, the right one `.ok`) or a question (`.ask`) with its `.opts` / `.opt` (lettered A, B, C) directly under it; on the last Next the right one fills green, the others fade, and the `.answer` shows at the foot of the words column (beside a drawing on a steps or table slide it may lie over the picture, `.over`). With no picture the words take the slide, and the compile reports it. A case over 35 words is `.tight`: its words a step smaller, its rows closer | "claim", "choices", or "ask" + "reveal" |
 | `.L-band` | a panoramic photograph across the slide, the stages of a sequence in a row (`.steps`) under it | a wide photograph |
-| `.L-task` | a task: its `.code`, title, `.meta` row (time, group, place, what to hand in), the `.roles` when they fit, what to do (`.steps`, and `.before` what to revise first) over the full height, the `.tband` (one line: `.fails` the critical items by their short names, else when it is done) and the `.safety` line - about 70 words; the photo (a `.standin` says when it stands in for one to take) or the `.tablet`; `.act-now` is the classroom app's hook | a task slide or room activity |
+| `.L-task` | a task: its `.code`, title, `.meta` row (time, group, place, what to hand in), the `.roles` when they fit, what to do (`.steps`; or, when the set has a `.before` list, plain `.intro` lines over the numbered `.before` list), one rhythm - equal gaps in a list, a larger fixed gap between the two - never stretched to the height, the `.tband` (one line: `.fails` the critical items by their short names, else `.done` when it is done) and the `.safety` line - about 70 words; the photo (a `.standin` says when it stands in for one to take) or the `.tablet`; `.act-now` is the classroom app's hook | a task slide or room activity |
 | `.L-recap` | what to take away, numbered `.steps` across the slide, each over the question it answers (`.asks`) | "recap" (and "asks") |
 
 The writer's settings, on the section: data-side (left or right - the picture's side), data-share (third, half or most
@@ -61,7 +61,8 @@ third of a module.
 - `.pic` - the picture's box: `.photo` (a photograph, Navy behind it, bleeding to the slide's edges), `.panel` (a
   figure-kit drawing on Navy), `.sheet` (a drawing on its white sheet). A drawing sits in a `.fill` box.
   `.cap-line` is a credit line where one must show. `.keep`: a photograph beside the words, its box in the photo's own
-  shape within a set share, so one source photo fits every screen with no crop by hand.
+  shape within a set share, so one source photo fits every screen with no crop by hand. `.contain`: a picture shown
+  whole inside its box, never cropped.
 - `.nb` holds a number and its unit on one line; mm² and m³ are drawn with `sup`.
 - An answer as short lines: each approved line a `.rvs`, each sentence a `.rv` - its label `.rl` apart where it has
   one (`.sep` keeps the ": " unseen), its words `.rt`. In a `.why` answer each line is a choice's reason, lettered
@@ -69,12 +70,15 @@ third of a module.
 - `.words` - the words' column: a `.lead` line, then `.pts` (points) or `.steps` (numbered); a `.note` is smaller.
   A term before ": " is bold. `.lt-sep` is the hidden " | " between table cells, so a row still says its approved words;
   outside a table a "label | value" line shows its value in `.lt-v`, the bar drawn as a dash before it.
-- Stepped reveals: every line carries `data-k`; Next lights one stop at a time - the line now `.cur`, the ones before
+- Stepped reveals: a slide's lines carry no `data-k` - the slide opens whole, one stop. Only the answer (`.reveal`), a
+  pin and its line, a drawing's lined steps beside a question, or a writer's `"build": true` list carry `data-k`;
+  Next lights one stop at a time - the line now `.cur`, the ones before
   `.lit`, the rest faint. `.reveal` waits hidden until its stop (the answer, the names of pins). A figure that steps
   with its lines (`data-i`) keeps them unmarked and lights them itself. `.picked` is what the room tapped.
-- A 3D scene: `.gb-fs3d` is its box, `.gb-fs3d-btn` the button that fills the screen with it (`.gb-fs3d-on` while it
+- A 3D scene: `.gb-fs3d` is its box, `.gb-fs3d-btn` the button that fills the screen with it, `.fsw` its words, shown in a scene's strip (`.gb-fs3d-on` while it
   does; `html.gb-fs3d-faked` where the browser has no full screen of its own). `.gb3d-lbl` is a tappable label on the
-  scene, `.gb3d-on` the one picked.
+  scene, `.gb3d-on` the one picked. The strip of a scene's buttons along its upper edge is
+  the 3D kit's own (kit3d.css).
 - `.kit-tap` is a control drawn inside a figure; on a slide it keeps the 44 px touch target.
 
 ## The frame
@@ -95,7 +99,7 @@ Washes: `--blue-wash-l`, `--blue-wash-d`, `--amber-wash-l`, `--amber-wash-d`.
 Meanings: right `--good`, `--good-d`, `--good-wash-l`; wrong or hazard `--warn`, `--warn-d`, `--warn-wash-l`; cold
 `--cold`; an alarm `--alarm`. Text on a filled surface: `--on-blue`, `--on-navy`. The figure kit's alarm:
 `--kit-alarm`, `--kit-alarm-ink`, `--kit-alarm-wash-d`, `--kit-alarm-wash-l`.
-Flat by rule: `--sh`, `--sh-d` are none. Radii `--r-l`, `--r-m`, `--r-s`. Type `--font` (Raleway), `--mono`.
+Flat by rule: `--sh`, `--sh-d` are none. Radii `--r-l`, `--r-m`, `--r-s`. Type `--font` (Inter), `--mono`.
 
 ## What the deck never has
 

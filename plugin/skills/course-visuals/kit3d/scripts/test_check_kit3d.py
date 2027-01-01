@@ -103,6 +103,10 @@ problem("a part 'at' with two numbers", lambda s: s["parts"][0].update(at=[1, 2]
 problem("a part 'at' with a string in it", lambda s: s["parts"][0].update(at=[1, "2", 3]), "3 numbers")
 problem("a label 'at' that is not 3 numbers", lambda s: s["labels"][0].update(at=[1, 2, 3, 4]), "3 numbers")
 problem("a label with no text", lambda s: s["labels"][2].pop("text"), "no \"text\"")
+problem("a type C tank whose base 0 was meant as the deck (Gas Basic: tanks hanging over the deck)",
+        lambda s: s["parts"][0].update(base=0), "measured down from the tank's axis")
+p, _ = run(variant(lambda s: s["parts"][0].update(base=-3.4)))
+check("a type C tank with its base at the deck (-at y) is fine", not any("tank's axis" in x for x in p), p)
 problem("a label of a part that is not there", lambda s: s["labels"][2].update(part="ghost"), "'ghost'")
 problem("a label with neither part nor at", lambda s: s["labels"].append({"text": "Lost"}), "neither")
 problem("a group member that does not exist", lambda s: s["groups"].update(leak=["pipe", "nope"]), "'nope'")
@@ -274,6 +278,18 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
+own = os.path.join(tempfile.mkdtemp(), "kit3d_parts.js")
+write(own, """KIT3D.define('tank_inside', function (k, p) { k.state(self.id + '.warm', 0, f); },
+  { family: 'tanks', subs: ['gas'], states: ['old', 'n2'] });
+KIT3D.define('lamp', function (k, p) { k.state(k.cur.id + '.lit', 0, f); });""")
+mine = ck.local_types(own)
+check("a module's own part offers the states and sub-parts it declares", mine["tank_inside"]["states"] == ["n2", "old", "warm"]
+      and mine["tank_inside"]["subs"] == ["gas"] and mine["lamp"]["states"] == ["lit"], mine)
+spec = {"label": "t", "units": "m", "parts": [{"id": "lg", "type": "tank_inside", "at": [0, 0, 0]}], "states": {"lg.old": 1},
+        "labels": [{"part": "lg_gas", "text": "gas"}]}
+got = ck.check_spec(spec, dict(ck.read_catalog()[0], **mine))[0]
+check("... so a spec that sets one is no problem", not [x for x in got if "does not exist" in x or "neither a part" in x], got)
+
 # 2.72.0 - a part that stands on the open deck is never below it; "on": "<hull>.deck" places it there
 print("\n-- 2.72.0: deck parts on the deck")
 HULL = {"id": "H", "type": "hull", "at": [0, 0, 0], "x": [-10, 10], "half": 6, "top": 9}
@@ -283,6 +299,9 @@ check("a vent mast whose foot is below the hull's deck (inside the hull) fails",
 ok = {"label": "t", "units": "m", "parts": [HULL, {"id": "V", "type": "vent_mast", "on": "H.deck", "at": [2, 0, 0], "h": 10}]}
 check("the same mast \"on\": \"H.deck\" passes", not [x for x in run(ok)[0] if "deck" in x])
 check("deck_level reads the hull's deck as kit3d.js does (top 9 over its origin)", ck.deck_level(HULL) == 9)
+SHIP = {"id": "S", "type": "ship_hull", "len": 130, "beam": 20, "at": [0, 1, 0]}
+check("a ship_hull's deck is its depth (beam * 0.6) over its origin, a part \"on\" it passes",
+      ck.deck_level(SHIP) == 13 and not [x for x in run({"label": "t", "units": "m", "parts": [SHIP, {"id": "V", "type": "moss_tank", "on": "S.deck", "at": [0, 0, 0]}]})[0] if "deck" in x])
 js = io.open(os.path.join(os.path.dirname(HERE), "kit3d.js"), encoding="utf-8").read()
 check("kit3d.js places a part \"on\" a hull's deck before it builds it", "function deckRelation" in js and "deckRelation(list, list[i], S)" in js)
 

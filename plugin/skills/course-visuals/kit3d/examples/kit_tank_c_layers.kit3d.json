@@ -1,0 +1,24 @@
+{
+  "_about": "A type C tank built layer by layer (tank_c with layers): steel wall, insulation and cladding, each peeled back a step further so the cut faces show every layer, the liquid cargo in the section, a dome and two saddles. The soft shading of the corners is the kit's own (shade).",
+  "label": "A type C cargo tank cut open along its length: the cladding, the insulation and the steel wall peeled back one after the other, the liquid cargo inside, the dome on top and the two saddles.",
+  "units": "m",
+  "view": {"az": 24, "el": 20},
+  "parts": [
+    {"id": "tc", "type": "tank_c", "at": [0, 0, 0], "r": 2.6, "len": 8.8, "head": 2.6, "cut": true, "fill": 0.58, "dome": true,
+     "section": [180, 360], "saddles": [-3.2, 3.2],
+     "layers": [
+       {"mat": {"color": "#c3c9ce", "rough": 0.42, "metal": 0.8}, "t": 0.06, "cut": {"color": "#24406e", "rough": 0.55, "metal": 0.1}, "peel": -1.2},
+       {"mat": {"color": "#e3c478", "rough": 0.95, "metal": 0}, "t": 0.2, "cut": {"color": "#f0d896", "rough": 1, "metal": 0}, "peel": -1.95},
+       {"mat": {"color": "#ccd3d8", "rough": 0.33, "metal": 0.7}, "t": 0.03, "cut": {"color": "#24406e", "rough": 0.55, "metal": 0.1}, "peel": -2.7}
+     ]}
+  ],
+  "labels": [
+    {"part": "tc", "text": "Type C tank", "up": 44},
+    {"part": "tc_liquid", "text": "Liquid cargo", "up": 30, "side": 1}
+  ],
+  "steps": [
+    {},
+    {"select": "tc_liquid"}
+  ],
+  "reset": true
+}

@@ -98,13 +98,13 @@ ALWAYS_SIZES = ("1024x768", "1280x720", "1920x1080")
 L54_TAIL =re.compile(r" \(L54: fix the drawing.*?\)$| \(try the figure in the studio:.*?\)$| \(see every step at once:.*?\)$")
 
 
-def run(cmd, timeout=900, started=None):
+def run(cmd, timeout=900, started=None, waits=False):
     """(exit code, output) of one tool, run as its own process (as the person would run it)"""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     try:
         import browser_slots              # 2.62.1: a tool that runs out of time is ended with every browser it started
         p = browser_slots.run_tree(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env,
-                                   started=started)
+                                   started=started, waits=waits)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except subprocess.TimeoutExpired:
         return 2, "timed out after %d s: %s" % (timeout, " ".join(cmd))
@@ -366,14 +366,44 @@ def workspace_figdir(course, module):
     return workspace.claude_path(course, "figures", cs.mid(module))
 
 
-def inputs_key(course, module):
-    """the words and the build sheet as they are now - what everything after the figures is built from"""
+def compile_timeout(course, module):
+    """the compile's limit in seconds: CF_COMPILE_TIMEOUT when set, else 900 and 60 more for each 3D still it has to draw"""
+    if os.environ.get("CF_COMPILE_TIMEOUT"):
+        return int(os.environ["CF_COMPILE_TIMEOUT"])
+    try:
+        import content_script as cs
+        import compile_module as cm
+        import kit3d_still
+        mdir = cm.module_folder(course, module)[0]
+        stills = len(kit3d_still.missing(cs.load(cs.paths(course, module)["script"]), cs.load(cm.build_path(course, module)),
+                                         mdir, workspace_figdir(course, module)))
+    except Exception:                        # noqa: BLE001 - the compile itself says what is wrong
+        stills = 0
+    return 900 + 60 * stills
+
+
+def inputs_key(course, module, bytes_only=False):
+    """the words and the build sheet as they are now - what everything after the figures is built from. Who approved the
+    words, and when, is not a word of the module: a course approved at its end is not built again. bytes_only: the key as older builds
+    recorded it, from the files as they lie"""
     import content_script as cs
     import compile_module as cm
+    return files_key((cs.paths(course, module)["script"], cm.build_path(course, module)), bytes_only)
+
+
+def files_key(files, bytes_only=False):
+    """the key of these files (inputs_key); the review compares the files a build recorded with it (walk_review.py)"""
     h = hashlib.sha256()
-    for p in (cs.paths(course, module)["script"], cm.build_path(course, module)):
+    for p in files:
         try:
-            h.update(io.open(p, "rb").read())
+            raw = io.open(p, "rb").read()
+            try:
+                if not bytes_only:
+                    raw = json.dumps({k: v for k, v in json.loads(raw.decode("utf-8-sig")).items() if k not in APPROVAL_FIELDS},
+                                     ensure_ascii=False).encode("utf-8")
+            except (ValueError, AttributeError):
+                pass                                    # not a script that can be read: its bytes as they are
+            h.update(raw)
         except OSError:
             h.update(b"-")
     return h.hexdigest()[:16]
@@ -392,9 +422,23 @@ def figures_only_round(fails, full, last, key):
     return fails == ["figures"] and not full and bool(last.get("only_figures")) and last.get("inputs") == key
 
 
+# what an approval writes into a script: not a word of the module
+APPROVAL_FIELDS = ("status", "approved_by", "approved_on", "approved_hash", "approved_checks", "approved_despite_findings",
+                   "since_approval", "checked_on", "checked_hash", "expert_signoff", "pictures_removed", "based_on", "docx_hash")
+SHOWN_FILE = re.compile(r"\.(?:png|jpe?g|webp|gif|svg|avif|html|json|mp4)$", re.I)
+
+
+def named_files(x):
+    """every picture and figure file a build-sheet entry names, at any depth (a slide's figure, a played task's photo)"""
+    if isinstance(x, str):
+        return [x.replace("\\", "/")] if SHOWN_FILE.search(x) else []
+    return [f for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else []) for f in named_files(v)]
+
+
 def slide_keys(course, module, mdir=None):
     """{screen id: the hash of what it is built from} - its script screen, its build-sheet entry, and the pictures and
-    figure files that entry names (in the module's folder or the course's figures folder); "": the rest of both files"""
+    figure files that entry figure files that entry names (in the module's folder or the course's figures folder); "module": the rest of both files,
+    without what an approval writes"""
     import content_script as cs
     import compile_module as cm
     import workspace
@@ -409,13 +453,12 @@ def slide_keys(course, module, mdir=None):
     entries = sheet.get("screens") or {}
     figdir = workspace.claude_path(course, "figures", cs.mid(module)) if str(module).isdigit() else ""
     dump = lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False).encode("utf-8")   # noqa: E731
-    out = {"": hashlib.sha256(dump({k: v for k, v in script.items() if k != "screens"}) +
-                              dump({k: v for k, v in sheet.items() if k != "screens"})).hexdigest()[:16]}
+    rest = {k: v for k, v in script.items() if k != "screens" and k not in APPROVAL_FIELDS}
+    out = {"module": hashlib.sha256(dump(rest) + dump({k: v for k, v in sheet.items() if k != "screens"})).hexdigest()[:16]}
     for s in script.get("screens") or []:
         b = entries.get(s.get("id")) or {}
         h = hashlib.sha256(dump(s) + dump(b))
-        names = [b.get("figure"), b.get("custom_figure")] + list(b.get("tiles") or [])
-        for rel in [str(x).replace("\\", "/") for x in names if x]:
+        for rel in named_files(b):
             for root in (mdir or "", figdir):
                 p = os.path.join(root, rel) if root else ""
                 if p and os.path.isfile(p):
@@ -426,28 +469,23 @@ def slide_keys(course, module, mdir=None):
 
 
 def changed_since_pass(last, keys):
-    """[the screens changed since the last whole PASS] - a changed-slides build; None - a whole build: no whole PASS on
-    record, a screen added, removed or moved, or the module's own fields changed; [] - nothing changed"""
+    """[the screens changed since the last whole PASS]; None when that cannot be said screen by screen: no whole PASS on
+    record, a screen added, removed or moved, or the module's own fields changed"""
     was = last.get("slides") or {}
-    if not last.get("whole_inputs") or not was or list(was) != list(keys) or was.get("") != keys.get(""):
+    order = lambda d: [k for k in d if k not in ("", "module")]     # noqa: E731 - "": a record of before 3.11.0, which counted
+    if not last.get("whole_inputs") or not was or order(was) != order(keys) \
+            or was.get("module", keys.get("module")) != keys.get("module"):        # the approval as a change of the module
         return None
-    return [k for k in keys if k and keys[k] != was.get(k)]
+    return [k for k in order(keys) if keys[k] != was.get(k)]
 
 
 def whole_record(last, key, keys, whole_pass, files):
-    """what _last.json keeps of the last whole PASS: its inputs, each screen's key and the two files they are read from -
-    written at a whole PASS, carried over by any other build (a changed-slides build is measured against it, and
-    walk_review.py signs only a deck a whole build passed from these same files)"""
+    """what _last.json keeps of the last whole PASS: its inputs, each screen's key (fix.py quick says from them what
+    changed) and the two files they are read from - written at a whole PASS, carried over by any other build
+    (walk_review.py signs only a deck a whole build passed from these same files)"""
     if whole_pass:
         return {"whole_inputs": key, "slides": keys, "files": files}
     return {k: last[k] for k in ("whole_inputs", "slides", "files") if k in last}
-
-
-def changed_line(m, changed, sizes, secs, module):
-    """the verdict of a changed-slides build that passed: never a PASS - the walk review is signed on a whole build"""
-    return ("CHANGED CLEAN %s - %s rebuilt and checked (compile, words, navigation, audits and fit walk 1280x800 %s on what "
-            "changed) (%.0f s). NOT SIGNABLE YET: one whole build first - build_module.py <course> --module %s --whole - then "
-            "walk_review.py sheet (only the changed slides are judged again)" % (m, ", ".join(changed), " ".join(sizes), secs, module))
 
 
 def walks_tasks(no_review, full, real, fast):
@@ -476,18 +514,50 @@ def browser_audit():
         if not offset:
             offset.append(ra.frame_offset(exe))
         return ra.measure(exe, Path(deck), size, 240000, offset[0], only)     # run_audits.py's own budget
+
+    def prints(deck):
+        if not offset:
+            offset.append(ra.frame_offset(exe))
+        return ra.prints(Path(deck), exe, 240000, offset[0])
+    audit.prints = prints
     return audit
 
 
-def audit_in_memory(deck_html, mdir, sizes, only, audit):
+def presentation_dir(mdir):
+    """the module's presentation folder, made when it is not there yet (a slide check before the first build has none)"""
+    d = os.path.join(mdir, "presentation")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def audit_in_memory(deck_html, mdir, sizes, only, audit, cache=None):
     """the deck as laid out in memory, written beside the real one (its relative paths) for the audit and removed
-    again: -> [(size, result, error)], every size at once"""
+    again: -> [(size, result, error)], every size at once. cache: the build's own file of the slides audited clean
+    (MNN_audits_clean.json) - a slide clean there as it is now is not measured again, one found clean here is recorded for
+    the build; a size with nothing left to measure has the result {}"""
     import concurrent.futures as cf
-    page = os.path.join(mdir, "presentation", "_layout_precheck_%d.html" % os.getpid())
+    page = os.path.join(presentation_dir(mdir), "_layout_precheck_%d.html" % os.getpid())
     io.open(page, "w", encoding="utf-8", newline="\n").write(deck_html)
     try:
+        fps = audit.prints(page) if cache and hasattr(audit, "prints") else None
+        if not fps:
+            with cf.ThreadPoolExecutor(max_workers=len(sizes)) as ex:
+                return list(ex.map(lambda s: (s,) + tuple(audit(page, s, sorted(only))), sizes))
+        import check_cache
+        import run_audits as ra
+        store = check_cache.Cache(cache)
+
+        def one(size):
+            units = ra.size_units(fps, size)
+            due = [k for k in sorted(only) if not store.clean(*units[k])]
+            res, err = audit(page, size, due) if due else ({}, "")
+            if due and res is not None and ra.counted(res) == {len(units)}:
+                ra.keep_clean(store, units, due, res)
+            return size, res, err
         with cf.ThreadPoolExecutor(max_workers=len(sizes)) as ex:
-            return list(ex.map(lambda s: (s,) + tuple(audit(page, s, sorted(only))), sizes))
+            got = list(ex.map(one, sizes))
+        store.save()
+        return got
     finally:
         try:
             os.remove(page)
@@ -533,10 +603,13 @@ def slide_audit(got, deck_html):
     ids = {k: sid for k, sid, _ in slide_order(deck_html)}
     out = {}
     for size, res, _ in got:
+        if res == {}:                                       # nothing left to measure at this size: every slide clean already
+            continue
         tag = "%dx%d" % tuple(size)
         for name, _, _ in ra.PROBES:
             for x in ra.summarise(name, (res or {}).get(name) or {"ABORTED": "no result"})[2]:
-                f = re.match(r"^slide (\d+) \((\w+)\): (.*)$", x) or re.match(r"^screen (\d+)() (.*)$", x)
+                # a contrast finding names its ground too: "slide 14 (s17), light ground: mark ..."
+                f = re.match(r"^slide (\d+) \((\w+)\)(?:, [\w ]+ ground)?: (.*)$", x) or re.match(r"^screen (\d+)() (.*)$", x)
                 sid = f and (f.group(2) or ids.get(int(f.group(1)) - 1))
                 if sid:
                     out.setdefault(sid, {"fit": [], "other": []})["fit" if FIT_WORDS.search(f.group(3)) else "other"].append(
@@ -552,7 +625,7 @@ def drawing_findings(deck_html, mdir, only):
     """what the build's drawing check (drawing_check.py, 1280x800: scrolls, parts out of a box, cut off, contrast...) says
     about these slides (indexes from 0) of the deck laid out in memory - the audits of run_audits.py do not run it"""
     import drawing_check as dc
-    page = os.path.abspath(os.path.join(mdir, "presentation", "_slides_drawing_%d.html" % os.getpid()))
+    page = os.path.abspath(os.path.join(presentation_dir(mdir), "_slides_drawing_%d.html" % os.getpid()))
     io.open(page, "w", encoding="utf-8", newline="\n").write(deck_html)
     dc.DECK_PAGES.add(page)
     try:
@@ -566,9 +639,22 @@ def drawing_findings(deck_html, mdir, only):
     return probs
 
 
+EMPTY = re.compile(r"(?:^|\s)empty - ")            # drawing_check.py: a picture with a blank piece
+
+
+def sizes_for_slides(sizes, sections):
+    """a 3D scene is framed to its panel and the panel changes with the size: when any of these slides holds one, the quick
+    check judges every size of the build (the framing probe's four), not only the first two"""
+    if not any("data-kit3d" in x for x in sections):
+        return list(sizes)
+    more = [tuple(int(n) for n in s.split("x")) for s in ALWAYS_SIZES]
+    return list(sizes) + [s for s in more if s not in sizes]
+
+
 def check_slides(course, module, sids, sizes, audit=None):
     """--slides s05,s10: the deck laid out in memory, those slides audited at both sizes, their neighbours compared, the
-    compile's lines on them. Nothing is written: seconds, not a build. -> (exit code: 0 clean, 1 not, 2 not measured; [lines])"""
+    compile's lines on them. Nothing is built: seconds, not a build; only the slides found clean are noted for the build that
+    follows (audit_in_memory). -> (exit code: 0 clean, 1 not, 2 not measured; [lines])"""
     import content_script as cs
     import compile_module as cm
     mid_ = cs.mid(module)
@@ -588,7 +674,10 @@ def check_slides(course, module, sids, sizes, audit=None):
         audit = browser_audit()
         if audit is None:
             return 2, lines + ["  no Chrome or Edge - nothing measured"]
-    got = audit_in_memory(deck, mdir, sizes, [idx[x] for x in want], audit)
+    sizes = sizes_for_slides(sizes, [x for _, sid, x in order if sid in want])
+    import workspace
+    got = audit_in_memory(deck, mdir, sizes, [idx[x] for x in want], audit,
+                          workspace.claude_path(course, "_build", "%s_audits_clean.json" % mid_))
     if any(res is None for _, res, _ in got):
         return 2, lines + ["  not measured: %s" % next(err for _, res, err in got if res is None)]
     found, pairs = slide_audit(got, deck), l62_pairs(deck)
@@ -598,7 +687,7 @@ def check_slides(course, module, sids, sizes, audit=None):
             found.setdefault(f.group(1), {"fit": [], "other": []})["fit" if FIT_WORDS.search(f.group(2)) else "other"].append(
                 "1280x800 " + f.group(2)[:240])
     secs = {sid: x for _, sid, x in order}
-    bad = False
+    wide, other, empty = [], [], []
     for sid in want:
         f = found.get(sid) or {}
         mine = [x for x in probs if "(%s)" % sid in x]
@@ -608,9 +697,19 @@ def check_slides(course, module, sids, sizes, audit=None):
                                         "fits at %s" % " and ".join("%dx%d" % s for s in sizes)
                                         if not f.get("fit") else "DOES NOT FIT - " + "; ".join(f["fit"][:3])))
         lines += ["    " + x for x in alike + (f.get("other") or [])[:6] + ["compile: " + x[:200] for x in mine[:4]]]
-        bad = bad or bool(f.get("fit") or mine or f.get("other"))
-    lines.append("  (%.0f s; nothing written)" % (time.time() - t0))
-    return (1 if bad else 0), lines
+        if f.get("fit"):
+            wide.append(sid)
+        elif mine or f.get("other"):
+            other.append(sid)
+        if any(EMPTY.search(x) for x in (f.get("fit") or []) + (f.get("other") or [])):
+            empty.append(sid)
+    if wide or other:
+        said = "; ".join("%s: %s" % (k, ", ".join(v)) for k, v in (("do not fit", wide), ("other findings", other), ("EMPTY", empty)) if v)
+        said = "%d of %d slide(s) to mend - %s" % (len(wide) + len(other), len(want), said)
+    else:
+        said = "all fit: %d slide(s), nothing to mend" % len(want)
+    lines.append("  %s (%.0f s; a check only, no build)" % (said, time.time() - t0))
+    return (2 if empty else 1 if wide or other or len(want) != len(sids) else 0), lines
 
 
 # ------------------------------------------------------------------ 2.71.0: the short answer
@@ -682,7 +781,7 @@ def short_figures(lines, figrel):
 # retry agents (21 / 27 min) ended without PASS on findings the judges and the fix round got anyway. The build itself now
 # counts how many builds running printed each finding, and says when the builder's edits have not moved one
 STREAK = 3              # the same finding this many builds running: never built for again, listed in the report
-STREAK_SKIP = re.compile(r"fixed by itself|waived by \"meaning_ok\"|^  \(a drawing problem|^  \d+x\d+\s+\w+\s+(FAIL|REVIEW)\b")
+STREAK_SKIP = re.compile(r"fixed by itself|waived by \"meaning_ok\"|^  \(a drawing problem|^\s*\(\d+ of the findings above|^  \d+x\d+\s+\w+\s+(FAIL|REVIEW)\b")
 
 
 # what a --draft build always says: the script is not approved, and the packaging that leaves a draft out (the course pages
@@ -696,8 +795,8 @@ NO_MODULES = re.compile(r"no module folders named module01|course_map\.js lists 
 
 def draft_clean_line(m, expected, module):
     return ("DRAFT CLEAN %s - every check passed but the approval, and what follows from it (%s); the deck and the task pages are "
-            "walked: walk_review.py prepare <course> --module %s. A draft is never packaged or uploaded - approve the script and "
-            "build again for PASS" % (m, ", ".join(sorted(expected)), module))
+            "walked: walk_review.py prepare <course> --module %s. A draft is never packaged or uploaded - "
+            "build it without --draft for PASS" % (m, ", ".join(sorted(expected)), module))
 
 
 def draft_only(out, drafts=(), every=False):
@@ -826,10 +925,12 @@ def short_audits(out):
 
 
 def draft_stop(course, module):
-    """a build without --draft of a script that is not approved, or changed since its approval -> the line that stops it in
-    the first second (the compile refused it, or the words check failed on it, minutes later). None: approved, or no
-    script yet (the compiler says what is missing)"""
+    """a build without --draft of a script no person approved: the checks of an approval run here, once, and what passes is
+    built "waiting for approval" (content_script.cmd_clear, course_mode.py) -> the lines that stop the build in the first
+    second, or None: it may be built, or there is no script yet (the compiler says what is missing)"""
+    import contextlib
     import content_script as cs
+    import course_mode
     try:
         path = cs.paths(course, module)["script"]
         script = cs.load(path) if os.path.isfile(path) else None
@@ -837,12 +938,18 @@ def draft_stop(course, module):
         return None
     if script is None:
         return None
-    if script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script):
+    first = course_mode.numbered(course)[:1]
+    if first != [cs.module_key(module)] and course_mode.first_module_waits(course):
+        return ("Stopped - manual mode: module %s is built and checked by the expert before any other is built. After their yes: "
+                "course_mode.py <course> --first-module-ok --by \"<name>\"" % (first[0] if first else 1))
+    if cs.approved(script) or cs.cleared(script) and not cs.basis_changes(course, script):
         return None
-    why = "changed since its approval" if script.get("status") == "approved" else "not approved"
-    return ("Stopped - script is draft - approve first (content_script.py approve <course> --module %s --by \"<name>\"): "
-            "the content script of %s is %s, and the deck is built only from approved words (L29). For a preview build, "
-            "add --draft." % (module, cs.mid(module), why))
+    said = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")     # a real text stream: the checks' modules set it up as they load
+    with contextlib.redirect_stdout(said):
+        code = cs.cmd_clear(course, module)
+    said.seek(0)
+    return None if code == 0 else "Stopped - the script of %s has not passed its checks, so nothing is built from it (a preview: " \
+                                  "--draft).\n%s" % (cs.mid(module), said.read().strip())
 
 
 def pull_first(course):
@@ -867,18 +974,21 @@ def pull_first(course):
     return 0
 
 
-TEMP_PAGES = re.compile(r"^(?:_audit_\d+(?:_\d+x\d+)?|_layout_precheck_\d+|_slides_drawing_\d+)\.html?$", re.I)
+TEMP_PAGES = re.compile(r"^(?:_audit|_layout_precheck|_slides_drawing)_(\d+)(?:_\d+x\d+)?\.html?$", re.I)
 
 
 def sweep_temp_pages(course, module):
     """the working pages the checks write beside the deck (_audit_<pid>_WxH.html, _layout_precheck_<pid>.html) and a stopped
-    build left behind: removed, so they are never in the package. -> how many were removed"""
+    build left behind: removed, so they are never in the package. A page of another process that still runs (a slide check
+    beside a build) is its own to remove. -> how many were removed"""
     try:
         import compile_module as cm
         import workspace
         mdir, _ = cm.module_folder(workspace.work_folder(course, create=False), module)   # the master folder's course\
         pres = os.path.join(mdir, "presentation")
-        names = [n for n in os.listdir(pres) if TEMP_PAGES.match(n)]
+        import browser_slots
+        names = [n for n, pid in ((n, int(x.group(1))) for n, x in ((n, TEMP_PAGES.match(n)) for n in os.listdir(pres)) if x)
+                 if pid == os.getpid() or not browser_slots.alive(pid)]
     except Exception:                                    # noqa: BLE001 - no folder, nothing to sweep
         return 0
     gone = 0
@@ -930,9 +1040,8 @@ def build(argv=None):
                                                         "drawing check and the audits judge every slide and page again")
     ap.add_argument("--quick", action="store_true", help="while fixing a module: the audits and the fit walk at 1280x800 only. "
                                                          "Never PASS - the module is not finished until a full build passes")
-    ap.add_argument("--whole", action="store_true", help="the whole build even after a PASS (every stage, the course pages and the "
-                                                         "package; the caches still skip what is unchanged) - the one a walk "
-                                                         "review is signed on")
+    ap.add_argument("--whole", action="store_true", help="kept for older run scripts: every build is a whole one, and the "
+                                                         "caches skip the slides and pages that are unchanged")
     ap.add_argument("--layout-round", type=int, default=0, help=argparse.SUPPRESS)
     ap.add_argument("--wait", action="store_true", help="wait for this module's build that said STILL BUILDING and print its "
                                                         "answer (2.63.3)")
@@ -993,13 +1102,15 @@ def build(argv=None):
                                               if v not in ("1280x800", "1024x768")]
         code, lines = check_slides(course, o.module, [x.strip() for x in o.slides.split(",") if x.strip()], sizes)
         print("SLIDES %s - %s (laid out in memory as the next build lays it out):" % (m, "clean" if code == 0 else "NOT CLEAN"
-                                                                                       if code == 1 else "not measured"))
+                                                                                       if code == 1 else "NOT CLEAN - stop"
+                                                                                       if any(EMPTY.search(x) for x in lines) else
+                                                                                       "not measured"))
         print("\n".join(lines))
         return code
     if not o.draft and os.path.isfile(cs.paths(course, o.module)["script"]):
         script = cs.load(cs.paths(course, o.module)["script"])
         changed = cs.basis_changes(course, script) \
-            if script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script) else []
+            if cs.cleared(script) else []
         if changed:                  # the expert changed a Sub-ILO or the outcome review after the script was approved
             print(cs.course_gate.basis_message(o.module, changed, "built"))
             return 2
@@ -1109,13 +1220,7 @@ def build(argv=None):
             fails.append("figures")
     t = timed("figures (figure_fit.py)", t_fig)
     key = inputs_key(course, o.module)
-    last = last_full(logdir, m)
-    # after a whole PASS, a fix to a few slides is a changed-slides build: the deck is compiled again, every size is measured
-    # in one wave (the caches judge only the slides that changed), and the course pages, the package and the walk wait for
-    # the one whole build (--whole) the walk review is signed on
-    keys = slide_keys(course, o.module, mdir)
-    changed = None if (o.full or o.quick or o.draft or o.whole or o.layout_round or o.auto_round) \
-        else changed_since_pass(last, keys)
+    last, keys = last_full(logdir, m), slide_keys(course, o.module, mdir)
     if figures_only_round(fails, o.full, last, key):
         # 2.56.0 - a figures-only round: everything else passed on the last full build, from these same words and build
         # sheet; the compile and the checks are run again once the figures are clean (a fix in a spec moves only its figure)
@@ -1136,7 +1241,7 @@ def build(argv=None):
     cmd += ["--draft"] if o.draft else []
     cmd += ["--force"] if o.force else []
     cmd += ["--full"] if o.full else []          # 2.57.0: the drawing check judges every slide and page, not only the changed
-    ccode, cout = run(cmd)
+    ccode, cout = run(cmd, timeout=compile_timeout(course, o.module), waits=True)
     logged("compile_module.py", cout)
     t = timed("compile (compile_module.py, its drawing check)", t)
     cold.close()                                 # the next module's first build may start
@@ -1230,7 +1335,7 @@ def build(argv=None):
             jobs[ak1] = a
             jobs["fit 1280x800 (every Next)"] = fit("1280x800")
 
-    if not o.no_course_pages and not fast and not changed:
+    if not o.no_course_pages and not fast:
         jobs["course pages (compile_course.py)"] = [PY, os.path.join(HERE, "compile_course.py"), course]
     # 4 - the task pages are answered at the same time (2.50.1: a third of a passing build): every question graded right and
     # wrong by its own keys and, when the module can be reviewed, photographed as a trainee meets it into the walk folder,
@@ -1241,8 +1346,10 @@ def build(argv=None):
     if want_review:
         walking = not (slots_left or o.no_walk)
         jobs["task pages"] = task_job(mdir, walk_review_py().stamp_tasks(course, o.module) if walking else "", logdir)
-    pkg_cmd = None if fast or changed else [PY, os.path.join(FACTORY, "check_course_package.py"),
-                                            os.path.join(course, workspace.MODULES)]
+    # in a run a module's build judges that module's own files; the whole package, and the looks over the course, once after
+    # assembly
+    pkg_cmd = None if fast else [PY, os.path.join(FACTORY, "check_course_package.py"), os.path.join(course, workspace.MODULES),
+                                 "--no-looks"] + (["--module", os.path.basename(mdir)] if o.no_course_pages else [])
     if fast:
         notes.append("NOT RUN: the audits, the fit walk, the task pages, the course pages and the package - the %s failed; fix "
                      "that first (--slides s05,s08 checks single slides in seconds; --full runs every stage regardless)"
@@ -1333,7 +1440,7 @@ def build(argv=None):
             {"inputs": key, "fails": fails, "factory": fz_record,
              "only_figures": bool(fails) and set(fails) <= {"figures", "compile"} and ("compile" not in fails or drawing_only)},
             **whole_record(last, key, keys, (passed or (o.no_course_pages and fails == ["course package"]))
-                           and not (changed or o.quick or o.draft or slots_left),
+                           and not (o.quick or o.draft or slots_left),
                            [cs.paths(course, o.module)["script"], cm.build_path(course, o.module)]))))
     except OSError:
         pass
@@ -1348,13 +1455,7 @@ def build(argv=None):
     # changes - the builder stops at module clean and the workflow's walk judge reviews the slides. A parallel build whose
     # course package passes too (the course was assembled before) is the same builder's: it prints PASS and the same line
     passed, fails, walk_open, walk_said = walk_step(course, o.module, deck, passed, fails, parallel=o.no_course_pages,
-                                                    skip=bool(slots_left) or o.no_walk or o.draft or o.quick or bool(changed))
-    if changed and passed:
-        print(changed_line(m, changed, sizes, time.time() - t0, o.module))
-        if stages:
-            print(stage_line(stages))
-        print("Full log: %s" % log.name)
-        return 0
+                                                    skip=bool(slots_left) or o.no_walk or o.draft or o.quick)
     secs = time.time() - t0
     needs = ""
     if slots_left or os.path.isfile(os.path.join(workspace.claude_path(course, "visuals"), "%s_VISUAL_NEEDS.json" % m)):
@@ -1483,6 +1584,8 @@ def walk_gate(course, module, alone):
     under MODULE CLEAN - the workflow's walk judge takes it from there"""
     walk_review = walk_review_py()
     w_ok, w_kind, w_msg = walk_review.verify(course, module)
+    if w_kind == "ai_unchecked":                       # a person's look, with the course's one approval (course_mode.py)
+        return "", "WALK REVIEW - passed; waiting for approval: " + w_msg
     if not alone:
         return "", "WALK REVIEW - %s" % (w_msg if w_ok else "%s: %s\n  %s" % (w_kind, w_msg, WALK_NEXT % (module, module)))
     if w_ok:
@@ -1543,9 +1646,10 @@ def current_record(rec, rec_path, course, module, check_age):
     """2.150.3 - the running file as far as it is a build of THIS course that still counts: (record or {}, the one-line note
     when it was dropped). Dropped and its file removed: a record that names another course folder (a course copied from
     another folder carries the source's _build\\MNN_running.json), and one whose process is gone with no exit written.
-    With check_age (--wait) also a build the script or build sheet was changed after: waiting would print the answer to
-    the old inputs as the fresh one (the IT test rebuild, twice). A running build is old when the change came after it
-    started; an ended one when it came after it ended - what the build itself wrote while it ran is its own."""
+    With check_age (--wait) also an ended build whose answer no longer belongs to what is there now: waiting would print
+    the answer to the old inputs as the fresh one (the IT test rebuild, twice). The script, build sheet, figures or
+    verdicts written after it ended, or its state key (state_key: the module's photos, the factory, the CF_ settings ...)
+    no longer the same; what the build itself wrote while it ran is its own."""
     import browser_slots
     if not rec:
         return {}, None
@@ -1556,6 +1660,9 @@ def current_record(rec, rec_path, course, module, check_age):
         why = "its process is gone and it never wrote an answer"
     elif check_age and rec.get("exit") is not None and last_change(course, module) > (rec.get("ended") or rec.get("started") or 0):
         why = "the script or build sheet changed after it ended"
+    elif check_age and rec.get("exit") is not None and rec.get("key") \
+            and state_key(course, module, rec.get("args") or []) != rec["key"]:
+        why = "something the build reads changed after it ended (a picture, a file, the factory or a CF_ setting)"
     if not why:
         return rec, None
     try:
@@ -1581,8 +1688,9 @@ def state_key(course, module, args):
     course = workspace.work_folder(course, create=False)
     mdir, _ = cm.module_folder(course, module)
     p = cs.paths(course, module)
-    files = [p["script"], cm.build_path(course, module), fact_store(course, module)] + [os.path.join(course, x) for x in sorted(os.listdir(course))
-                                                              if os.path.isfile(os.path.join(course, x))]
+    import picture_check
+    files = [p["script"], cm.build_path(course, module), fact_store(course, module), picture_check.store_path(course, cs.mid(module))] + [
+        os.path.join(course, x) for x in sorted(os.listdir(course)) if os.path.isfile(os.path.join(course, x))]
     trees = [workspace_figdir(course, module), mdir or "", os.path.dirname(SKILLS)]
     try:                                                 # the answer says where the walk review stands: a review signed,
         files.append(walk_review_py().review_file(course, module))      # accepted or reopened since is a change

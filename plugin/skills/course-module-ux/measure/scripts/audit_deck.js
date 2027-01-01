@@ -384,7 +384,11 @@
      rest AND from every other line's look at rest. Transitions are switched off while reading, so the computed
      value is the end state, not a frame of the fade. */
   function markLook(st) {
-    return [st.backgroundColor, st.borderLeftColor, st.boxShadow, st.outlineStyle + " " + st.outlineColor].join(" | ");
+    /* a border or outline that is not drawn has no look: its computed colour is the text colour, and a first line set
+       in a stronger ink than the lines under it (the number layout's) must not read as "selected" */
+    var border = parseFloat(st.borderLeftWidth) > 0 && st.borderLeftStyle !== "none" ? st.borderLeftColor : "none";
+    var outline = st.outlineStyle !== "none" && parseFloat(st.outlineWidth) > 0 ? st.outlineStyle + " " + st.outlineColor : "none";
+    return [st.backgroundColor, border, st.boxShadow, outline].join(" | ");
   }
   function markCheck(s) {
     var bad = [];
@@ -422,6 +426,10 @@
       g.els.push(k.el);
     });
     groups.forEach(function (g) {
+      /* a line with no number badge among numbered lines is a note under the steps, not a step to compare */
+      if (g.els.some(function (el) { return el.querySelector(".n"); })) {
+        g.els = g.els.filter(function (el) { return el.querySelector(".n"); });
+      }
       if (g.els.length < 3) { return; }
       var looks = g.els.map(function (el) {
         var n = el.querySelector(".n");
@@ -446,11 +454,40 @@
     return bad;
   }
 
+  /* a word that the browser broke inside itself ("Readi" / "ng"): a Range over each word whose client rects sit on more
+     than one line. A hyphenated compound, a path, an address or a number with a separator may break at its own mark, so
+     a word holding one of - / . : @ _ is left alone (SCMA 3.1.1 tables: "Sourc/e", "Verdic/t") */
+  function splitWords(s) {
+    var bad = [], doc = s.ownerDocument, walker = doc.createTreeWalker(s, 4, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      var p = node.parentNode;
+      if (!p || isSvg(p) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(p.tagName)) { continue; }
+      if (!node.textContent.trim() || getComputedStyle(p).display === "none") { continue; }
+      var re = /[^\s­]+/g, m;
+      while ((m = re.exec(node.textContent))) {
+        var w = m[0];
+        if (w.length < 4 || /[-‐-―\/.:@_]/.test(w)) { continue; }
+        var rg = doc.createRange();
+        rg.setStart(node, m.index);
+        rg.setEnd(node, m.index + w.length);
+        var rs = rg.getClientRects(), lo = Infinity, hi = -Infinity, h = 0;
+        for (var i = 0; i < rs.length; i++) {
+          if (!rs[i].width) { continue; }
+          lo = Math.min(lo, rs[i].top); hi = Math.max(hi, rs[i].top); h = Math.max(h, rs[i].height);
+        }
+        if (h && hi - lo > h * 0.5) { bad.push({ sel: label(p), txt: w }); }
+      }
+    }
+    return bad;
+  }
+
   function auditSlide(s, n) {
     var ext = rootExtent(s);
     var out = { slide: n, id: s.id || "", low: [], small: [], spill: [], tap: [], strip: [],
-                svgSmall: [], collide: [], scroll: [], mark: [] };
+                svgSmall: [], collide: [], scroll: [], mark: [], split: [] };
     out.mark = markCheck(s);
+    out.split = splitWords(s);
     /* 2.73.0 - a picture slot's real size (a Phase A placeholder carries data-slot): the needs file says it in px */
     out.slots = [];
     qa(s, "[data-slot]").forEach(function (el) {
@@ -627,11 +664,17 @@
                           clientPx: el.clientHeight });
       }
     });
+    /* words ended by a line limit ("...") are lost the same way: nobody can reach them */
+    [].forEach.call(body ? body.querySelectorAll("li, p, dd, div") : [], function (el) {
+      var lim = getComputedStyle(el).webkitLineClamp, over = el.scrollHeight - el.clientHeight;
+      if (!lim || lim === "none" || !el.clientHeight || over <= CONFIG.scrollTolPx) { return; }
+      out.scroll.push({ el: 'cut after ' + lim + ' lines: "' + el.textContent.trim().slice(0, 40) + '"', overflowPx: over, clientPx: el.clientHeight });
+    });
     return out;
   }
 
   /* ------------------------------- the sweep ------------------------------ */
-  var KINDS = ["low", "small", "spill", "tap", "strip", "svgSmall", "collide", "scroll", "mark"];
+  var KINDS = ["low", "small", "spill", "tap", "strip", "svgSmall", "collide", "scroll", "mark", "split"];
 
   function spec() {
     return {
@@ -702,7 +745,7 @@
 
   function report(rows, slides, from, to) {
     var totals = { low: 0, small: 0, spill: 0, tap: 0, strip: 0, svgSmall: 0, collide: 0,
-                   scroll: 0, mark: 0 };
+                   scroll: 0, mark: 0, split: 0 };
     rows.forEach(function (r) {
       KINDS.forEach(function (k) { totals[k] += r[k].length; });
     });
@@ -765,7 +808,8 @@
                  svgSmall: r.svgSmall.slice(0, CONFIG.maxExamples),
                  scroll: r.scroll.slice(0, CONFIG.maxExamples),
                  collide: r.collide.slice(0, CONFIG.maxExamples),
-                 mark: r.mark.slice(0, CONFIG.maxExamples) };
+                 mark: r.mark.slice(0, CONFIG.maxExamples),
+                 split: r.split.slice(0, CONFIG.maxExamples) };
       })
     };
     return out;

@@ -48,6 +48,8 @@ import os
 import re
 import sys
 
+import packed
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -114,6 +116,20 @@ def visible_text(raw):
     return t
 
 
+UNSEEN = re.compile(r'<span class="(?:lt-)?sep">[^<]*</span>|<(ul|ol|div|p|section)\b[^>]*\shidden(?=[\s>])[^>]*>.*?</\1>', re.S)
+
+
+def bare_bars(raw):
+    """the words of a page that show a "label | value" line's bar as it is typed in the script: every layout and task draws
+    it as a dash or as columns, so a bar on the page is a row nobody drew"""
+    seen = re.sub(r"[^\S\n]+", " ", re.sub(r"<[^>]*>", "", re.sub(
+        r"</(?:p|li|h\d|td|th|div|tr|section|text)>|<br\s*/?>", "\n", UNSEEN.sub("", SCRIPT_STYLE.sub("", COMMENT.sub("", raw))))))
+    rows = [x.strip() for x in seen.split("\n")]
+    for m in packed.DATA.finditer(raw):
+        rows += re.findall(r'"((?:[^"\\]|\\.)* \| (?:[^"\\]|\\.)*)"', packed.unpacked(m.group(0)))
+    return [x for x in rows if " | " in x]
+
+
 def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
@@ -172,6 +188,10 @@ def scan_file(path, rel, kind, rules, out):
     first_s, first_e = opening_slide_span(raw)
     opening = visible_text(raw[first_s:first_e]) if first_s is not None else ""
     scan_text(text, opening, rel, kind, rules, out)
+    bars = bare_bars(raw) if kind == "presentation" and "answer_key" not in rel.lower() else []
+    if bars:
+        out.append(Finding("bar", FAIL, rel, 0, '%d line(s) show a bare "|", such as "%s"' % (len(bars), bars[0][:80]),
+                           "a dash or two columns - build the page again"))
 
 
 def scan_text(text, opening, rel, kind, rules, out):

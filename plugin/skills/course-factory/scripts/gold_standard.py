@@ -89,7 +89,7 @@ def gate(course, label):
         ok, state, _ = walk_review.verify(course, "final" if label == "FINAL" else str(module_no(label)))
     except Exception as e:                 # a course the walk review cannot read: not reviewed
         ok, state = False, type(e).__name__
-    if not ok:
+    if not ok and state != "ai_unchecked":             # a person's look, with the course's approval
         why.append("not reviewed (walk review %s)" % state)
     return "; ".join(why)
 

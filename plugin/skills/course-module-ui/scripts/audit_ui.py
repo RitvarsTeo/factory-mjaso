@@ -36,6 +36,7 @@ HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA = re.compile(r"\brgba?\([^)]*\)")
 DECL = re.compile(r"(--[a-z][\w-]*)\s*:\s*([^;]+);")
 ROOT = re.compile(r":root\s*\{(.*?)\}", re.S)
+HOST = re.compile(r":host\s*\{[^}]*\}")
 DECL_ANY = re.compile(r"([a-zA-Z-]+)\s*:\s*([^;{}]+);")
 CONTENT_PROPS = {"fill", "stroke", "stop-color", "flood-color"}
 FOLLOWS = re.compile(r"^var\(\s*(--[a-z][\w-]*)")
@@ -72,8 +73,10 @@ def mask_comments(css):
 
 
 def strip_root(css):
-    """Everything except the :root block, so declarations there are not flagged."""
-    return ROOT.sub("", mask_comments(css))
+    """Everything except the :root block, so declarations there are not flagged; a sheet of a closed frame (gb_play.css)
+    names its things' colours on :host, and only the names there are let through."""
+    css = ROOT.sub("", mask_comments(css))
+    return HOST.sub(lambda m: DECL.sub("", m.group(0)) if ";" in m.group(0) else m.group(0), css)
 
 
 def audit(path, canon, aliases):

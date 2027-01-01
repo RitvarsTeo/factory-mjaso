@@ -24,6 +24,7 @@ WHAT IT WRITES
           M04_A01_<title>_PREBRIEF.pdf / .docx    page each: the pre-brief card read aloud before the run, the debrief card
           M04_A01_<title>_DEBRIEF.pdf / .docx     with the observation card under it, and for a recorded run the
           M05_A01_<title>_ASSESSMENT.pdf / .docx  assessment form, one per candidate
+          M05_A01_<title>_CARDS.pdf / .docx       the cards and sheets the activity hands out (activity_cards.py)
       practical-kit\\EMPLOYER_SHEET_<course>.pdf / .docx   one page for the company: what the trainee can now do, what decays
                                                   fastest, an on-board drill at 1-3 months, what to watch for
       day-sheets\\Day_1_<title>.html / .pdf / .docx   (2.129.0, day_sheets.py) what is done on the day, in order, with
@@ -63,6 +64,7 @@ Exit 0 built; 1 built, with problems to fix; 2 nothing built.
 from __future__ import annotations
 
 import argparse
+import base64
 import concurrent.futures
 import hashlib
 import html
@@ -81,6 +83,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "..", "scripts"))
+import activity_cards  # noqa: E402
 import answer_key as ak  # noqa: E402
 import compile_module as cm  # noqa: E402
 import content_script as cs  # noqa: E402
@@ -94,7 +97,7 @@ RECORD = "additional_materials.json"
 COURSE_PLAN = os.path.join("_course_shell", "advanced_course_plan.html")
 MODULE_PLAN = os.path.join("instructor", "advanced_module_plan.html")
 SIM_WORDS = re.compile(r"simulat|симулят|тренаж", re.I)
-EQUIPMENT_WORDS = re.compile(r"\b(?:rig|bench|detectors?|meters?|apparatus|instruments?|equipment|facility|monitor|"
+EQUIPMENT_WORDS = re.compile(r"\b(?:rig|bench|detectors?|meters?|apparatus|instruments?|facility|monitor|"
                              r"tripod|stretcher|resuscitator|extinguisher|hoses?|iekārt\w*|aprīkojum\w*|mērinstrument\w*|"
                              r"оборудован\w*|прибор\w*|стенд\w*)\b", re.I)
 OPTION_MECHS = ("single_choice", "multi_select", "read_instrument", "choose_and_justify", "investigate")
@@ -143,6 +146,7 @@ W = {
     "mark_final": "One point per question. Pass mark {p} %: {need} of {total} right = PASSED.",
     "mark_room": "The instructor checks each step at the station before the next one starts.",
     "team_v": "teams of {size}; roles: {roles}", "trainee_card": "Trainee card", "no_answers": "No answers on this card.",
+    "print_h": "Print before the class",
     "sign": "Trainee: ______________________   Instructor: ______________________   Date: ____________",
     # the index
     "index": "Additional materials", "index_sub": "{course} - every document beside the tablets",
@@ -152,8 +156,8 @@ W = {
     "i_sim": "Simulator and equipment exercises to print, by day", "i_none": "This course has no simulator or equipment exercise.",
     "i_plans": "On the instructor's tablet: the course plan (_course_shell) and each module's step-by-step plan (instructor)",
     # the practical kit (L68)
-    "i_kit": "Practical kit - pre-brief, debrief and observation cards, assessment forms, by day; the employer sheet",
-    "i_kit_none": "No practical kit: the course's instructor_led.json names no practical, or is not approved.",
+    "i_kit": "Practical kit - pre-brief, debrief and observation cards, assessment forms, the cards an activity hands out, by day; the employer sheet",
+    "i_kit_none": "No practical kit: the course's instructor_led.json names no practical.",
     "prebrief": "Pre-brief card", "prebrief_sub": "{code} - read aloud before the run, {m} min",
     "objective": "Objective", "p_or_r": "Practice or recorded", "practice_v": "Today is practice. Nothing is marked.",
     "recorded_v": "This run is recorded on the assessment form. Changed condition: {c}.", "roles": "Roles",
@@ -219,7 +223,7 @@ WRITER = sha_file(os.path.abspath(__file__))          # this tool's own code - p
 
 # ------------------------------------------------------------------ what the course is
 def approved(script):
-    return script.get("status") == "approved" and script.get("approved_hash") == cs.content_hash(script)
+    return cs.cleared(script)
 
 
 def sub_ilo_texts(course, arch, no_en=None):
@@ -409,6 +413,13 @@ def to_html(title, blocks, lang="en", screen=False):
     if screen:
         o.append('<meta name="gb-standalone" content="viewer">')
     o += ["<style>%s</style>" % (CSS + (SCREEN_CSS if screen else PAPER_CSS)), "</head>", "<body>", '<div class="wrap">']
+    o += html_blocks(blocks)
+    o += ["</div>", "</body>", "</html>", ""]
+    return "\n".join(o)
+
+
+def html_blocks(blocks):
+    o = []
     for b in blocks:
         k = b[0]
         if k in ("h1", "h2", "h3"):
@@ -428,8 +439,16 @@ def to_html(title, blocks, lang="en", screen=False):
         elif k == "table":
             o.append('<table class="grid"><tr>%s</tr>%s</table>' % ("".join("<th>%s</th>" % e(h) for h in b[1]), "".join(
                 "<tr>%s</tr>" % "".join("<td>%s</td>" % inline_html(c) for c in r) for r in b[2])))
-    o += ["</div>", "</body>", "</html>", ""]
-    return "\n".join(o)
+        elif k == "page":
+            o.append('<div class="newpage"></div>')
+        elif k == "picture":
+            o.append('<img class="pic" alt="" src="data:image/jpeg;base64,%s">' % b[1]["b64"])
+        elif k == "lines":
+            o += ['<p class="line"><span>%s</span></p>' % e(x) for x in b[1]]
+        elif k == "cards":
+            o.append('<div class="cut">%s</div>' % "".join('<div class="piece"><h3>%s</h3>%s<p class="small">%s</p></div>' % (
+                e(c["title"]), "\n".join(html_blocks(c["blocks"])), e(c["foot"])) for c in b[1]))
+    return o
 
 
 def _runs(text, size=None):
@@ -469,8 +488,49 @@ def _table(rows, widths, head=True):
                         for i, r in enumerate(rows))))
 
 
+def _picture(p, media, width):
+    """a picture in a Word page, at most `width` twentieths of a point wide and half a page high"""
+    media.append(p["b64"])
+    n, k = len(media), 635                    # EMU in a twentieth of a point
+    cx = min(width * k, int(7000 * k * p["w"] / p["h"]))
+    size = 'cx="%d" cy="%d"' % (cx, cx * p["h"] // p["w"])
+    a, pic = "http://schemas.openxmlformats.org/drawingml/2006/main", "http://schemas.openxmlformats.org/drawingml/2006/picture"
+    return ('<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
+            '<wp:extent {s}/><wp:docPr id="{n}" name="Picture {n}"/><a:graphic xmlns:a="{a}"><a:graphicData uri="{pic}">'
+            '<pic:pic xmlns:pic="{pic}"><pic:nvPicPr><pic:cNvPr id="{n}" name="Picture {n}"/><pic:cNvPicPr/></pic:nvPicPr>'
+            '<pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rIdP{n}"/>'
+            '<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext {s}/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline>'
+            '</w:drawing></w:r></w:p>').format(s=size, n=n, a=a, pic=pic)
+
+
+def _cut_cards(cards, media, full):
+    """the cards two in a row, dashed lines to cut along"""
+    half = full // 2
+    borders = "".join('<w:%s w:val="dashed" w:sz="6" w:space="0" w:color="7A8794"/>' % s
+                      for s in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    cells = ['<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/></w:tcPr>%s</w:tc>' % (half, "" if c is None else _p(c["title"], style="Heading2")
+             + _body(c["blocks"], media, half - 400)[0] + _p(c["foot"], size=16)) for c in cards + [None] * (len(cards) % 2)]
+    cells = [x.replace("</w:tcPr></w:tc>", "</w:tcPr><w:p/></w:tc>") for x in cells]
+    return ('<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>%s</w:tblBorders><w:tblCellMar><w:left w:w="160" w:type="dxa"/>'
+            '<w:right w:w="160" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>%s</w:tblGrid>%s</w:tbl><w:p/>' % (
+                borders, '<w:gridCol w:w="%d"/>' % half * 2, "".join(
+                    '<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="3400" w:hRule="atLeast"/></w:trPr>%s</w:tr>' % "".join(cells[i:i + 2])
+                    for i in range(0, len(cells), 2))))
+
+
 def to_docx(blocks, out):
-    body, full, ols = [], 9638, 0             # A4 less 2 cm margins, in twentieths of a point
+    media = []
+    body, ols = _body(blocks, media, 9638)    # A4 less 2 cm margins, in twentieths of a point
+    doc = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="%s"><w:body>%s'
+           '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" '
+           'w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>' % (cs.W, body))
+    write_docx(doc, out, ols, media)
+
+
+def _body(blocks, media, full):
+    """(the blocks as Word's own XML, how many numbered lists they hold); their pictures are added to media"""
+    body, ols = [], 0
     for b in blocks:
         k = b[0]
         if k in ("h1", "h2", "h3"):
@@ -486,13 +546,18 @@ def to_docx(blocks, out):
             n = len(b[1])
             widths = b[3] if len(b) > 3 else [full // n] * n if n != 4 else [700, 2600, 2400, full - 5700]
             body.append(_table([b[1]] + list(b[2]), widths))
-    doc = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="%s"><w:body>%s'
-           '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" '
-           'w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>' % (cs.W, "".join(body)))
-    write_docx(doc, out, ols)
+        elif k == "page":
+            body.append('<w:p><w:r><w:br w:type="page"/></w:r></w:p>')
+        elif k == "picture":
+            body.append(_picture(b[1], media, full))
+        elif k == "lines":
+            body += [_p("%s %s" % (x, "_" * max(12, full // 115 - len(x)))) for x in b[1]]
+        elif k == "cards":
+            body.append(_cut_cards(b[1], media, full))
+    return "".join(body), ols
 
 
-def write_docx(doc, out, ols=1):
+def write_docx(doc, out, ols=1, media=()):
     """content_script's Word package, with bullets, numbered lists that each start at 1 and a second heading"""
     W_ = cs.W
     styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="%s">'
@@ -510,6 +575,7 @@ def write_docx(doc, out, ols=1):
                      '</w:lvlOverride></w:num>' % (2 + i) for i in range(max(1, ols)))))
     ct = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
           '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+          '<Default Extension="jpg" ContentType="image/jpeg"/>'
           '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
           '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
           '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>')
@@ -517,15 +583,19 @@ def write_docx(doc, out, ols=1):
             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
     drels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
              '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-             '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>')
+             '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>%s</Relationships>' % "".join(
+                 '<Relationship Id="rIdP%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+                 'Target="media/p%d.jpg"/>' % (n, n) for n in range(1, len(media) + 1)))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in (("[Content_Types].xml", ct), ("_rels/.rels", rels), ("word/document.xml", doc),
                            ("word/styles.xml", styles), ("word/numbering.xml", numbering), ("word/_rels/document.xml.rels", drels)):
             z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+        for n, b64 in enumerate(media, 1):
+            z.writestr(zipfile.ZipInfo("word/media/p%d.jpg" % n, (2026, 1, 1, 0, 0, 0)), base64.b64decode(b64))
 
 
-CSS = ("*{box-sizing:border-box}body{margin:0;background:#fff;color:#011111;font:15px/1.5 Raleway,'Segoe UI',Calibri,Arial,"
+CSS = ("*{box-sizing:border-box}body{margin:0;background:#fff;color:#011111;font:15px/1.5 Inter,'Segoe UI',Calibri,Arial,"
        "sans-serif}.wrap{max-width:960px;margin:0 auto;padding:18px 18px 48px}h1{color:#0A2463;font-size:26px;margin:0 0 6px}"
        "h2{color:#0A2463;font-size:20px;margin:26px 0 8px;border-bottom:2px solid #53A7DB;padding-bottom:4px}"
        "h3{color:#415C8F;font-size:16.5px;margin:18px 0 6px}p{margin:0 0 8px}ul,ol{margin:0 0 10px;padding-left:1.3em}"
@@ -533,7 +603,11 @@ CSS = ("*{box-sizing:border-box}body{margin:0;background:#fff;color:#011111;font
        "th,td{border:1px solid #D3DBE5;padding:6px 8px;text-align:left;vertical-align:top}th{background:#E6F5FE;color:#0A2463}"
        "table.facts th{width:28%}.card{border:1px solid #53A7DB;border-radius:10px;"
        "padding:10px 14px;margin:0 0 12px}.card.task{border-color:#E9A51E}.card.room{border-color:#12805A}"
-       ".card h3{margin-top:0}")
+       ".card h3{margin-top:0}.newpage{break-after:page}.pic{display:block;max-width:100%;max-height:120mm;margin:0 0 10px}"
+       ".line{display:flex;margin:0 0 6px;min-height:26px;align-items:flex-end}.line::after{content:'';flex:1;border-bottom:1px solid #7A8794}"
+       ".line span:not(:empty){margin-right:8px}.cut{display:grid;grid-template-columns:1fr 1fr;padding-right:1px}"
+       ".piece{border:1px dashed #7A8794;margin:0 -1px -1px 0;padding:12px 14px;min-height:62mm;break-inside:avoid;display:flex;"
+       "flex-direction:column}.piece h3{margin-top:0}.piece .pic{max-height:60mm}.piece>.small{margin:auto 0 0}")
 SCREEN_CSS = "body{font-size:17px}th,td{font-size:16px}"
 PAPER_CSS = "@page{size:A4;margin:16mm}@media print{.wrap{max-width:none;padding:0}h2,h3{break-after:avoid}tr,li{break-inside:avoid}}"
 
@@ -649,6 +723,7 @@ def module_plan(m, days, subs, v):
         p = t.get("practical") or {}
         if p:
             prep.append("%s: %s%s" % (t["code"], p.get("equipment") or "", (" - " + p["place"]) if p.get("place") else ""))
+        prep += ["%s: %s" % (t["code"], x) for x in t.get("cards") or []]
     codes = [t["code"] for t in m["tasks"] if t["where"] == "tablet"]
     if codes:
         prep.append(w["tablets"].format(codes=", ".join(codes)))
@@ -751,6 +826,8 @@ def task_paper(m, t, course_title, subs, trainee=False):
         return blocks + [("small", w["no_answers"]), ("p", w["sign"])]
     notes = [x[2:].strip() for x in cs.note_lines(t["slide"].get("notes"))]
     blocks.append(("h2", w["instructor_h"]))
+    if t.get("cards"):
+        blocks += [("h3", w["print_h"]), ("ul", t["cards"])]
     if notes:
         blocks += [("h3", w["notes"]), ("ul", notes)]
     if t["kind"] == "final":
@@ -763,13 +840,10 @@ def task_paper(m, t, course_title, subs, trainee=False):
 
 # ------------------------------------------------------------------ the practical kit (L68)
 def kit(course, title, mods, days, root, probs):
-    """the pre-brief, debrief and observation cards and the assessment forms of every practical the approved
+    """the pre-brief, debrief and observation cards and the assessment forms of every practical
     instructor_led.json names, by day, and the employer sheet - [(path, kind, payload)]"""
     data = il.load(course)
     if not data:
-        return []
-    if not il.approved(data):
-        probs.append("instructor_led.json is not approved - the practical kit (cards, assessment forms, employer sheet) waits for it")
         return []
     pracs = data.get("practicals") or {}
     out = []
@@ -908,6 +982,10 @@ def plan(course, infos, title, probs):
     for m in mods:
         m["hour"] = float(prog.get("academic_hour_min") or 45)
         m["tasks"] = tasks_of(m, sheet)
+        for t in m["tasks"]:
+            t["cards"] = activity_cards.to_print(activity_cards.of(activity_cards.load(course, m["mid"]), t["slide"]["id"]), t["stem"])
+    if activity_cards.asked_of(course):
+        probs += activity_cards.problems(course)
     final = sum(float(x.get("hours") or 0) for x in plan_j.get("outside_modules") or []) * float(prog.get("academic_hour_min") or 45)
     days = days_of(mods, prog, sheet, final, probs) if mods else []
     v = cm.plugin_version()
@@ -934,6 +1012,17 @@ def plan(course, infos, title, probs):
                 out.append((os.path.join(dd, t["stem"] + "_TRAINEE.docx"), "docx", card))
                 out.append((os.path.join(dd, t["stem"] + "_INSTRUCTOR.pdf"), "pdf", to_html("%s %s - %s" % (m["mid"], t["code"], t["title"]), doc)))
     out += kit(course, title, mods, days, root, probs)
+    for m in mods:
+        for t in m["tasks"]:
+            if t["cards"]:
+                out += activity_cards.files(course, m["mid"], t["code"], t["stem"], t["slide"]["id"], os.path.join(
+                    root, "practical-kit", "Day_%d" % day_of(days, m, t["start"]), t["stem"]), to_html)
+    for s in (dict(il.scripts(course)).get("FINAL") or {}).get("screens") or []:       # the final's activities, on the last day
+        if s.get("kind") == "activity":
+            sid = str(s["id"]).upper()
+            stem = "FINAL_%s_%s" % (sid, cm.slug(s.get("title") or sid))
+            out += activity_cards.files(course, "FINAL", sid, stem, s["id"], os.path.join(
+                root, "practical-kit", "Day_%d" % (len(days) or 1), stem), to_html)
     # 2.129.0 - the day sheets and the course on one page (course lead Aigars Kluga, 2026-11-12): what is done each day,
     # in order, no clock times - from the same day split as the ACP above
     import day_sheets as ds                           # here, not at the top: it imports this file

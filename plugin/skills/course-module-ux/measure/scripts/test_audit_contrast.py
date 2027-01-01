@@ -78,6 +78,11 @@ def main():
         check("each finding names its ground, light or dark",
               c.get("grounds") == ["light=light", "drawing=light", "dark=dark"], c.get("grounds"))
 
+        o = run(exe, prof, FIX / "deck_contrast_landing.html") or {}
+        check("a deck of one slide on the light ground, measured while the start card still fades out over it (College M10 "
+              "written test), is not judged against the card's Navy",
+              o.get("verdict") == "PASS" and o.get("slides") == 1 and o.get("low") == [], o)
+
         p = run(exe, prof, FIX / "drawing_contrast_parts.html") or {}
         check("a drawing's parts (2.150.1): a pictogram is judged as one object by its body and an all-pale one is found; a "
               "device in two layers is one picture; a white sheen is light, not a mark; an outline round dark oil is seen against "
@@ -110,6 +115,12 @@ def main():
                   and "label | meaning" in k["s24"]["finding"] and k["s24"]["cover"] < 0.45
                   and (k.get("table") or {}).get("finding", 1) is None and (k.get("worked") or {}).get("finding", 1) is None
                   and k.get("task") is None and k.get("plain") is None, k)
+            check("%s: a section slide (a big photograph, a title, a few words) is not asked to fill 55 %% of its column, and "
+                  "a stepping slide is not judged before its last stop" % size.replace(",", " x "),
+                  (k.get("section") or {}).get("finding", 1) is None and k.get("early") is None, k)
+            check("%s: a handful of longer lines is judged against 45 %%, short lines against 40 %%, any other slide 55 %%" % size.replace(",", " x "),
+                  (k.get("few") or {}).get("need") == 0.45 and (k.get("s24") or {}).get("need") == 0.4
+                  and (k.get("worked") or {}).get("need") in (0.4, 0.45, 0.55), k)
     finally:
         shutil.rmtree(prof, ignore_errors=True)
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))

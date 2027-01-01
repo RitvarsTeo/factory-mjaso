@@ -13,9 +13,11 @@ Every check RUNS the behaviour on a fixture course (a deck with a stylesheet, a 
     again) after its sheet was made, is refused; "ok" must be true or false; a verdict that stands is not replaced;
     the builder's and the fixer's own signature and a missing --built-by are refused;
   * verify wants every slide of the deck reviewed - also one the walk never reached;
-  * two rounds at most: a third sign is refused (exit 3), also after the failing slide was renamed; accept (the operator,
-    with a reason, recorded with how it was run) lets the module pass and is void once the slide changes; reopen starts the
-    rounds again and lets the open slides be reviewed as they are;
+  * two rounds a unit at most: a unit still failing after its second is refused (exit 3) and no other is; accept (the
+    operator, with a reason, recorded with how it was run) lets the module pass and is void once the slide changes; reopen
+    starts the open units' rounds again and lets them be reviewed as they are;
+  * a design change nobody can see (stylesheet, engine; the walked pictures the same as those signed) keeps the verdicts,
+    recorded; never for changed words, notes or pictures, an open fail or a picture that was not kept;
   * the final assessment is FINAL whether asked for by name or by its folder's number;
   * a review signed before the fingerprints stands for its deck and no other; a walk with no fingerprints is refused;
   * the gates: fix.py check --kind walk, course_portal upload (what stops it, and the accepted fails it shows);
@@ -74,20 +76,24 @@ def add_module(course, n, text=DECK):
     return deck
 
 
-def walk(course, module=1, skip=()):
+def walk(course, module=1, skip=(), marks=None, stops_a_slide=None, size=(480, 300)):
     """what the build's fit walk leaves (fit_gate.py --walk-dir): three stops a slide, and walk.json with each slide's
-    fingerprint as the walk began"""
-    from PIL import Image
+    fingerprint as the walk began. marks: {(slide, stop): [(x, y, w, h, colour)]} painted on that stop's picture;
+    stops_a_slide: {slide: another number of stops}"""
+    from PIL import Image, ImageDraw
     wdir = wr.walk_dir(course, module)
     os.makedirs(wdir, exist_ok=True)
     stamp = wr.walk_stamp(wr.deck_file(course, module))
     stops = []
     for i, sid in enumerate(stamp["fingerprints"], 1):
-        for k in (1, 2, 3):
+        for k in range(1, (stops_a_slide or {}).get(sid, 3) + 1):
             if sid in skip:
                 continue
             fname = "%s_k%d.png" % (sid, k)
-            Image.new("RGB", (480, 300), (30 * i, 60 * k, 120)).save(os.path.join(wdir, fname))
+            im = Image.new("RGB", size, (30 * i, 60 * k, 120))
+            for x, y, w, h, colour in (marks or {}).get((sid, k), []):
+                ImageDraw.Draw(im).rectangle([x, y, x + w - 1, y + h - 1], fill=colour)
+            im.save(os.path.join(wdir, fname))
             stops.append({"slide": sid, "k": k, "file": fname, "title": "Slide %d" % i, "lit": ["Line %d" % k],
                           "ask": [], "reveal": ["The answer"] if k == 3 else [], "fig": ":1:2"})
     Path(wdir, "walk.json").write_text(json.dumps(dict({"viewport": "1280x800", "stops": stops}, **stamp)), encoding="utf-8")
@@ -166,7 +172,7 @@ def first_part(tmp):
                                    "4. A trainee would know", "5. The drawing has a reason", "6. The answer / reveal")), brief[:600])
     check("... with the two points the sheet review used to carry for the deck: nothing of the factory's on screen, and the "
           "picture is the thing the words name", "7. Nothing on screen is the factory's" in brief and "8. The picture is the thing the words name" in brief
-          and "a seafarer would not call it wrong" in brief and len(wr.RUBRIC) == 8)
+          and "someone who does this work would not call it wrong" in brief and len(wr.RUBRIC) == 8)
     check("... and it tells the reviewer a builder never signs its own walk", "a builder never signs its own walk" in brief)
     seen = json.loads(Path(wr.manifest_file(course, 1)).read_text(encoding="utf-8"))["slides"]
     now = wr.fingerprints(str(deck))[1]
@@ -383,10 +389,10 @@ def rounds_part(tmp):
     rebuilt(course, deck, DECK.replace("Four", "Four, fixed once"))
     wr.sign(course, 1, reviewer(tmp, {"s04": "stop 3: the axis has no bars yet"}))
     rebuilt(course, deck, DECK.replace("Four", "Four, fixed twice").replace("id=\"s04\"", "id=\"s09\""))
-    before = raw(course)
     rc, lines = wr.sign(course, 1, reviewer(tmp, {"s09": True}))
-    check("a failing slide renamed after the last round is still a third round: refused, the old fail named",
-          rc == 3 and "s04 (no longer in the deck)" in lines[0] and raw(course) == before, (rc, lines))
+    got = signed(course)
+    check("a slide under a new name is a new unit: its first round; the old verdict leaves for the history",
+          rc == 0 and got["slides"]["s09"]["round"] == 1 and [h["slide"] for h in got["history"]] == ["s04"], (rc, lines))
 
     course, deck = fixture(tmp, "removed")
     wr.prepare(course, 1)
@@ -394,8 +400,8 @@ def rounds_part(tmp):
     rc0, lines0 = rebuilt(course, deck, DECK.replace("<section class=\"slide\" id=\"s04\">Four</section>", ""))
     rc, lines = wr.sign(course, 1, reviewer(tmp, {k: True for k in ALL if k != "s04"}))
     got = signed(course)
-    check("a failing slide removed as the fix: the others are reviewed in round 2, its verdict leaves the slides for the history",
-          rc0 == 0 and "4 contact sheet(s)" in lines0[0] and rc == 0 and got["rounds"] == 2 and "s04" not in got["slides"]
+    check("a failing slide removed as the fix: the others are reviewed in their own first round, its verdict leaves for the history",
+          rc0 == 0 and "4 contact sheet(s)" in lines0[0] and rc == 0 and got["rounds"] == 1 and "s04" not in got["slides"]
           and [h["slide"] for h in got["history"]] == ["s04"] and wr.verify(course, 1)[0], (rc, lines, got.get("history")))
 
     course, deck = fixture(tmp, "reopen")
@@ -420,6 +426,161 @@ def rounds_part(tmp):
     got = signed(course)
     check("... the fix after it is round 2, and the reopening stays on record", rc == 0 and got["rounds"] == 2 and len(got["reopened"]) == 1
           and wr.verify(course, 1)[0], (rc, lines))
+
+
+def unit_rounds_part(tmp):
+    """two rounds a unit, not a module"""
+    print("\n-- rounds are a unit's own")
+    course, deck = fixture(tmp, "unitrounds")
+    wr.prepare(course, 1)
+    wr.sign(course, 1, reviewer(tmp, ONE_FAIL), BUILDER)
+    both = DECK.replace("Two", "Two, new").replace("Four", "Four, fixed once")
+    rebuilt(course, deck, both)
+    rc, lines = wr.sign(course, 1, reviewer(tmp, {"s02": True, "s04": "stop 3: still empty"}))
+    got = signed(course)["slides"]
+    check("a unit judged again after its open fail is in round 2; one changed since a clean verdict starts at round 1",
+          got["s04"]["round"] == 2 and got["s02"]["round"] == 1, (lines, got))
+    third = both.replace("Three", "Three, new")
+    rebuilt(course, deck, third)
+    rc, lines = wr.sign(course, 1, reviewer(tmp, {"s03": "stop 2: the label is cut"}))
+    got = signed(course)["slides"]
+    check("a slide changed after another had its last round is still reviewed: its own first round, one more review of it",
+          rc == 1 and got["s03"]["round"] == 1 and "fix s03," in lines[0] and "last round for s04" in lines[0], (rc, lines))
+    ok, kind, msg = wr.verify(course, 1)
+    check("... verify says which had its last round and which can still be fixed",
+          "no third on s04" in msg and "fix s03," in msg, msg)
+    rebuilt(course, deck, third.replace("Four, fixed once", "Four, fixed twice"))
+    before = raw(course)
+    rc, lines = wr.sign(course, 1, reviewer(tmp, {"s04": True}))
+    check("... and the unit still failing after its second round is refused", rc == 3 and "s04" in lines[0]
+          and raw(course) == before, (rc, lines))
+
+    # a review from before: the module's number only
+    course, deck = fixture(tmp, "oldrounds")
+    wr.prepare(course, 1)
+    wr.sign(course, 1, reviewer(tmp, ONE_FAIL), BUILDER)
+    old = signed(course)
+    old.pop("per_unit", None)
+    old["rounds"] = 2
+    Path(wr.review_file(course, 1)).write_text(json.dumps(old), encoding="utf-8")
+    rebuilt(course, deck, DECK.replace("Two", "Two, new").replace("Four", "Four, fixed"))
+    before = raw(course)
+    rc, lines = wr.sign(course, 1, reviewer(tmp, {"s04": True}))
+    check("an older review loads: the module's number is each open unit's", rc == 3 and raw(course) == before, (rc, lines))
+    rc, lines = wr.sign(course, 1, reviewer(tmp, {"s02": True}))
+    got = signed(course)
+    check("... and its other units are reviewed in their own rounds; the file now counts per unit",
+          rc == 1 and got["per_unit"] and got["slides"]["s02"]["round"] == 1 and got["slides"]["s04"]["round"] == 2, (rc, lines))
+
+
+def restyle(deck, css, module=1, **how):
+    """a factory update: the module's stylesheet changes and the build walks the deck again"""
+    (deck.parent.parent / "assets" / "deck.css").write_text(css, encoding="utf-8")
+    course = str(deck.parents[3])
+    walk(course, module, **how)
+    return course
+
+
+def signed_fixture(tmp, name, slides=ALL):
+    course, deck = fixture(tmp, name)
+    wr.prepare(course, 1)
+    wr.sign(course, 1, reviewer(tmp, slides), BUILDER)
+    return course, deck
+
+
+def carry_part(tmp):
+    """a design change that changes nothing on screen keeps the verdicts"""
+    print("\n-- a verdict is carried over a design change nobody can see")
+    course, deck = signed_fixture(tmp, "carry")
+    was = signed(course)["slides"]["s01"]
+    kept = os.listdir(wr.signed_dir(course, 1))
+    check("sign keeps a copy of every stop's picture, in the course's _build folder", len(was.get("pictures") or []) == 3
+          and set(was["pictures"]) <= set(kept) and len(kept) == 15, (was, kept))
+    size = sum(os.path.getsize(os.path.join(wr.signed_dir(course, 1), f)) for f in kept)
+    png = sum(os.path.getsize(os.path.join(wr.walk_dir(course, 1), "s%02d_k%d.png" % (i, k))) for i in range(1, 6) for k in (1, 2, 3))
+    check("... smaller than the walk's own", size < png, (size, png))
+    (deck.parent.parent / "assets" / "deck.css").write_text(".slide{color:navy} /* tidied */", encoding="utf-8")
+    ok, kind, msg = wr.verify(course, 1)
+    check("a stylesheet changed and not yet walked: stale, as ever", not ok and kind == "stale", msg)
+    restyle(deck, ".slide{color:navy} .new{}")
+    ok, kind, msg = wr.verify(course, 1)
+    got = signed(course)["slides"]["s01"]
+    record = (got.get("carried") or [{}])[-1]
+    check("walked again with the same pictures: every verdict stands", ok, msg)
+    check("... recorded on it: from which fingerprint to which, and how it was compared",
+          record.get("from") == was["fingerprint"] and record.get("to") == got["fingerprint"] != was["fingerprint"]
+          and record.get("to") == wr.fingerprints(str(deck))[1]["s01"] and "picture(s)" in record.get("how", "")
+          and record.get("date"), got)
+    rc, lines = wr.prepare(course, 1, stale_only=True)
+    check("... and there is nothing to review", rc == 0 and "nothing to review" in lines[0], lines)
+
+    area = 480 * 300
+    few, many = int(wr.SAME_SHARE * area), int(wr.SAME_SHARE * area) * 2 + 3
+    base = (30 * 2, 60 * 2, 120)
+    course, deck = signed_fixture(tmp, "carry-px")
+    restyle(deck, ".a{}", marks={("s02", 2): [(0, 0, 300, 300, tuple(c + wr.SAME_LEVELS for c in base))],
+                                 ("s03", 1): [(0, 0, few, 1, (255, 255, 255))] if few else [],
+                                 ("s04", 3): [(0, 0, many, 1, (255, 255, 255))]})
+    check("anti-aliasing (a colour within the tolerance, a pixel or two beyond it) is the same; more pixels than that "
+          "are not: that slide alone is stale", wr.to_review(course, 1) == ["s04"], wr.to_review(course, 1))
+    course, deck = signed_fixture(tmp, "carry-stops")
+    restyle(deck, ".a{}", stops_a_slide={"s02": 2, "s03": 4})
+    check("another number of stops is not the same", wr.to_review(course, 1) == ["s02", "s03"], wr.to_review(course, 1))
+    course, deck = signed_fixture(tmp, "carry-size")
+    restyle(deck, ".a{}", size=(481, 300))
+    check("another picture size is not the same", len(wr.to_review(course, 1)) == 5, wr.to_review(course, 1))
+
+    # what a unit says is never carried, however it looks
+    course, deck = signed_fixture(tmp, "carry-words")
+    deck.write_text(DECK.replace("Two", "Twice").replace("id=\"s04\"", "id=\"s04\" data-cue=\"Say: something else\""),
+                    encoding="utf-8")
+    walk(course)
+    check("words or speaker notes changed: stale though the pictures are the same", wr.to_review(course, 1) == ["s02", "s04"],
+          wr.to_review(course, 1))
+    course, deck = signed_fixture(tmp, "carry-data")
+    Path(deck.parent.parent, "assets", "answers.json").write_text("{\"s01\": 2}", encoding="utf-8")
+    walk(course)
+    check("a data file of assets\\ (not design, not an engine) changed: nothing is carried",
+          len(wr.to_review(course, 1)) == 5, wr.to_review(course, 1))
+    course, deck = signed_fixture(tmp, "carry-photo")
+    Path(deck.parent.parent, "assets", "img", "p3.jpg").write_bytes(b"another photograph")
+    restyle(deck, ".a{}")
+    check("a replaced photograph is not carried, the others are", wr.to_review(course, 1) == ["s03"], wr.to_review(course, 1))
+
+    course, deck = signed_fixture(tmp, "carry-fail", ONE_FAIL)
+    restyle(deck, ".a{}")
+    check("a unit with an open fail is never carried", wr.to_review(course, 1) == ["s04"], wr.to_review(course, 1))
+    course, deck = signed_fixture(tmp, "carry-accept", ONE_FAIL)
+    wr.accept(course, 1, OPERATOR, "fine")
+    restyle(deck, ".a{}")
+    check("an accepted one looks as the operator saw it: carried, still listed as accepted",
+          wr.verify(course, 1)[0] and len(wr.accepted(course, 1)) == 1, wr.verify(course, 1))
+    course, deck = signed_fixture(tmp, "carry-lost")
+    shutil.rmtree(wr.signed_dir(course, 1))
+    restyle(deck, ".a{}")
+    check("no kept picture: stale", len(wr.to_review(course, 1)) == 5, wr.to_review(course, 1))
+    course, deck = signed_fixture(tmp, "carry-drift")
+    step = tuple(c + wr.SAME_LEVELS - 4 for c in base)
+    restyle(deck, ".a{}", marks={("s02", 2): [(0, 0, 300, 300, step)]})
+    first = wr.to_review(course, 1)
+    restyle(deck, ".b{}", marks={("s02", 2): [(0, 0, 300, 300, tuple(c + wr.SAME_LEVELS - 4 for c in step))]})
+    check("small changes do not add up unseen: each is compared with the pictures the reviewer saw",
+          first == [] and wr.to_review(course, 1) == ["s02"], (first, wr.to_review(course, 1)))
+
+    # task pages load the stylesheet too
+    course, deck = fixture(tmp, "carry-tasks")
+    mdir = add_tasks(course)
+    walk_pages(course)
+    wr.prepare(course, 1)
+    wr.sign(course, 1, reviewer(tmp, dict(ALL, **{u: True for u in UNITS})), BUILDER)
+    restyle(deck, ".a{}")
+    walk_pages(course)
+    ok, kind, msg = wr.verify(course, 1)
+    check("task pages are carried the same way", ok, msg)
+    Path(mdir, "tasks", "check.html").write_text(task_html("check", "Another question?"), encoding="utf-8")
+    walk_pages(course)
+    check("... never one whose words changed", sorted(wr.to_review(course, 1)) == ["check.q1", "check.q2", "check.result"],
+          wr.to_review(course, 1))
 
 
 def older_part(tmp):
@@ -572,6 +733,34 @@ def fix_check(course, module, slides):
     with contextlib.redirect_stdout(buf):
         code = fix.cmd_check(course, "walk", module, slides)
     return code, buf.getvalue()
+
+
+def bench_part(tmp):
+    """a practical's bench sheet has no graded question: the walk shoots only its screens, and it is judged on them
+    (SCMA College: every module with bench pages stayed 'incomplete' for ever)"""
+    print("\n-- a bench page")
+    from PIL import Image
+    course, deck = fixture(tmp, "bench")
+    add_tasks(course, pages=("bench1_measure",))
+    wdir = wr.stamp_tasks(course, 1)
+    stamp = json.loads(Path(wdir, "tasks_stamp.json").read_text(encoding="utf-8"))["pages"]
+    pages = {}
+    for pid, e in stamp.items():
+        os.makedirs(os.path.join(wdir, "tasks", pid), exist_ok=True)
+        shots = []
+        for k, s in enumerate(("the last screen, after every answer WRONG", "the last screen, after every answer RIGHT"), 1):
+            rel = "tasks/%s/result_%d.png" % (pid, k)
+            Image.new("RGB", (480, 300), (40, 50 * k, 90)).save(os.path.join(wdir, rel))
+            shots.append({"state": s, "file": rel})
+        pages[pid] = dict(e, questions=[], ids=[], missed=[], result=shots)
+    Path(wdir, "tasks.json").write_text(json.dumps({"viewport": "1280x800", "pages": pages}), encoding="utf-8")
+    rc, lines = wr.prepare(course, 1)
+    check("prepare: a bench page gets a contact sheet of its screens, not 'no picture'",
+          rc == 0 and os.path.isfile(os.path.join(wdir, "sheets", "bench1_measure.png"))
+          and not any("has no picture" in x for x in lines), lines)
+    rc, lines = wr.sign(course, 1, reviewer(tmp, dict(ALL, bench1_measure=True)), BUILDER)
+    ok, kind, msg = wr.verify(course, 1)
+    check("... a reviewer can pass it, and the module is reviewed whole", rc == 0 and ok, (lines, kind, msg))
 
 
 def tasks_part(tmp):
@@ -884,7 +1073,7 @@ def course_path_part(tmp):
 def walk_tasks_cli_part():
     print("\n-- walk-tasks: the task walk from the command line")
     seen, real = [], wr.walk_tasks
-    wr.walk_tasks = lambda course, module: (seen.append((course, module)) or (1, "an answer graded wrongly"))
+    wr.walk_tasks = lambda course, module, every: (seen.append((course, module, every)) or (1, "an answer graded wrongly"))
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
@@ -892,7 +1081,7 @@ def walk_tasks_cli_part():
     finally:
         wr.walk_tasks = real
     check("walk_review.py walk-tasks <course> --module N walks the task pages and returns the walk's exit code",
-          seen == [("C:\\course", "3")] and rc == 1 and "an answer graded wrongly" in buf.getvalue(), (seen, rc, buf.getvalue()))
+          seen == [("C:\\course", "3", False)] and rc == 1 and "an answer graded wrongly" in buf.getvalue(), (seen, rc, buf.getvalue()))
 
 
 def visual_part(tmp):
@@ -930,6 +1119,19 @@ def visual_part(tmp):
     course3, _ = fixture(tmp, "visual3")
     wr.module_sheet(course3, 1)
     check("the builder cannot sign its own module's visual review", wr.sign_visual(course3, 1, p, BUILDER)[0] == 2)
+    fix = {"unit": "s03", "kind": "line colour", "what": "the pipe line was pale grey on white; made navy in the build sheet"}
+    Path(p).write_text(json.dumps({"reviewed_by": BUILDER, "fails": [], "fixed_by_reviewer": [fix]}), encoding="utf-8")
+    check("... not even when it says it only fixed trivial things itself", wr.sign_visual(course3, 1, p, BUILDER)[0] == 2)
+    Path(p).write_text(json.dumps({"reviewed_by": REVIEWER, "fails": [], "fixed_by_reviewer": [dict(fix, kind="words")]}), encoding="utf-8")
+    rc, lines = wr.sign_visual(course3, 1, p, BUILDER)
+    check("a reviewer's own fix of words (or the script) is refused: that goes to the builder as a fail",
+          rc == 2 and "never words" in " ".join(lines), lines)
+    Path(p).write_text(json.dumps({"reviewed_by": REVIEWER, "fails": [], "fixed_by_reviewer": [fix]}), encoding="utf-8")
+    rc, lines = wr.sign_visual(course3, 1, p, BUILDER)
+    notes = json.loads(Path(wr.build_dir(course3), "M01_visual_notes.json").read_text(encoding="utf-8"))
+    check("a trivial fix the reviewer made itself is recorded as fixed by the reviewer; it is no fail and the module signs",
+          rc == 0 and notes["fixed_by_reviewer"] == [fix] and wr.open_fails(course3, 1) == []
+          and any("fixed by the reviewer itself" in x for x in lines), (rc, lines))
 
 
 def early_part(tmp):
@@ -978,8 +1180,8 @@ def ai_part(tmp):
     Path(p).write_text(json.dumps({"reviewed_by": REVIEWER, "fails": []}), encoding="utf-8")
     rc, lines = wr.sign_visual(course, 1, p, BUILDER)
     ok, kind, msg = wr.verify(course, 1)
-    check("a clean visual review of a module with an AI picture is signed but does not pass: sign-visual says so, verify refuses",
-          rc == 1 and any("not checked by a person" in x for x in lines) and not ok and kind == "ai_unchecked" and "p3.jpg" in msg, (rc, lines, kind, msg))
+    check("a clean visual review of a module with an AI picture is signed and holds no build up; the picture waits for a person: sign-visual says so, verify too",
+          rc == 0 and any("waiting for approval" in x and "p3.jpg" in x for x in lines) and not ok and kind == "ai_unchecked" and "p3.jpg" in msg, (rc, lines, kind, msg))
     for who_ in (BUILDER, REVIEWER):
         check("the builder and the reviewer cannot check it (%s)" % who_, wr.ai_check(course, 1, who_, BUILDER)[0] == 2)
     check("a check with no name is refused", wr.ai_check(course, 1, "", BUILDER)[0] == 2)
@@ -1035,7 +1237,7 @@ def gate9_part(tmp):
     brief = Path(wr.walk_dir(course, 1), "visual_brief.md").read_text(encoding="utf-8")
     hard, notes = brief.split("## Notes", 1) if "## Notes" in brief else (brief, "")
     check("the brief: gate 9 and its items are hard-gate fails, variety and picture first among them here, not in the notes",
-          rc == 0 and "gate 9" in hard and all(k in hard for k in ("same point twice", "half empty", "obvious answer", "callouts",
+          rc == 0 and "gate 9" in hard and all(k in hard for k in ("same point twice", "half empty", "obvious answer", "answer on screen", "cannot be done", "callouts",
                                                                      "wrong subject", "**variety** (a gate", "**picture first** (a gate"))
           and "variety" not in notes and "picture first" not in notes and "words on screen" in notes and "never block" not in brief,
           brief)
@@ -1077,7 +1279,7 @@ def gate9_part(tmp):
     seen = json.loads(Path(wr.manifest_file(course, 1)).read_text(encoding="utf-8"))
     check("--all judges every unit again", len(seen["slides"]) == 7, seen)
 
-    # a changed-slides build (build_module.py) is never signed: one whole build first
+    # a script or build sheet changed since the last build that passed is never signed: one build first
     script = Path(course, "working_claude", "script", "M01.json")
     script.write_text("{}", encoding="utf-8")
     files = [str(script), str(Path(course, "working_claude", "script", "M01.build.json"))]
@@ -1088,10 +1290,16 @@ def gate9_part(tmp):
     Path(wr.build_dir(course), "M01_last.json").write_text(json.dumps({"whole_inputs": h.hexdigest()[:16], "files": files}),
                                                          encoding="utf-8")
     check("the script and the build sheet as the last whole build passed them: signable", wr.whole_build_problem(course, 1) == "")
+    import build_module
+    script.write_text('{"status": "draft", "title": "T"}', encoding="utf-8")
+    Path(wr.build_dir(course), "M01_last.json").write_text(json.dumps({"whole_inputs": build_module.files_key(files), "files": files}),
+                                                         encoding="utf-8")
+    script.write_text('{"status": "checked", "title": "T", "checked_hash": "x"}', encoding="utf-8")
+    check("... as the build itself records them, and an approval after it changes nothing", wr.whole_build_problem(course, 1) == "")
     script.write_text('{"changed": 1}', encoding="utf-8")
     rc, lines = wr.sign(course, 1, reviewer(tmp, {"s01": True}), BUILDER)
-    check("... changed since (a changed-slides build): sign is refused until one whole build",
-          rc == 2 and "--whole" in lines[0], lines)
+    check("... changed since: sign is refused until one build passes",
+          rc == 2 and "build_module.py" in lines[0], lines)
     rc, out = quiet("prepare", course, "--module", "1")
     check("prepare judges only what has no verdict for what it shows now by default (--stale no longer needed)",
           "nothing to review" in out or "contact sheet" in out, out)
@@ -1116,9 +1324,12 @@ def main():
         first_part(tmp)
         every_slide_part(tmp)
         rounds_part(tmp)
+        unit_rounds_part(tmp)
+        carry_part(tmp)
         older_part(tmp)
         gates_part(tmp)
         tasks_part(tmp)
+        bench_part(tmp)
     finally:
         os.environ.pop("CF_FIX_NO_WALK_RUN", None)
         shutil.rmtree(tmp, ignore_errors=True)

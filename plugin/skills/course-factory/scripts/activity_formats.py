@@ -44,6 +44,29 @@ for _k, _f in F["pool"].items():
 UNNAMED = dict(F["unnamed"], drafts="activity", level=3, min="", features=[])
 ORDER = list(FORMATS)
 D = F["defaults"]
+PLACE = {k: v for k, v in F["placement"].items() if not k.startswith("_")}
+
+
+def placement(key):
+    """{"place", "mechanics", ...} - where the skeleton puts a TLA the expert signed (formats "placement"), or None"""
+    return PLACE.get(key)
+
+
+def built_by(key):
+    """the formats that build a TLA: its own and its "built_as" """
+    return [key] + list((PLACE.get(key) or {}).get("built_as") or [])
+
+
+def builds(key, s):
+    """True when the screen builds the signed TLA where its placement puts it: a question in one of its mechanics (a tablet
+    TLA), else an activity or active slide in its format - a feature carried by an activity's "features" """
+    pl = PLACE.get(key) or {}
+    if s.get("kind") in ("self-check", "module-check"):
+        return pl.get("place") == "tablet" and str(s.get("mechanic") or "") in (pl.get("mechanics") or [])
+    if pl.get("place") == "tablet":
+        return False
+    feats = s.get("features") if isinstance(s.get("features"), list) else []
+    return format_of(s) in built_by(key) or key in feats
 
 
 def get(key):
@@ -147,6 +170,19 @@ def plan(rows, register=None, lang="en", experienced=False):
     return out
 
 
+def seed_signed(p, st, reg_row=None):
+    """a planned Sub-ILO (plan's row) led by the TLA the expert signed (course_gate.signed_tlas): that TLA first in its
+    picks, its "signed" kept beside them, and its task type the TLA's - unless the operator set one in the register (a row
+    the factory filled says where it came from in "_task_type_from")"""
+    if not st:
+        return p
+    p["signed"] = st
+    p["picks"] = [st["tla"]] + [k for k in p["picks"] if k != st["tla"]]
+    if p["source"] != "register" or (reg_row or {}).get("_task_type_from"):
+        p["task_type"], p["source"] = st["task_type"], "signed TLA %s" % st["tla"]
+    return p
+
+
 # ------------------------------------------------------------------ what format a written screen is
 def _signed(text):
     """the format whose longest sign word is in the text, or None"""
@@ -169,6 +205,8 @@ def format_of(s):
             return f
         return _signed(" ".join(str(s.get(x) or "") for x in ("title", "text"))) or UNNAMED["key"]
     if k == "slide" and not s.get("recap"):
+        if s.get("format") in FORMATS:              # a case the skeleton made names its format (a contrast pair's look is
+            return s["format"]                      # an explain-then-reveal slide)
         for field, key in F["slide_fields"].items():
             if not field.startswith("_") and s.get(field):
                 return key
@@ -242,6 +280,17 @@ def needs_practical(key, where):
     return where in ("simulator", "equipment") or bool(f.get("practical"))
 
 
+def _as_doing(sub):
+    """a Sub-ILO as the words after "each trainee": a verb-led one as it is ("communicates helm orders"); a programme's
+    topic list ("Electrical hazards and safe isolation - dangers near busbars, ...") has no verb, so its heading is what
+    the trainee has practised"""
+    low = lambda x: x if x[1:2].isupper() else x[:1].lower() + x[1:]     # "PLC and HMI" keeps its capitals
+    head, sep, _ = sub.partition(" - ")
+    if sep and not bloom_map.ilo_level(head, "en")["verb"]:
+        return "has practised " + low(head)
+    return low(sub)
+
+
 def practical(s, key, where, subs=(), criteria=(), experienced=False, minutes=None):
     """(entry, [warnings]) - a practical for instructor_led.json "practicals", from the activity screen's own approved words
     ("objective", "roles", "safety", "observe", "events", "team") and, where it has none, from the format's catalogue entry
@@ -256,7 +305,7 @@ def practical(s, key, where, subs=(), criteria=(), experienced=False, minutes=No
     subs = [x.rstrip(". ") for x in subs if x]
     obj = str(s.get("objective") or "").strip()
     if not obj:
-        obj = ("By the end, each trainee %s." % "; and ".join(x[:1].lower() + x[1:] for x in subs[:2]) if subs
+        obj = ("By the end, each trainee %s." % "; and ".join(_as_doing(x) for x in subs[:2]) if subs
                else "By the end, each trainee has done: %s." % (s.get("title") or "the exercise"))
     safety = lines(s.get("safety"))
     if not safety and where == "room":

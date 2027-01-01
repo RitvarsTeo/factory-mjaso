@@ -210,8 +210,8 @@ def main():
                          "watch_for": ["The ESD link tested every time", "A standby who says no"], "refresher": "Revalidation does not retrain it."}}
         cs.save(il_path := os.path.join(k, "working_claude", "instructor_led.json"), guide)
         code, out = run(TOOL, k, "--no-pdf")
-        check("instructor_led.json not approved: no kit, and it is said", "practical kit (cards, assessment forms, employer sheet) waits" in out
-              and not os.path.isdir(os.path.join(kroot, "practical-kit")), out)
+        check("instructor_led.json not approved yet: the kit is made all the same - the course is built before its one approval",
+              os.path.isdir(os.path.join(kroot, "practical-kit")) and am.il.unapproved(k), out)
         approve = lambda d: cs.save(il_path, dict(d, status="approved", approved_by="Test", approved_hash=am.il.content_hash(d)))
         approve(guide)
         code, out = run(TOOL, k, "--no-pdf")

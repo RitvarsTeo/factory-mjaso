@@ -101,6 +101,7 @@ no_console()
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import course_mode  # noqa: E402
 import pedagogy_review as pr  # noqa: E402
 import workspace  # noqa: E402
 
@@ -544,23 +545,45 @@ def pull_pedagogy(course, answers, ready):
                 where_of[t["item"]] = (rows[t["id"]], "2 · M%02d · %s" % (m["n"], t["id"]), None)
                 topic_of[t["item"]] = (m["n"], t["id"], t["main"])
     took, docs, log, said = [], [], [], []
+    taken = rev.setdefault("taken", {})       # answer id -> what it said when taken in: the same answer again changes nothing
+    arch = _load(f["arch"]) or {}
+    now_text = {(str(am.get("module")), str(s.get("id"))): (s.get("status"), s.get("text"))
+                for am in arch.get("modules", []) for s in am.get("sub_ilos") or [] if isinstance(s, dict)}
 
     def reword(item, text, who):
         """A Sub-ILO's new wording the expert took: ratified into the architecture (L2); a Main ILO is never re-worded."""
         n, sid, main = topic_of[item]
+        if now_text.get((str(n), str(sid))) == ("re-expressed", text):
+            return ""                       # ratified already: its record stays as it was
         if text and not main and pr.ratify(course, n, sid, text, who):
             return "; Sub-ILO re-worded: " + text
         return ""
+
+    def done_before(row, a, text):
+        """a note of this answer, in these words, already carried out (its 'done' written)"""
+        return any(x.get("answer") == a["id"] and pr._filled(x.get("done"))
+                   and x.get("said", "").replace(" (on words sent before)", "").strip() == text.strip()
+                   for x in row.get("expert_notes") or [])
     for a in answers:
         target = where_of.get(a["item"])
         if not target:
             said.append("%s answered %s, which is not a row of the documents any more - left in the editor" % (_who(a), a["item"]))
+            continue
+        stamp = pr._hash([a.get("verdict"), a.get("note"), a.get("decision"), a.get("updated_at")])
+        if taken.get(a["id"]) == stamp:
+            took.append(a["id"])            # taken in before and not changed since in the editor
             continue
         row, where, about = target
         older = " (on words sent before)" if v["items"].get(a["item"], v["review_items"].get(a["item"])) != a.get("item_hash") else ""
         # one answer is one row in the editor: sent again, it replaces what it said before
         row["expert_review"] = [x for x in row.get("expert_review") or [] if x.get("answer") != a["id"]]
         row["expert_notes"] = [x for x in row.get("expert_notes") or [] if x.get("answer") != a["id"] or pr._filled(x.get("done"))]
+        seen = set()                        # one carried-out note per answer and words (an earlier pull added it twice)
+        for x in list(row["expert_notes"]):
+            k = (x.get("answer"), x.get("said", "").replace(" (on words sent before)", "").strip())
+            if x.get("answer") == a["id"] and k in seen:
+                row["expert_notes"].remove(x)
+            seen.add(k)
         base = dict({"answer": a["id"], "by": _who(a), "email": a.get("by_email") or "", "on": (a.get("updated_at") or "")[:10]},
                     **({"about": about} if about else {}))
         d = a.get("decision") or {}
@@ -570,8 +593,9 @@ def pull_pedagogy(course, answers, ready):
             if rw:
                 log.append((where, "Take proposed [%s, editor mode]" % _who(a), rw[2:]))
         elif a["verdict"] == "change":
-            row["expert_notes"].append(dict(base, said=(a.get("note") or "") + older, done=""))
-            log.append((where, "%s [%s, editor mode]" % (a.get("note") or "", _who(a)), "to do"))
+            if not done_before(row, a, a.get("note") or ""):         # carried out already: not asked again
+                row["expert_notes"].append(dict(base, said=(a.get("note") or "") + older, done=""))
+                log.append((where, "%s [%s, editor mode]" % (a.get("note") or "", _who(a)), "to do"))
         elif a["verdict"] == "decision" and about is None and row is not rev and d.get("choice") in ("keep", "claude"):
             now = row.get("now") or {}
             if d["choice"] == "keep" and "verb" in d:
@@ -604,7 +628,9 @@ def pull_pedagogy(course, answers, ready):
             continue
         note = (a.get("note") or "").strip()
         own_task = note[5:].strip() if a["verdict"] == "ok" and about is None and a["item"] in topic_of and note.lower().startswith("task:") else ""
-        if own_task:
+        if note and done_before(row, a, note):
+            pass                            # the note was carried out on an earlier pull
+        elif own_task:
             # 2.142.1 (the pedagogy lead, 2026-11-24: "accept the raise and its level, but the task is bad - let me fix
             # only the task"): the editor sends it as OK with a note that starts "Task: ". The outcome and its level
             # stand as proposed (taken above); the row's task becomes the expert's own words, at once - nothing is left
@@ -620,7 +646,11 @@ def pull_pedagogy(course, answers, ready):
             if not row[k]:
                 del row[k]
         took.append(a["id"])
+        taken[a["id"]] = stamp
     for d in ready:
+        if (rev.get("ready") or {}).get("version") == d.get("version") and rev["ready"].get("on") == (d.get("ready_at") or "")[:10]:
+            docs.append(d["id"])            # this Ready is recorded already
+            continue
         targets = {id(t[0]): t[0] for t in where_of.values()}.values()
         changes = sum(1 for row in targets for n in row.get("expert_notes") or [] if not pr._filled(n.get("done")))
         rev["ready"] = {"by": d.get("ready_by_name") or "", "email": d.get("ready_by_email") or "",
@@ -765,9 +795,9 @@ AUTO_PROMPT = """You are the NOVIKONTAS course factory, running unattended on th
 The course in this folder - "{title}" ({course_id}) - was answered in the training app's editor, and {expert} pressed
 Ready on its pedagogy. Their answers are already in working_claude (pedagogy_review.json, architecture.json,
 FEEDBACK_LOG.md). Use the course-factory skill and build the whole course now, by its "Auto build" rules: carry out every
-expert note and write its done, render the pedagogy documents, approve Stage 2 and every module's content script with
---by "{expert} (Ready in editor)", build every module, compile COURSE.html and run the factory's checks, fixing what they
-find. Nobody is there to answer: never stop to ask - write the question in working_claude/OPEN_EXPERT_QUESTIONS.md and
+expert note and write its done, make the course plan's page (make_architecture_page.py: it records itself), build every module, compile COURSE.html and run the factory's checks, fixing what they
+find. Approve nothing, in nobody's name: the build runs the checks of an approval itself, and the finished course waits
+for one approval by a person (course_mode.py). Nobody is there to answer: never stop to ask - write the question in working_claude/OPEN_EXPERT_QUESTIONS.md and
 carry on with the factory's best choice. Generate no paid pictures or videos. Fill the picture spaces from the free
 sources, in the order of SKILL.md "Auto build"; a space nobody could fill keeps its brief and does not stop the build.
 Never push to git and never change a file outside this folder. End with one line: AUTO BUILD DONE (AUTO BUILD DONE -
@@ -810,8 +840,16 @@ def cmd_import(course, pending=(), accepted=()):
               "this draft is published" % len(pending)] + list(pending)[:40]) if pending else []
     if accepted:
         notes += ["Walk review: %d fail(s) nobody fixed - the operator accepted them as they are" % len(accepted)] + list(accepted)[:40]
+    waits = course_mode.waiting(course)
+    if waits:
+        notes = ["WAITING FOR APPROVAL - do not publish this draft before a person has approved the course (course_mode.py): "
+                 "%d thing(s)" % len(waits)] + course_mode.listed(course, waits)[1:40] + notes
+    try:
+        key = {"NOVIKONTAS_FACTORY_KEY": factory_key("staging")}     # the importer knows the common key only
+    except PortalError:
+        key = {}                                                     # it says itself that there is none
     run =subprocess.run(node + [os.path.join(HERE, "course_import.mjs"), folder, p["course_id"]], capture_output=True,
-                         text=True, encoding="utf-8", errors="replace", env=dict(os.environ, NOVIKONTAS_IMPORT_NOTES=json.dumps(notes)),
+                         text=True, encoding="utf-8", errors="replace", env=dict(os.environ, NOVIKONTAS_IMPORT_NOTES=json.dumps(notes), **key),
                          stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     last = (run.stdout.strip().splitlines() or ["{}"])[-1]
     try:
@@ -873,12 +911,12 @@ def _walked(course):
 
 def walk_problems(course):
     """the walk review (walk_review.py) of every built module with a deck, the final assessment too: missing, stale,
-    incomplete or failing stops the upload. -> ["walk review missing for M03 - ...", ...]"""
+    incomplete or failing stops the upload; an AI picture nobody has looked at waits for the course's approval. -> ["walk review missing for M03 - ...", ...]"""
     walk_review, work, nums = _walked(course)
     out = []
     for n in nums:
-        ok, _kind, msg = walk_review.verify(work, n)
-        if not ok:
+        ok, kind, msg = walk_review.verify(work, n)
+        if not ok and kind != "ai_unchecked":
             out.append(msg)
     return out
 

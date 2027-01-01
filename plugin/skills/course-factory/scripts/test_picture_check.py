@@ -47,8 +47,21 @@ def main():
         check("the flag %s fails it" % flag, flag in pc.failing(dict(GOOD, wrong_subject=[flag])))
     check("ashore fails", "ashore" in pc.failing(dict(GOOD, ship_context="ashore")))
     check("a place called neutral fails", "must be aboard" in pc.failing(dict(GOOD, ship_context="neutral")))
+    check("a slide that is not about a ship: a meeting room ashore passes, the wrong thing still fails",
+          pc.failing(dict(GOOD, ship_context="no_ship")) == ""
+          and pc.failing(dict(GOOD, ship_context="no_ship", subject_match="no")) != "")
     check("a component may be neutral", pc.failing(dict(GOOD, ship_context="neutral", subject_kind="component")) == "")
     check("no ship context fails", "no ship context" in pc.failing(dict(GOOD, ship_context="")))
+    check("a drawing or a screenshot needs no ship context and passes without one",
+          all(pc.failing(dict(GOOD, subject_kind=k, ship_context="")) == "" for k in ("drawing", "screen")))
+    check("... but a drawing flagged wrong, or not the subject, still fails",
+          "wrong-subject" in pc.failing(dict(GOOD, subject_kind="drawing", ship_context="", wrong_subject=["other"]))
+          and "not the thing" in pc.failing(dict(GOOD, subject_kind="screen", ship_context="", subject_match="no")))
+    doc = dict(GOOD, subject_kind="document", ship_context="", readable="yes", personal="no")
+    check("a page of a document needs no ship context: readable and without a real person it passes",
+          pc.failing(doc) == "", pc.failing(doc))
+    check("... unreadable, or with a real person's name, it does not",
+          "cannot all be read" in pc.failing(dict(doc, readable="partly")) and "real person" in pc.failing(dict(doc, personal="yes")))
     check("the checker is never the picker", "is the picker" in pc.failing(dict(GOOD, checked_by="AGENT a")))
     check("a verdict with no checker named fails", "no checker" in pc.failing(dict(GOOD, checked_by="")))
 
@@ -65,6 +78,11 @@ def main():
         print("\n-- the command line")
         code, out = run("queue", c, "--module", "1")
         q = json.load(io.open(os.path.join(c, "working_claude", pc.FOLDER, "M01.queue.json"), encoding="utf-8"))
+        ask = {"screens": [{"id": "q01", "kind": "self-check", "mechanic": "single_choice", "question": "Who signs?", "options": ["The buyer", "The sponsor"], "correct": "B"},
+                           {"id": "s01", "kind": "slide", "title": "Who signs", "text": "The sponsor signs."}]}
+        check("a question's slot tells the checker its answer, a slide's has none; a picture that says it fails",
+              pc.slot_text(ask, "q01")["answer"] == "The sponsor" and "answer" not in pc.slot_text(ask, "s01")
+              and "gives_answer" in pc.failing({"subject_match": "yes", "wrong_subject": ["gives_answer"], "subject_kind": "drawing", "checked_by": "B"}))
         check("queue lists the picture with its slot's words and who picked it",
               code == 0 and [x["file"] for x in q] == [rel] and q[0]["picker"] == "picker A" and q[0]["slots"] == ["s01"]
               and q[0]["slides"][0]["title"] == "Module 1 · Gas as fuel", out)
@@ -89,6 +107,28 @@ def main():
         check("accept needs a reason", code == 2, out)
         code, out = run("accept", c, "--module", "1", "--file", rel, "--by", "Aleksis", "--reason", "the only photograph of this ship")
         check("accept by a named person stands", code == 0 and pc.state(c, "M01", rel, os.path.join(md, rel), ["s01"])[0] == "accepted", out)
+
+        print("\n-- a course built before the check existed, and drawings")
+        meta["ship.jpg"].pop("picked_by")
+        tc.cs.save(meta_p, meta)
+        code, out = run(*base, "--checker", "checker B")
+        rec = pc.load(c, "M01")[rel]
+        check("record on a picture with no picker is not refused: picker 'unrecorded', with a note",
+              code == 0 and rec["picked_by"] == pc.UNRECORDED and "no picker" in rec["note"] and "passes" in out, (out, rec))
+        code, out = run("record", c, "--module", "1", "--file", rel, "--checker", "checker B", "--sees", "a wiring diagram",
+                        "--subject-match", "yes", "--subject-kind", "drawing")
+        check("a drawing is recorded with no ship context and passes", code == 0 and "passes" in out
+              and pc.load(c, "M01")[rel]["ship_context"] == "", out)
+        page = ["record", c, "--module", "1", "--file", rel, "--checker", "checker B", "--sees", "a fitness certificate",
+                "--subject-match", "yes", "--subject-kind", "document"]
+        code, out = run(*page)
+        check("a document is not recorded without its two questions", code == 2 and "--readable" in out, out)
+        code, out = run(*page, "--readable", "yes", "--personal", "no")
+        check("... and passes with them, with no ship context", code == 0 and "passes" in out, out)
+        code, out = run(*base[:-2], "--checker", "checker B")
+        check("a photograph still needs its ship context", code == 2 and "--ship-context" in out, out)
+        meta["ship.jpg"]["picked_by"] = "picker A"
+        tc.cs.save(meta_p, meta)
 
         print("\n-- a changed file needs a new look")
         run(*base, "--checker", "checker B")
@@ -117,6 +157,11 @@ def main():
         got = cm.photo_topic_problems(script, s, b, md, "s01")
         check("once the checker saw a recording studio, the gate flags the picture although the picker wrote ship words",
               len(got) == 1 and "recording studio" in got[0], got)
+        s_abs = dict(s, title="Keeping the ship's power safe", text=[])
+        run("record", c, "--module", "1", "--file", rel, "--checker", "checker B", "--sees", "a ship's main switchboard in a control room",
+            "--subject-match", "yes", "--subject-kind", "place", "--ship-context", "aboard")
+        check("a photograph the checker passed (the subject, aboard) is not sent back for sharing no word with an abstract title",
+              cm.photo_topic_problems(script, s_abs, b, md, "s01") == [], cm.photo_topic_problems(script, s_abs, b, md, "s01"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n" + "=" * 72 + "\n%d passed, %d failed" % (len(PASS), len(FAIL)))

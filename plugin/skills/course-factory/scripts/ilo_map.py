@@ -144,13 +144,42 @@ def english(prog, arch):
     topic, sub = {}, {}
     for am in arch.get("modules", []) or []:
         n = mkey(am.get("module"))
-        topic[n] = am.get("topic_en") or ((topics.get(str(n)) or {}).get("title", "") if same else "")
+        tp = topics.get(str(n)) or {}
+        topic[n] = am.get("topic_en") or tp.get("title_en") or (tp.get("title", "") if same else "")
         for s in am.get("sub_ilos", []) or []:
             sid, st = str(s.get("id", "")), s.get("status", "original")
             own = st in ("re-expressed", "added") and s.get("text")
             wording = s.get("programme_text") or outcomes.get(sid) or s.get("text", "")
             sub[(n, sid)] = s.get("text_en") or (s["text"] if own else wording if same else "")
     return {"main": main, "topic": topic, "sub": sub}
+
+
+def latvian(arch):
+    """True when the course is taught in Latvian - the only course that shows the programme's own wording"""
+    lang = str(((arch or {}).get("course") or {}).get("course_language") or "English").strip().lower()
+    return lang in ("lv", "latvian")
+
+
+LATVIAN_LETTERS = re.compile("[\u0101\u010d\u0113\u0123\u012b\u0137\u013c\u0146\u0161\u016b\u017e\u0100\u010c\u0112\u0122\u012a\u0136\u013b\u0145\u0160\u016a\u017d]")
+
+
+def latvian_letters(text):
+    """True when `text` holds a letter only Latvian has - in a module title or a deck's footer of a course not taught in
+    Latvian that is the programme's wording, not the course's"""
+    return bool(LATVIAN_LETTERS.search(str(text or "")))
+
+
+def module_title(prog, arch, module):
+    """The title a module shows: the architecture's module title, else the programme topic's "title_en", else the topic's
+    own "title". The programme's wording leads only in a Latvian course."""
+    key = mkey(module)
+    topic = ((prog or {}).get("topics") or {}).get(str(key)) or {}
+    planned = next((m for m in (arch or {}).get("modules") or [] if mkey(m.get("module")) == key), {})
+    if latvian(arch):
+        wanted = [topic.get("title"), planned.get("title"), topic.get("title_en")]
+    else:
+        wanted = [planned.get("title"), topic.get("title_en"), topic.get("title")]
+    return next((str(t).strip() for t in wanted if t and str(t).strip()), "")
 
 
 def with_english(course, rows):

@@ -22,7 +22,7 @@ instructor and the trainees, sets each team's department, and presses Draw and C
        "approved": {"by", "date", "hash"}}    set by `approve`; a card changed after it needs approving again
 
 The cards are course content (L18, L26): written from the course's sources and brief, checked by the experts the course
-names, approved by the operator. Until approved, the cards are rendered with DRAFT on them and no projects.json is
+names, approved by the operator. Until approved, the cards are rendered with DRAFT on them; until every card is whole no projects.json is
 written. A card's Drive link is added after the card's Word file is uploaded to Drive (`link`) - the Drive upload is the
 operator's (a file put on Drive is shared outside the PC); without the links the app still draws, and its folders hold no
 card copy.
@@ -116,6 +116,11 @@ def approved(doc):
     return bool(a.get("by")) and a.get("hash") == cards_hash(doc)
 
 
+def unapproved(course):
+    doc = load(course)
+    return bool(doc) and not approved(doc)
+
+
 # ------------------------------------------------------------------ the app's rules (project-work.mjs readProjectWork)
 def problems(doc):
     """[problem] that would make the app refuse the project work - the course's file or the package's projects.json"""
@@ -169,8 +174,8 @@ def notes(doc):
         if missing:
             out.append("project card %s has no %s yet" % (code, ", ".join(m.lower() for m in missing)))
     if not approved(doc):
-        out.append("the project cards are not approved (project_work.py approve --by) - they carry DRAFT and the "
-                   "package gets no projects.json" if not (doc.get("approved") or {}).get("by") else
+        out.append("the project cards are not approved (project_work.py approve --by) - they carry DRAFT "
+                   "until then" if not (doc.get("approved") or {}).get("by") else
                    "a project card changed after its approval - approve again (project_work.py approve --by)")
     unlinked = [clean(p.get("code"), 12).upper() for p in doc.get("projects") or [] if isinstance(p, dict) and not p.get("brief")]
     if unlinked:
@@ -181,8 +186,8 @@ def notes(doc):
 
 # ------------------------------------------------------------------ what goes into the package
 def config(doc, course_title=""):
-    """the app's project work (classroom\\projects.json) - None until the cards are approved"""
-    if not doc or doc.get("_broken") or problems(doc) or not approved(doc):
+    """the app's project work (classroom\\projects.json) - None while a card is not whole"""
+    if not doc or doc.get("_broken") or problems(doc) or any(x.startswith("project card") for x in notes(doc)):
         return None
     projects = []
     for p in doc.get("projects") or []:
@@ -223,7 +228,7 @@ def card_blocks(course_title, doc, p):
 
 def files(course, title, root, to_html, probs=None):
     """[(path, kind, content)] for additional_materials.plan(): each card as PDF and Word in additional-materials\\
-    project-cards, and the package's classroom\\projects.json once the cards are approved. [] for a course with no
+    project-cards, and the package's classroom\\projects.json once every card is whole. [] for a course with no
     project work."""
     doc = load(course)
     if doc is None:

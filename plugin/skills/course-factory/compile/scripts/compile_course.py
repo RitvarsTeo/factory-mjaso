@@ -68,6 +68,7 @@ import workspace  # noqa: E402
 
 RECORD = "compiled_course.json"
 SHELL_CSS = ("tokens.css", "gb_page.css")          # copied into _course_shell\\ - COURSE.html wears the same look
+RETIRED_FONTS = ("raleway-variable.ttf",)           # the course font is Inter: an older build's file leaves the shell
 MODULE = re.compile(r"^module\d{2}$")
 SECTION = re.compile(r"<section\b([^>]*\bclass=\"[^\"]*\bslide\b[^>]*)>", re.S)
 ATTR = re.compile(r'([\w-]+)="([^"]*)"')
@@ -154,16 +155,19 @@ def module_info(course, arch, mod, probs):
     n = int(mod[-2:])
     planned = {int(x.get("module")): x for x in arch.get("modules") or [] if str(x.get("module", "")).isdigit()}
     sp = cs.paths(course, n)["script"]
-    if not os.path.isfile(sp) and n == len(planned) + 1:
-        sp = cs.paths(course, "final")["script"]                       # the final assessment is the last module (L34)
+    # the final assessment is the last module: beside the programme's modules, or a row of its own among them
+    if not os.path.isfile(sp) and (n == len(planned) + 1 or n == max(planned, default=0) and planned[n].get("assessment")):
+        sp = cs.paths(course, "final")["script"]
     script = load_or(sp, {})
+    if script:
+        script["title"] = cs.english_title(course, n, script.get("title"))
     title = (script.get("title") or (planned.get(n) or {}).get("title") or "").strip()
     if not title and n == len(planned) + 1 and arch.get("final_assessment"):
         title = WORDS.get(lang_of(arch), WORDS["en"])["final"]
     if not title:
         probs.append("%s has no title - neither an approved script (%s) nor a row in architecture.json" % (mod, os.path.basename(sp)))
         title = "Module %d" % n
-    elif script and script.get("status") != "approved":
+    elif script and not cs.cleared(script):
         probs.append("%s: its content script is not approved - the title shown is a draft's" % mod)
     return {"n": n, "code": mod, "title": title, "minutes": script.get("minutes_allocated"), "script": script}
 
@@ -314,7 +318,9 @@ def credit_rows(root, infos):
             d = os.path.join(md, sub)
             for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
                 if f.endswith(".html") and not f.startswith("_"):
-                    shown += [x for x in IMG_REF.findall(read(os.path.join(d, f))) if x not in shown]
+                    text = read(os.path.join(d, f))
+                    shown += [x for x in IMG_REF.findall(text) + [r[14:] for r in cm.packed.pictures(text) if r.startswith("../assets/img/")]
+                              if x not in shown]
         for f in shown:
             m = meta.get(f) or {}
             line = cm.credit_line(m) if m and not cm.is_generated(m) else ""
@@ -447,11 +453,15 @@ def main(argv=None):
         return True
 
     # the course files
-    for c in SHELL_CSS + ("fonts/raleway-variable.ttf",):
+    for c in SHELL_CSS + ("fonts/inter-variable.ttf",):
         src = os.path.join(cm.SKILLS, "course-module-ui", "templates", c)
         dst = os.path.join(root, "_course_shell", os.path.basename(c))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(src, dst)
+    for old in RETIRED_FONTS:
+        if os.path.isfile(os.path.join(root, "_course_shell", old)):
+            os.remove(os.path.join(root, "_course_shell", old))
+            print("Removed _course_shell/%s (the course font is Inter)" % old)
     put(os.path.join(root, "_course_shell", "course_map.js"), course_map(infos), rec, "_course_shell/course_map.js")
     # 2.83.0 - the ILO map the admin shows (every Sub-ILO, where it is taught and checked), read off the scripts on every
     # build. It is generated, so it is rewritten each time; a course with no ILO map yet gets a line, never a stop
@@ -471,6 +481,14 @@ def main(argv=None):
     if am_written:
         print("Built %d file(s) of the additional materials (%s)" % (len(am_written), additional_materials.FOLDER))
     probs += am_probs
+    # the practical tasks of the whole course on paper: the trainee book (ships with the trainee material) and the instructor
+    # book (the overview lists it for the instructor); the module build already wrote each task's own sheets
+    import bench_print
+    bk_written, bk_probs = bench_print.course_books(course, root, pdf=not o.no_pdf)
+    built += bk_written
+    if bk_written:
+        print("Built the practical books (%d file(s)): %s" % (len(bk_written), os.path.join(additional_materials.FOLDER, bench_print.BOOKS)))
+    probs += bk_probs
     # 2.138.0 - the course's whole picture for LND (programme outline with hours, main ILOs, the programme document, project
     # cards, course plan, day sheets): after the additional materials, because it copies their files. A course with no
     # programme topics gets no overview and a plain line - the package check stops it too

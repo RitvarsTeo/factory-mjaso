@@ -7,7 +7,8 @@
     content_script.py read     <course> --module 1 [--docx F] [--pdf F]   what the operator changed -> PENDING
     content_script.py propose  <course> --module 1 --changes changes.json [--proposed-by "<who>"]   a chat correction / a new or removed screen / a script field -> PENDING
     content_script.py apply    <course> --module 1 --confirmed [--confirmed-by "<name>"]   apply PENDING - only after the operator said yes
-    content_script.py approve  <course> --module 1 --by "<name>"         the operator's "next" - the operator's own act (--by is the person)
+    content_script.py clear    <course> --module 1                       every check of an approval, as the build runs them: what passes may be built, waiting for approval
+    content_script.py approve  <course> --module 1 --by "<name>"         one module approved alone by a person (the course's one yes: course_mode.py --approve)
     content_script.py status   <course> --module 1
     content_script.py readiness <course> --module 1 [--record findings.json]   the cold trainee's packets / its findings (agents/task-readiness.md)
 
@@ -84,7 +85,8 @@ target a screen an earlier one added:
                                                              pass_mark (whole number 1-100), operator_facts. Anything
                                                              else (status, approved_*, module, docx_hash, screens)
                                                              is refused, exit 2. Nothing is written when an entry is refused.
-Problems the result would have that the script does not have now (validate) are listed as notes, not blocking. apply replays every change
+Problems the result would have that the script does not have now (validate) are listed as notes: propose then exits 1, and apply
+refuses (exit 1) without --despite "<reason>". apply replays every change
 the same way, refuses (exit 1) when the screens or a script field changed since the list was made, and logs one
 FEEDBACK_LOG.md row per change ("3 · M01 · q05", or "3 · M01 · script" for a script field).
 
@@ -145,9 +147,11 @@ Q = lambda t: "{%s}%s" % (W, t)
 sys.path.insert(0, HERE)
 import check_slide_text as slide_text  # noqa: E402  - the same four rules the built slides get (L22)
 import workspace  # noqa: E402  - the factory works in course\ beside the operator's material (L40)
+import course_mode  # noqa: E402  - manual or automatic: who approves, and when
 import bloom_map  # noqa: E402  - what level each question reaches, against its Sub-ILO (L48)
 import design_choices  # noqa: E402  - the operator's design choices are theirs, not must-fixes (L26, 2.30.0)
 import interact_formats  # noqa: E402  - the interactive task types' formats (2.74.0), read in one place
+import play_formats  # noqa: E402
 import ilo_map  # noqa: E402  - what this module owes: its rows of the ILO map (2.42.0)
 import course_gate  # noqa: E402  - no module starts before the ILO map is approved and the KB decided (2.42.0)
 import activity_formats as af  # noqa: E402  - the practical-activity formats, chosen by task type (L68, 2.128.0)
@@ -244,6 +248,27 @@ def load(p):
         return json.load(f)
 
 
+def _norm_title(t):
+    return re.sub(r"\s+", " ", str(t or "")).strip().lower()
+
+
+def english_title(course, module, title):
+    """the title to show for a module whose script says `title`. A script that kept the programme's own wording (the topic's
+    "title") is shown by ilo_map.module_title - in an English course the English one; a title the writer made is left as
+    it is. The programme's wording stays in the files as a reference only"""
+    try:
+        prog, arch = ilo_map.course_files(course)
+        topic = ((prog or {}).get("topics") or {}).get(str(ilo_map.mkey(module))) or {}
+        native = topic.get("title")
+        if not native or _norm_title(topic.get("title_en")) in ("", _norm_title(native)):
+            return title                                         # the programme has no second wording: nothing to swap
+        if _norm_title(title) not in ("", _norm_title(native)):
+            return title
+        return ilo_map.module_title(prog, arch, module) or title
+    except (OSError, ValueError, AttributeError, TypeError):
+        return title
+
+
 def file_indent(raw, default=2):
     """The indent a JSON file already uses (a number of spaces, or a tab; None when it is one line), so a
     rewrite does not change how the file looks to an editor."""
@@ -279,6 +304,42 @@ def content_hash(script):
     """the screens' content - a skeleton's "to_write" hints left out (render drops them once a screen is written)"""
     screens = [{k: v for k, v in s.items() if k != "to_write"} if isinstance(s, dict) else s for s in script.get("screens", [])]
     return hashlib.sha256(json.dumps(screens, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def approved(script):
+    """a named person approved these very words"""
+    return script.get("status") == "approved" and script.get("approved_hash") == content_hash(script) and \
+        course_mode.person(script.get("approved_by"))
+
+
+def cleared(script):
+    """these very words may be built: a person approved them, or they passed every check of an approval and wait for one at
+    the end of the course (cmd_clear, course_mode.py)"""
+    hashed = {"approved": "approved_hash", "checked": "checked_hash"}.get(script.get("status"))
+    return bool(hashed) and script.get(hashed) == content_hash(script)
+
+
+def module_key(module):
+    """a module as course_mode.numbered names it: 4, or "final\""""
+    m = str(module).lower().lstrip("m")
+    return int(m) if m.isdigit() else m
+
+
+def stamp(script, state=None):
+    """how a built page names the script it was made from. state: what the builder was told of it (default: as it is)"""
+    if not (cleared(script) if state is None else state):
+        return "DRAFT - NOT APPROVED"
+    return "approved " + script["approved_hash"] if approved(script) else \
+        "checked %s - %s" % (script.get("checked_hash") or script.get("approved_hash") or "", course_mode.WAITING)
+
+
+def made_from(script, state, words, m, version):
+    """an instructor page's own line on its script, in the page's words: "made" (approved, by whom), "waiting" or "draft\""""
+    if not state:
+        return words["draft"]
+    if not approved(script):
+        return "Made from the checked script of %s - %s (course-factory %s)." % (m, course_mode.WAITING, version)
+    return words["made"].format(m=m, by=script.get("approved_by") or "", on=script.get("approved_on") or "", v=version)
 
 
 def T(script, key, **kw):
@@ -436,6 +497,8 @@ def fields_of(screen, lang="en"):
     answer is, so it goes through the chat."""
     out = []
     if screen["kind"] in TASKS:
+        if screen.get("situation"):
+            out.append(("situation", screen["situation"]))
         out.append(("question", screen.get("question", "")))
         if uses(screen, "visual"):
             out += [("visual_kind", kind_label(screen.get("visual_kind", ""), lang)), ("visual", screen.get("visual", ""))]
@@ -467,7 +530,7 @@ def get_field(screen, f, lang="en"):
     v = screen.get(f, "")
     if f == "visual_kind":
         return kind_label(v, lang)
-    return "" if v is None else str(v)
+    return as_text(v) if isinstance(v, (list, tuple, dict)) else "" if v is None else str(v)
 
 
 def set_field(screen, f, value):
@@ -527,6 +590,9 @@ def read_answer(s):
     opts = s.get("options", [])
     if m not in USES:
         return ["%s: unknown way of answering %r - use one of: %s" % (sid, s.get("mechanic"), ", ".join(MECHANICS))], [], []
+    if s.get("kind") == "final" and m in interact_formats.play_formats.TYPES:
+        return ["%s: %s is played, and a final assessment keeps the quiet page - ask it there with another way of answering"
+                % (sid, m)], [], []
     if uses(s, "options"):
         L = correct_letters(s)
         if len(opts) < 2:
@@ -793,7 +859,7 @@ def team_line(script, t):
 # the words a skeleton leaves to write (module_skeleton.py): a word field there and empty. The checks that read those words
 # wait for them (WAIT_FOR_WORDS) - the structure is checked from the first run
 WORD_FIELDS = ("title", "text", "points", "notes", "visual", "ask", "reveal", "choices", "why", "right", "claim", "asks", "before",
-               "roles", "safety", "observe", "events", "question", "options", "correct", "answer", "values", "feedback", "brief")
+               "roles", "safety", "observe", "events", "situation", "question", "options", "correct", "answer", "values", "feedback", "brief")
 WAIT_FOR_WORDS = ("t_before_sc", "t_no_worked_example", "t_not_taught", "t_room_not_taught",
                   "t_calc_unit", "t_task_on_slide", "t_thin_notes", "t_merge_neighbours", "i_no_sources", "i_clause_not_checked",
                   "v_no_what", "p_shows", "r_recap_points", "t_level_below", "t_long_key", "t_no_wrong_why",
@@ -854,6 +920,10 @@ def validate(script):
             sys.path.insert(0, os.path.join(SKILL, "compile", "scripts"))
             import sim_tasks
             probs += ["simulator task " + p for p in sim_tasks.spec(s)[1]]
+        elif s.get("kind") == "activity" and any(s.get(k) for k in ("record", "instrument", "equipment", "hands_on")):
+            sys.path.insert(0, os.path.join(SKILL, "compile", "scripts"))
+            import bench_sheets                  # the bench sheet is built from these fields: found here, not at the build
+            probs += ["hands-on task " + p for p in bench_sheets.spec(s)[1]]
         if s.get("kind") == "slide" and s.get("active") and s["active"] not in ACTIVE:
             probs.append("%s: unknown kind of active learning %r - use one of: %s" % (sid, s["active"], ", ".join(ACTIVE)))
         if s.get("kind") == "activity" and s.get("format") and not af.get(str(s["format"])):
@@ -967,7 +1037,7 @@ def shape_problems(script):
                     probs.append("%s: a scenario has 2-4 choices, one a line - it has %d" % (sid, len(ch)))
                 if len(L("why")) != len(ch):
                     probs.append("%s: \"why\" has one line for each choice - %d choices, %d lines" % (sid, len(ch), len(L("why"))))
-                if (s.get("right") or "").strip().upper() not in letters(len(ch)):
+                if str(s.get("right") or "").strip().upper() not in letters(len(ch)):
                     probs.append("%s: \"right\" is the letter of the right choice (%s)" % (sid, ", ".join(letters(len(ch)))))
                 if not s.get("ask"):
                     probs.append("%s: a scenario asks the room something - \"ask\"" % sid)
@@ -994,10 +1064,12 @@ def shape_problems(script):
             if not 2 <= len(L("before")) <= 4:
                 probs.append("%s: \"before\" is 2-4 short things to check, one a line" % sid)
         sh = shape_of(s)
-        if sh and sh == prev:
+        # two slides of short points in two different named layouts do not look the same
+        look = (sh, s.get("layout") if sh == "points" and s.get("layout") in LAYOUTS else None)
+        if sh and look == prev:
             probs.append("%s: the slide before it is built the same way (%s) - never the same look twice in a row (L62)" % (sid, sh))
         if k in ("slide", "task-slide", "activity"):
-            prev = sh
+            prev = look
     return probs
 
 
@@ -1019,6 +1091,18 @@ def words(text):
 
 def wc(*texts):
     return sum(len(words(t)) for t in texts)
+
+
+def screen_words(s):
+    """the BODY a trainee reads on a slide at its last stop: every line (both columns of a table), the table's header, the
+    reveal, a recap's step captions, and the on-screen question of a teaching slide. Never the title (TITLE_WORDS has its
+    own cap), the notes or cue; a question slide's claim, choices and whys are judged by the question rules"""
+    question = bool(s.get("choices") or s.get("claim") or s.get("why"))
+    fields = ["points" if s.get("points") else "text", "header", "reveal", "asks"] + ([] if question else ["ask"])
+    return wc(*(as_text(s.get(f)) for f in fields))
+
+
+TITLE_WORDS = 10
 
 
 def terms(text):
@@ -1833,7 +1917,7 @@ def text_findings(script):
     found, seen = [], set()
     for s in script.get("screens", []):
         course_facing = ["title", "text"] if s["kind"] not in TASKS else \
-            ["question"] + ["opt." + L for L in letters(len(s.get("options", [])))] + (["values"] if uses(s, "values") else []) + (["answer"] if uses(s, "answer") else []) + ["feedback"]
+            (["situation"] if s.get("situation") else []) + ["question"] + ["opt." + L for L in letters(len(s.get("options", [])))] + (["values"] if uses(s, "values") else []) + (["answer"] if uses(s, "answer") else []) + ["feedback"]
         opening = ("%s\n%s" % (s.get("title", ""), s.get("text", ""))) if s["id"] == first_slide else ""
         for f, kind in [(x, "presentation") for x in course_facing] + [("notes", "instructor"), ("visual", "instructor")]:
             text = get_field(s, f) or ""
@@ -1923,6 +2007,8 @@ def is_3d(s):
 def flat_word(s):
     """the word that makes this slide's visual a flat idea (a chart, a matrix, a checklist ...), else "" - the L67 v_3d_flat
     word list (media-and-tasks.json three_d.flat_words), read from the slide's picture description and title"""
+    if s.get("kind") == "activity":
+        return ""       # an activity's picture is the place or equipment it is done on; "a table" there is furniture
     said = " %s %s " % (s.get("visual", ""), s.get("title", ""))
     return next((x for x in MEDIA["three_d"]["flat_words"] if re.search(r"(?i)\b%s\b" % re.escape(x), said)), "")
 
@@ -2269,10 +2355,9 @@ def mix_findings(script, build=None):
     first = by.get(teach[0]["id"]) if teach else None
     if first is not None and seq and seq[0]["id"] == first.get("id"):
         b = sheet.get(first.get("id")) or {}
-        opening = first.get("layout") in ("section", "photo-full") or b.get("composition") == "opener"
-        if not opening and str(first.get("title") or "").strip() and wc(first.get("text") or "") <= LAYOUTS["section"]["words"]:
-            found.append(finding(script, first["id"], "", RULED, "t_opening",
-                                 photo="photo" if picture_of(first)["kind"] == "photo" else "statement"))
+        opening = (b.get("layout") or first.get("layout")) in ("section", "photo-full") or b.get("composition") == "opener"
+        if not opening and str(first.get("title") or "").strip():
+            found.append(finding(script, first["id"], "", RULED, "t_opening"))
     screens = script.get("screens", [])
     recap = next((s for s in screens if s.get("kind") == "slide" and s.get("recap")), None)
     if any(s.get("kind") == "module-check" for s in screens) and not any(s.get("drill") for s in screens) \
@@ -2490,13 +2575,13 @@ def programme_minutes(course, module):
 def hours_findings(course, script):
     """the programme's split holds: the module's practical minutes (its activity screens) are the programme's practical
     time, its theory minutes (slides and task slides, active slides among them) the theory time. More hands-on work goes
-    in the theory time as an active slide, a demonstration or a worked example."""
+    in the theory time as an active slide, a demonstration, a worked example or a classroom activity ("time": "theory")."""
     mm = programme_minutes(course, script.get("module"))
     if not mm:
         return []
     want = mm[1]
     sc = [s for s in script.get("screens", []) if s.get("kind") in INSTRUCTOR]
-    acts = [s for s in sc if s.get("kind") == "activity"]
+    acts = [s for s in sc if is_practical(s)]
     got = sum(minutes(s) for s in acts)
     if abs(got - want) <= 0.5:
         return []
@@ -2741,7 +2826,7 @@ def ship_findings(course, script):
     have = "; ".join("%s: %s" % kv for kv in prof["rows"] if not NOT_ON_BOARD.match(kv[0]))
     found = []
     for s in script.get("screens", []):
-        said = " ".join(as_text(s.get(f)) for f in ("title", "text", "notes", "visual", "question", "options", "answer", "feedback"))
+        said = " ".join(as_text(s.get(f)) for f in ("title", "text", "notes", "visual", "situation", "question", "options", "answer", "feedback"))
         for t in prof["absent"]:
             if re.search(r"(?i)(?<![\w-])%ss?(?![\w-])" % re.escape(t), said):
                 found.append({"where": place(script, s["id"]), "screen": s["id"], "field": "", "level": NOTE, "rule": "sp_absent",
@@ -2772,6 +2857,16 @@ def old_refs(text):
 def slide_words(s):
     """every word a slide carries for the room - on the screen, or in the instructor's cue - never its notes"""
     return "\n".join(as_text(s.get(f)) for f in ("title", "text", "points", "ask", "reveal", "claim", "choices", "why") if s.get(f))
+
+
+def seen_words(s):
+    """slide_words as the cold trainee needs them: a claim is what the class judges, with the verdict the slide then shows"""
+    if not s.get("claim"):
+        return slide_words(s)
+    verdict = {True: "True", "true": "True", "yes": "True", "t": "True"}.get(s["claim_is"] if isinstance(s.get("claim_is"), bool)
+                                                                       else str(s.get("claim_is") or "").strip().lower(), "False")
+    return "%s\nThe class judges, true or false: \"%s\" - the slide's verdict: %s\n%s" % (
+        as_text(s.get("title")), as_text(s["claim"]), verdict, slide_words({k: v for k, v in s.items() if k not in ("title", "claim")}))
 
 
 def key_terms(text):
@@ -2930,7 +3025,7 @@ def kb_numbers(course):
         src = json.load(io.open(workspace.claude_path(course, "kb_sources.json"), encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return set()
-    kbs = [x.get("knowledge_base") for x in (src if isinstance(src, list) else src.get("entries") or [src]) if isinstance(x, dict)]
+    kbs = [x.get("knowledge_base") for x in (src if isinstance(src, list) else src.get("entries") or src.get("knowledge_bases") or [src]) if isinstance(x, dict)]
     out = set()
     for kb in [k for k in kbs if k]:
         for p in glob.glob(os.path.join(kb, "search_index", "chunks.jsonl")) + glob.glob(os.path.join(kb, "*", "chunks.jsonl")):
@@ -3004,14 +3099,30 @@ def readiness_path(course, module):
 def cold_items(q):
     """what the trainee's screen offers: the options or the items, the right ones not marked and in no telling order"""
     if q.get("options"):
-        return [as_text(x) for x in q["options"]]
-    if mech(q) in ("calculate", "set_value", "predict"):
+        then = lines_of(as_text(q.get("answer"))) if mech(q) == "choose_and_justify" else []
+        rows = lines_of(as_text(q.get("answer"))) if mech(q) == "compare" else []       # the columns side by side
+        return [as_text(x) for x in q["options"]] + ["Compared by " + x for x in rows] + ["Then the reason: %s" % x for x in sorted(x.replace("*", "").strip() for x in then)]
+    if mech(q) in ("set_value", "predict"):
         return []                                   # the trainee types or sets the value
+    if mech(q) in play_formats.TYPES:
+        return play_formats.shown(mech(q), q)
+    if mech(q) == "where_it_sits":
+        return ["A place to tap on its picture"]    # the one line of its answer is that place
+    if mech(q) in ("calculate", "critique"):
+        d = interact_formats.parse(mech(q), q)[1]
+        if mech(q) == "calculate":
+            return (d.get("reads") or []) + [" | ".join(r) for r in d.get("rows") or []] + (["The answer in " + d["unit"]] if d.get("unit") else [])
+        return ["%s => %s" % (x["text"], " | ".join(["Keep it: it is right"] + sorted(o for o in x["opts"] if o))) for x in d.get("claims") or []]
+    if mech(q) == "fill_matrix":                    # the cells stand empty: the table's names, then the values to choose from
+        vals, head, rows = matrix_of(q)
+        return ["Columns: " + " | ".join(head), "Rows, their cells empty: " + "; ".join(r for r, _ in rows),
+                "Values to choose from: " + "; ".join(sorted(set(vals)))]
     out = []
     for x in lines_of(as_text(q.get("answer"))):
         x = x.replace("*", "").strip()
         if "=>" in x:
             head, tail = x.split("=>", 1)
+            tail = "|".join(c.partition("->")[0] for c in tail.split("|"))      # what an action leads to is shown after it
             out.append(head.strip() + (" => " + " | ".join(sorted(c.strip() for c in tail.split("|") if c.strip())) if "|" in tail else ""))
         elif " = " in x:
             out += [p.strip() for p in x.split(" = ", 1)]
@@ -3023,20 +3134,61 @@ def cold_items(q):
     return sorted(set(o for o in out if o))
 
 
-def readiness_packets(script):
-    """[{id, where, mechanic, slides, question, items}] - for each self-check and module-check question, the words of every
-    slide before its task opens (on screen, or the instructor's cue of a slide of short points) and the question as the
-    trainee sees it - never its answer"""
+# what a drawing's file says to the engine, not to the room
+FIGURE_HIDDEN = {"id", "is", "form", "why", "why_text", "say", "tone", "mark", "go", "links", "from", "to", "after", "fail", "gap",
+                 "scene", "at", "show", "pick", "critical", "kind", "color", "row", "col", "cell"}
+
+
+def figure_words(course, module, sid):
+    """the words a slide's drawing shows, each once: a 2D drawing's names and readings, a 3D scene's labels (the figure files
+    of the slide's own name, and the ones its build sheet names)"""
+    figdir, out = workspace.claude_path(course, "figures", mid(module)), []
+    try:
+        b = (load(os.path.join(paths(course, module)["dir"], mid(module) + ".build.json")).get("screens") or {}).get(sid) or {}
+    except (OSError, ValueError):
+        b = {}
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k not in FIGURE_HIDDEN and not k.startswith("_"):
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+        elif isinstance(x, str) and re.search(r"[^\W\d_]", x):
+            out.append(" ".join(x.split()))
+    for rel in dict.fromkeys(str(r).replace("\\", "/") for r in (b.get("figure"), sid + ".n2d.json", sid + ".kit3d.json") if r):
+        try:
+            spec = load(os.path.join(figdir, rel)) if rel.lower().endswith((".n2d.json", ".kit3d.json")) else {}
+        except (OSError, ValueError):
+            continue
+        walk(spec if rel.lower().endswith(".n2d.json") else [x.get("text") for x in spec.get("labels") or [] if isinstance(x, dict)])
+    return list(dict.fromkeys(out))
+
+
+def readiness_packets(script, course=None):
+    """[{id, where, mechanic, slides, situation, picture, question, items}] - for each self-check and module-check question, the
+    words of every slide before its task opens (on screen, in its drawing, or the instructor's cue of a slide of short points)
+    and the question as the trainee sees it, with the words in its own drawing - never its answer. A practical is one packet
+    too: its task and, as its items, the names under "fails if missed" that its slide shows before anybody starts"""
     slide_no, sets, set_of = plan_of(script)
     out, seen = [], []
     for s in script.get("screens", []):
         if s.get("kind") == "slide":
-            seen.append("Slide %d: %s" % (slide_no[s["id"]], slide_words(s)))
+            drawn = figure_words(course, script.get("module"), s["id"]) if course else []
+            seen.append("Slide %d: %s%s" % (slide_no[s["id"]], seen_words(s), "\nIn its drawing: " + "; ".join(drawn) if drawn else ""))
         elif s.get("kind") == "task-slide":
             st = set_of.get(s.get("opens"))
             for q in st["questions"] if st and st["kind"] in ("self-check", "module-check") else []:
                 out.append({"id": q["id"], "where": place(script, q["id"]), "mechanic": mech(q), "slides": list(seen),
-                            "question": as_text(q.get("question")), "items": cold_items(q)})
+                            "situation": as_text(q.get("situation")), "question": as_text(q.get("question")), "items": cold_items(q),
+                            "picture": figure_words(course, script.get("module"), q["id"]) if course else []})
+        critical = [x for x in s.get("criteria") or [] if isinstance(x, dict) and x.get("critical")]
+        if critical:
+            out.append({"id": s["id"], "where": place(script, s["id"]), "mechanic": "practical", "slides": [], "picture": [],
+                        "situation": "", "question": as_text(s.get("text")),
+                        "items": [as_text(x.get("short")).strip() or as_text(x.get("item")) for x in critical]})
     return out
 
 
@@ -3060,7 +3212,7 @@ def cmd_readiness(course, module, record=None):
     """no --record: the packets for the cold trainee, as JSON; --record <file>: its findings kept beside the script"""
     script = load(paths(course, module)["script"])
     if not record:
-        print(json.dumps(readiness_packets(script), ensure_ascii=False, indent=1))
+        print(json.dumps(readiness_packets(script, course), ensure_ascii=False, indent=1))
         return 0
     got = load(record)
     ids = {q["id"] for q in readiness_packets(script)}
@@ -3301,7 +3453,8 @@ def finding_groups(script, course=None):
             ("The old course check", old_course_findings(course, script)),
             ("The facts check (the fact-checker's verdicts, numbers proved in a source)",
              fact_findings(course, script) + proof_findings(course, script)),
-            ("The activities check (formats, simulator tasks)", activity_findings(course, script)),
+            ("The activities check (formats, the TLAs signed at Stage 2, simulator tasks)",
+             activity_findings(course, script) + tla_findings(course, script)),
             ("The hours check (practical against the programme)", hours_findings(course, script)),
             ("The class-time check (active share)", active_findings(script))]
 
@@ -3348,6 +3501,8 @@ def activity_findings(course, script):
         reg = _course_json(course, "instructor_led.json").get("register") or {}
         exp = str((_course_json(course, "architecture.json").get("course") or {}).get("course_type") or "").upper() == "EXPERIENCED"
     plan = af.plan(rows, reg, bloom_map.lang_code(script.get("course_language") or "English"), exp) if rows else []
+    signed = course_gate.signed_tlas(course, script.get("module")) if plan else {}
+    plan = [af.seed_signed(p, signed.get(p["sid"]), reg.get(p["sid"])) for p in plan]
     found, mod = [], T(script, "s_the_module")
     add = lambda level, key, **kw: found.append({"where": mod, "screen": "", "field": "", "level": level, "rule": key.replace("_kept", ""),
                                                  "fix": "", "detail": T(script, key, **kw)})
@@ -3387,7 +3542,61 @@ def activity_findings(course, script):
         have = ", ".join(sorted({af.label(f) for f in pool})) or "none"
         picks = "; ".join("[%s] %s" % (k, af.label(k)) for k in p["picks"] if af.FORMATS[k]["drafts"] != "feature")
         add(FAIL, "a_type_unserved", sid=p["sid"], tt=tt, src=p["source"], have=have, picks=picks)
-    return found + sim_findings(course, script)
+    return found + sim_findings(course, script) + equipment_findings(script)
+
+
+@gated
+def tla_findings(course, script):
+    """MUST-FIX (gate 4): a Sub-ILO the module does not practise in the teaching-learning activity the expert signed for it
+    at Stage 2 (pedagogy_review.json proposed.tla) where its placement puts it (knowledge/instructor-led.json formats
+    "placement"): a tablet TLA a question in one of its mechanics, any other an activity or active slide in its format
+    (i_tla_unbuilt). The writer's reason in "tla_why": {Sub-ILO: why} at the top of the script keeps it a note, shown to
+    the owner. Nothing to check with no signed review."""
+    if not course or str(script.get("module")).lower() == "final":
+        return []
+    signed = course_gate.signed_tlas(course, script.get("module"))
+    m = ilo_map.read(course) if signed else None
+    lr = ilo_map.module_rows(m, script.get("module")) if m else []
+    leaves = set(ilo_map.leaves(lr)) if lr else set()
+    signed = {k: v for k, v in signed.items() if k in leaves}     # a parent row's children carry their own TLAs
+    why = script.get("tla_why") if isinstance(script.get("tla_why"), dict) else {}
+    found, mod = [], T(script, "s_the_module")
+    for sid in sorted(signed, key=lambda x: [int(n) if n.isdigit() else n for n in re.split(r"(\d+)", x)]):
+        st = signed[sid]
+        own = [s for s in script.get("screens", []) if sid in sub_ilos_of(s)]
+        if any(af.builds(st["tla"], s) for s in own):
+            continue
+        pl = af.placement(st["tla"])
+        have = sorted({af.label(af.format_of(s)) for s in own if af.format_of(s)}
+                      | {str(s.get("mechanic")) for s in own if s.get("kind") in ("self-check", "module-check")})
+        want = (T(script, "i_tla_tablet", m=", ".join(pl["mechanics"])) if pl["place"] == "tablet"
+                else T(script, "i_tla_screen", fmt=" / ".join(af.built_by(st["tla"]))))
+        kw = dict(sid=sid, tla=st["name"], how=st["how"] or st["name"], want=want, have=", ".join(have) or "-")
+        r = str(why.get(sid) or "").strip()
+        key, level = ("i_tla_unbuilt_kept", NOTE) if r else ("i_tla_unbuilt", FAIL)
+        found.append({"where": mod, "screen": "", "field": "tla_why", "level": level, "rule": "i_tla_unbuilt", "fix": "",
+                      "detail": T(script, key, why=r, **kw)})
+    return found
+
+
+INSTRUMENT_WORDS = re.compile(r"\b(multimeters?|insulation testers?|megger|megohmmeters?|oscilloscopes?|clamp meters?|ammeters?|"
+                              r"voltmeters?|manometers?|pressure gauges?|thermometers?|calibrators?|gas detectors?|analy[sz]ers?)\b", re.I)
+
+
+@gated
+def equipment_findings(script):
+    """a module that teaches an instrument has at least one activity where the trainee uses the real one and records readings
+    (a_no_real_equipment): an activity with "instrument" or "equipment" and "record" fields. A self-check never stands in for it."""
+    if str(script.get("module")).lower() == "final":
+        return []
+    screens = script.get("screens", [])
+    taught = sorted({m.group(1).lower() for s in screens if s.get("kind") == "slide"
+                     for m in INSTRUMENT_WORDS.finditer(" ".join(str(s.get(f) or "") for f in ("title", "text", "notes")))})
+    if not taught:
+        return []
+    if any(s.get("kind") == "activity" and s.get("record") and (s.get("instrument") or s.get("equipment")) for s in screens):
+        return []
+    return [finding(script, None, "", RULED, "a_no_real_equipment", what=", ".join(taught[:3]))]
 
 
 def blocking(findings):
@@ -3426,13 +3635,18 @@ def operator_facts(course, script):
     return facts
 
 
+def is_practical(s):
+    """an activity screen in the programme's practical time - not a classroom one in the theory time ("time": "theory")"""
+    return s.get("kind") == "activity" and s.get("time") != "theory"
+
+
 def summary(script):
     screens = script.get("screens", [])
     sl = [s for s in screens if s.get("kind") == "slide"]
-    th_min = sum(minutes(s) for s in sl)
+    th_min = sum(minutes(s) for s in sl + [s for s in screens if s.get("kind") == "activity" and not is_practical(s)])
     return {"slides": len([s for s in screens if s.get("kind") in INSTRUCTOR]), "theory_min": th_min,
             "task_min": sum(minutes(s) for s in screens if s.get("kind") == "task-slide"),
-            "practice_min": sum(minutes(s) for s in screens if s.get("kind") == "activity"),
+            "practice_min": sum(minutes(s) for s in screens if is_practical(s)),
             "slide_words": sum(wc(s.get("title", ""), s.get("text", "")) for s in sl),
             "note_words": sum(wc(s.get("notes", "")) for s in sl),
             "total_min": sum(minutes(s) for s in screens if s.get("kind") in INSTRUCTOR)}
@@ -3634,6 +3848,8 @@ def task_body(e, V, script, s):
             steps.append('<div class="step"><p><b>%d.</b> %s</p>%s</div>' % (n, V(sit.strip()), "".join(
                 '<div class="opt%s">%s</div>' % (" right" if starred(a) else "", V(unstar(a))) for a in acts.split("|") if a.strip())))
         out.append('<p class="mh">%s</p>%s' % (e(T(script, "mm_scenario")), "".join(steps)))
+    elif ls and m in interact_formats.TYPES:            # a played question: everything its task is made of, line by line
+        out.append("<ul>%s</ul>" % "".join("<li%s>%s</li>" % (' class="ok"' if starred(x) else "", V(unstar(x))) for x in ls))
     return "".join(out)
 
 
@@ -3688,8 +3904,7 @@ dl{display:grid;grid-template-columns:12em 1fr;gap:6px 14px;margin:8px 0 0} dt{c
 h1,h2{color:var(--navy)} @media (max-width:640px){dl{grid-template-columns:1fr}.slidebox{grid-template-columns:1fr}} @media print{body{background:#fff}.card{box-shadow:none}}
 """
     status = (T(script, "s_status_approved", by=script.get("approved_by", ""), on=script.get("approved_on", ""))
-              if script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
-              else T(script, "s_status_draft"))
+              if approved(script) else T(script, "s_status_checked") if cleared(script) else T(script, "s_status_draft"))
     title = T(script, "s_page_title", m=script.get("module"))
     slide_no, sets, set_of = plan_of(script)
     th_found, taught_on = theory_findings(script)
@@ -3823,7 +4038,9 @@ h1,h2{color:var(--navy)} @media (max-width:640px){dl{grid-template-columns:1fr}.
                 e(T(script, "s_question_n", q=qn, of=len(st["questions"]))), " hands" if hands else "",
                 e(mech_label(mech(s), script.get("operator_language", "en"))),
                 ' <span class="grp">%s</span>' % e(T(script, "s_group", group=group_label(script, s))) if group_of(s) else "", e(s["id"])))
-            o.append('<div class="tablet"><p><b>%s</b></p>%s</div>' % (V(s.get("question")), task_body(e, V, script, s)))
+            o.append('<div class="tablet">%s<p><b>%s</b></p>%s%s</div>' % (
+                "<p>%s</p>" % V(s["situation"]) if s.get("situation") else "", V(s.get("question")), task_body(e, V, script, s),
+                "<ul>%s</ul>" % "".join("<li>%s: %s</li>" % (e(k), V(v)) for k, v in s["says"].items()) if s.get("says") else ""))
             tn = taught_on.get(s["id"])
             o.append('<dl>%s<dt>%s</dt><dd>%s</dd><dt>%s</dt><dd>%s</dd>%s</dl></div>' % (
                 ("<dt>%s</dt><dd>%s</dd>" % (e(T(script, "s_correct")), e(s.get("correct", "")))) if uses(s, "options") else "",
@@ -3905,7 +4122,7 @@ def build_docx(course, script):
                     f["where"], (" · " + f["field"]) if f["field"] else "", f["detail"],
                     (" %s: %s" % (T(script, "s_textcheck_instead"), f["fix"])) if f["fix"] else "",
                     level_word(script, f["level"])), color="B4453A")
-    names = {"title": "s_title", "text": "s_text", "visual": "s_visual", "notes": "s_notes", "minutes": "s_minutes",
+    names = {"situation": "s_situation", "title": "s_title", "text": "s_text", "visual": "s_visual", "notes": "s_notes", "minutes": "s_minutes",
              "question": "s_question", "correct": "s_correct", "feedback": "s_feedback", "mechanic": "s_mechanic",
              "visual_kind": "s_visual_kind", "answer": "s_answer", "values": "s_values"}
     names.update({f: "s_" + f for f in SLIDE_EXTRA + TASK_SLIDE_EXTRA})
@@ -4081,6 +4298,8 @@ def as_text(v):
     a value that was not text crashed the understood list and the log, after the script was already written)"""
     if isinstance(v, (list, tuple)):
         return " / ".join(as_text(x) for x in v)
+    if isinstance(v, dict):                              # a practical's criterion, a step: its parts by name
+        return "; ".join("%s: %s" % (k, as_text(x)) for k, x in v.items())
     if isinstance(v, bool):
         return "yes" if v else "no"
     return "" if v is None else str(v)
@@ -4138,7 +4357,7 @@ def describe(script, ch):
     if f.startswith("opt."):
         return "%s: answer %s becomes \"%s\" (was \"%s\")" % (where, f[4], short(ch["new"]), short(ch["old"]))
     name = {"title": "the title", "text": "the slide text", "visual": "the planned picture", "notes": "the instructor notes",
-            "minutes": "the minutes", "question": "the question", "feedback": "the feedback", "mechanic": "how the trainee answers",
+            "minutes": "the minutes", "situation": "the situation", "question": "the question", "feedback": "the feedback", "mechanic": "how the trainee answers",
             "visual_kind": "the kind of picture", "answer": "the answer", "values": "the values to choose from"}.get(f, f)
     old, new = as_text(ch["old"]), as_text(ch["new"])
     if len(old) > 60 or len(new) > 60:
@@ -4151,8 +4370,10 @@ ILO_CHECK = "ilo_map"          # approved_checks: the approval was made with the
 
 
 def change_entry(ch):
-    """one applied change as it is remembered until the next approval: what kind, which screen, which field"""
-    return {"op": ch.get("op") or "edit", "screen": ch.get("screen", ""), "field": ch.get("field", "")}
+    """one applied change as it is remembered until the next approval: what kind, which screen, which field, and - for the
+    person who approves only what changed - the old and new words"""
+    said = {k: short(ch[k], 200) for k in ("old", "new") if isinstance(ch.get(k), str)}
+    return dict({"op": ch.get("op") or "edit", "screen": ch.get("screen", ""), "field": ch.get("field", "")}, **said)
 
 
 def touches_ilo_rules(entries):
@@ -4198,6 +4419,9 @@ def show_pending(script, changes, notes):
         print("  - " + describe(script, ch))
     for nt in notes:
         print("  - " + nt)
+    if any(n.startswith(NEW_PROBLEMS) for n in notes):
+        print("\n  apply refuses a list with these problems: change the list and propose again, or - when the operator wants it "
+              "as it is - apply with --despite \"<their reason>\".")
     if changes and approval_note(script, changes):
         print("\n  " + approval_note(script, changes))
     print("\nShow this list to the operator. Only when they confirm:  content_script.py apply <course> --module %s --confirmed"
@@ -4410,7 +4634,9 @@ def cmd_propose(course, module, changes_file, proposed_by=None):
               "(variety is never bought by removing one). Give it another template that carries a picture; or, when the "
               "picture itself was wrong, say so with \"picture_removed_why\" on that screen's change" % ", ".join(lost))
         return 2
-    return write_pending(p, script, changes, new_problems(script, work) if changes else [], "chat", (proposed_by or "").strip() or NOT_STATED)
+    notes = new_problems(script, work) if changes else []
+    code = write_pending(p, script, changes, notes, "chat", (proposed_by or "").strip() or NOT_STATED)
+    return code or (1 if notes else 0)
 
 
 def append_feedback(course, script, changes, source, proposed_by=NOT_STATED, confirmed_by=NOT_STATED):
@@ -4444,7 +4670,7 @@ def archive_name(folder, stem, ext):
     return path
 
 
-def cmd_apply(course, module, confirmed, confirmed_by=None):
+def cmd_apply(course, module, confirmed, confirmed_by=None, despite=None):
     p = paths(course, module)
     if not confirmed:
         print("Stopped - apply needs --confirmed, and that is only given after the operator has read the list and said yes.")
@@ -4463,6 +4689,12 @@ def cmd_apply(course, module, confirmed, confirmed_by=None):
     except Stop as e:
         print("Stopped - the script changed after the list was made (%s). Read the corrections again, and show the new list." % e)
         return 1
+    broken = [n for n in pend["notes"] if n.startswith(NEW_PROBLEMS)]
+    despite = (despite or "").strip()
+    if broken and not despite:
+        print("Stopped - nothing is applied:\n  - %s\nChange the list and propose again, or - when the operator wants it as it "
+              "is - apply with --despite \"<their reason>\"." % "\n  - ".join(broken))
+        return 1
     was_approved = script.get("status") == "approved"
     for ch in pend["changes"]:                       # a picture taken away with a reason waits on the expert's sign-off
         if isinstance(ch, dict) and str(ch.get("picture_removed_why") or "").strip():
@@ -4477,7 +4709,9 @@ def cmd_apply(course, module, confirmed, confirmed_by=None):
     proposed_by = pend.get("proposed_by") or NOT_STATED
     confirmed_by = (confirmed_by or "").strip() or NOT_STATED
     append_feedback(course, script, pend["changes"], {"word": "Word file", "pdf": "PDF", "chat": "chat"}.get(pend["source"], pend["source"]),
-                    proposed_by, confirmed_by)
+                    proposed_by, confirmed_by + (", despite new problems: " + despite if broken else ""))
+    if broken:
+        pend["despite"] = despite
     os.makedirs(p["old"], exist_ok=True)
     if os.path.isfile(p["docx"]):
         shutil.move(p["docx"], archive_name(p["old"], "%s_SCRIPT" % mid(module), ".docx"))
@@ -4486,7 +4720,7 @@ def cmd_apply(course, module, confirmed, confirmed_by=None):
     os.replace(p["pending"], archive_name(p["old"], "%s.applied" % mid(module), ".json"))
     render(course, module, quiet=True)
     print("Applied %d change(s), logged in FEEDBACK_LOG.md, and made a fresh review page and Word file.%s%s"
-          % (len(pend["changes"]), " The module is back to draft: it needs the operator's \"next\" again." if was_approved and pend["changes"] else "",
+          % (len(pend["changes"]), " The next build checks these words; they wait for a person's approval (course_mode.py)." if was_approved and pend["changes"] else "",
              ("\n  %d comment(s) and note(s) were NOT applied - they are instructions, not edits. Propose the change for "
               "each (content_script.py propose), show it, and apply it when the operator confirms." % len(asked)) if asked else ""))
     return 0
@@ -4503,56 +4737,16 @@ def cmd_discard(course, module):
     return 0
 
 
-def unattended_signer(course):
-    """the one approval an unattended run may record (L70): the expert's own Ready, signed by name in the training
-    app's editor and pulled into pedagogy_review.json - "<name> (Ready in editor)". None when there is none."""
-    if os.environ.get("NOVIKONTAS_TRIAL") == "1" and os.path.isfile(os.path.join(workspace.master_of(course), "FACTORY_TRIAL.json")):
-        return "Factory trial"                 # a factory trial (factory_trial.py) has no expert; it signs its own STOPs
-    rev = workspace.claude_path(course, "pedagogy_review.json")
-    data = (load(rev) if os.path.isfile(rev) else {}) or {}
-    by = (data.get("ready") or {}).get("by", "").strip()
-    rows, answered = unanswered(data)
-    # a Ready over rows nobody answered is not a review (GAS BASIC: Ready with 0 of 124 rows answered approved every script)
-    return "%s (Ready in editor)" % by if by and rows and not answered else None
-
-
-def unanswered(rev):
-    """(rows, [module/topic not answered]) - every topic row of the experts' documents, and the ones the expert gave no
-    answer on: no OK, no note, no decision of their own"""
-    rows, left = 0, []
-    for n, m in sorted(((rev or {}).get("modules") or {}).items()):
-        for i, x in sorted(((m or {}).get("rows") or {}).items()):
-            rows += 1
-            if not (x.get("expert_review") or x.get("expert_notes") or ((x.get("proposed") or {}).get("expert"))):
-                left.append("%s/%s" % (n, i))
-    return rows, left
-
-
-def cmd_approve(course, module, by, despite=False):
-    p = paths(course, module)
-    signer = unattended_signer(course) if os.environ.get("NOVIKONTAS_AUTO_BUILD") == "1" else None
-    if signer and by != signer:
-        # the run has its signer: the refusal names it, not the expert's Ready (a factory trial's writers were told the
-        # expert had left every row unanswered, which hid the script's own findings)
-        print("Not approved - an unattended run approves with --by \"%s\" only." % signer)
-        return 1
-    if os.environ.get("NOVIKONTAS_AUTO_BUILD") == "1" and not signer:
-        rp = workspace.claude_path(course, "pedagogy_review.json")
-        rows, left = unanswered(load(rp) if os.path.isfile(rp) else {})
-        why = ("the expert pressed Ready with %d of %d topic rows unanswered (%s%s) - a Ready is a review only when every row "
-               "has the expert's answer" % (len(left), rows, ", ".join(left[:6]), " ..." if len(left) > 6 else "")) if left else \
-            "nobody pressed Ready"
-        print("Not approved - an unattended run approves only with the expert's own Ready from the editor: %s. "
-              "Build --draft and say which scripts wait (script/GUIDE.md §4)." % why)
-        return 1
-    script = load(p["script"])
-    if os.path.isfile(p["pending"]):
-        print("Not approved - there are understood changes waiting. Apply them (after the operator confirms) or discard them first.")
-        return 1
+def passes(course, module, script, despite=False, name="Not approved"):
+    """every check an approval stands on, run on the script as it is -> (None, None) when it must not be built, else
+    (the must-fix findings the operator let stand, whether the ILO map and sources rules were checked in full)"""
+    if os.path.isfile(paths(course, module)["pending"]):
+        print(name + " - there are understood changes waiting. Apply them (after the operator confirms) or discard them first.")
+        return None, None
     probs = validate(script)
     if probs:
-        print("Not approved - the script still has problems:\n" + "\n".join("  - " + x for x in probs))
-        return 1
+        print(name + " - the script still has problems:\n" + "\n".join("  - " + x for x in probs))
+        return None, None
     must = blocking(all_findings(script, course))
     # 2.49.2 (F9): a script approved before the ILO map and sources rules (2.42.0), changed in a way that does not touch what those
     # rules read (a picture, a word), is not held to them again - they stay suggestions. A new approval is checked in full.
@@ -4568,10 +4762,53 @@ def cmd_approve(course, module, by, despite=False):
     for f in waived:
         print("  %s: %s - %s" % (f["where"], f["detail"], design_choices.label(chosen[next(r for r, pre in DESIGN_FINDINGS.items() if f["rule"].startswith(pre))])))
     if must and not despite:
-        print("Not approved - the checks found %d thing(s) that must be fixed first:\n%s\n\n"
+        print(name + " - the checks found %d thing(s) that must be fixed first:\n%s\n\n"
               "  Fix them in the script (propose, confirm, apply) - or, if the operator has read them and wants the\n"
               "  script as it is (L26), approve with --despite-findings; that decision is recorded with the approval."
               % (len(must), "\n".join("  - %s%s: %s" % (f["where"], (", " + f["field"]) if f["field"] else "", f["detail"]) for f in must)))
+        return None, None
+    if not despite:                                          # the words fit their slides before anything is built from them
+        import preflight
+        fits = preflight.fit_for_approval(course, module, script)
+        if fits:
+            print(name + " - %d slide problem(s) in the layout, found before any picture is chosen:\n%s\n\n"
+                  "  Shorten the words or name another \"layout\" (propose, confirm, apply), then again - or approve with\n"
+                  "  --despite-findings when the operator wants it as it is." % (len(fits), "\n".join("  - " + x for x in fits[:12])))
+            return None, None
+    return must, not lenient or not ilo
+
+
+def cmd_clear(course, module):
+    """the build's own check of a script nobody has approved: every check an approval stands on. What passes is "checked"
+    and waits for the one approval at the end of the course (course_mode.py) - no name is signed. Exit 0 it may be built"""
+    p = paths(course, module)
+    script = load(p["script"])
+    probs = course_gate.problems(course, module)
+    if probs:
+        print(course_gate.stop_message(module, probs, "built"))
+        return 2
+    must, full = passes(course, module, script, name="Not built")
+    if must is None:
+        return 1
+    script.update({"status": "checked", "checked_on": date.today().isoformat(), "checked_hash": content_hash(script),
+                   "based_on": course_gate.basis(course, script.get("module"))})
+    if full:
+        script["approved_checks"] = sorted(set(script.get("approved_checks") or []) | {ILO_CHECK})
+    save(p["script"], script)
+    render(course, module, quiet=True)
+    print("Module %s's script passed every check - %s." % (script["module"], course_mode.WAITING))
+    return 0
+
+
+def cmd_approve(course, module, by, despite=False):
+    if os.environ.get("NOVIKONTAS_AUTO_BUILD") == "1":
+        print("Not approved - an unattended run approves nothing, in nobody's name. The build checks the words itself, and "
+              "the finished course waits for one approval by a person: course_mode.py <course> --approve --by \"<name>\"")
+        return 1
+    p = paths(course, module)
+    script = load(p["script"])
+    must, full = passes(course, module, script, despite)
+    if must is None:
         return 1
     script["approved_despite_findings"] = [dict(f, date=date.today().isoformat()) for f in must] if must else []
     signed = expert_list(course, script)                     # the approval signs the expert's list (knowledge/rules.json)
@@ -4582,8 +4819,9 @@ def cmd_approve(course, module, by, despite=False):
     script.pop("pictures_removed", None)                     # signed with this approval
     script.update({"status": "approved", "approved_by": by, "approved_on": date.today().isoformat(), "approved_hash": content_hash(script),
                    "based_on": course_gate.basis(course, script.get("module"))})
-    script.pop("since_approval", None)
-    if not lenient or not ilo:                       # the ILO map and sources rules were checked in full (or the script meets them)
+    for k in ("since_approval", "checked_on", "checked_hash"):
+        script.pop(k, None)
+    if full:                                         # the ILO map and sources rules were checked in full (or the script meets them)
         script["approved_checks"] = sorted(set(script.get("approved_checks") or []) | {ILO_CHECK})
     save(p["script"], script)
     render(course, module, quiet=True)
@@ -4605,8 +4843,9 @@ BASIS_NOTE = ("  note: this script was approved before the factory recorded what
 def cmd_status(course, module):
     p = paths(course, module)
     script = load(p["script"])
-    ok = script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
-    print("Module %s: %s%s" % (script.get("module"), "approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if ok else "draft - not approved",
+    ok = cleared(script)
+    print("Module %s: %s%s" % (script.get("module"), "approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if approved(script)
+                               else "checked - " + course_mode.WAITING if ok else "draft - not approved",
                                "; understood changes are waiting for confirmation" if os.path.isfile(p["pending"]) else ""))
     if ok:
         ch = basis_changes(course, script)
@@ -4633,13 +4872,14 @@ def instructor_notes_md(script):
     labelled lines per slide (theory-rules.json "notes"), the OPEN TASK prompt at every task - in the course language, and never on a slide.
     Made from the content script, so the approved script stays the one source."""
     slide_no, sets, set_of = plan_of(script)
-    ok = script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
+    ok = approved(script)
     total = sum(minutes(s) for s in script.get("screens", []) if s.get("kind") in INSTRUCTOR)
     o = ["# Module %s · %s — instructor notes" % (script.get("module"), script.get("title", "")), "",
          "<!-- Made from the content script (working_claude/script/%s.json) by content_script.py. It is shown on the "
          "instructor's panel, never on a slide. Corrections go through the review Word file or the chat, not "
          "this file. -->" % mid(script.get("module")), "",
-         "%s · %g min" % ("Approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if ok else "Draft - not yet approved", total), ""]
+         "%s · %g min" % ("Approved by %s on %s" % (script.get("approved_by"), script.get("approved_on")) if ok else
+                         "Checked - " + course_mode.WAITING if cleared(script) else "Draft - not yet approved", total), ""]
     for s in script.get("screens", []):
         k = s.get("kind")
         if k not in INSTRUCTOR:
@@ -4721,10 +4961,13 @@ def cmd_check(course, module):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("render", "check", "read", "propose", "apply", "discard", "approve", "status", "readiness"):
+    for name in ("render", "check", "read", "propose", "apply", "discard", "clear", "approve", "status", "readiness", "preflight"):
         s = sub.add_parser(name)
         s.add_argument("course")
         s.add_argument("--module", required=True)
+        if name == "preflight":
+            s.add_argument("--slides", help="the changed slides for the fit check, s05,s10 (default: every slide)")
+            s.add_argument("--no-fit", action="store_true", help="the script rules only, no fit check")
         if name == "readiness":
             s.add_argument("--record", help="the cold trainee's findings, a JSON list (agents/task-readiness.md)")
         if name == "read":
@@ -4735,6 +4978,7 @@ def main(argv=None):
         if name == "apply":
             s.add_argument("--confirmed", action="store_true")
             s.add_argument("--confirmed-by", help="who read the list and said yes - the operator's name (default: not stated)")
+            s.add_argument("--despite", help="the reason to apply a list that would leave new problems in the script")
         if name == "approve":
             s.add_argument("--by", required=True)
             s.add_argument("--despite-findings", action="store_true",
@@ -4748,7 +4992,7 @@ def main(argv=None):
         return 2
     if a.cmd in ("render", "approve"):                      # 2.42.0 - the approved ILO map and the KB decision come first
         script = load(paths(a.course, a.module)["script"])
-        approved = script.get("status") == "approved" and script.get("approved_hash") == content_hash(script)
+        approved = cleared(script)
         probs = course_gate.problems(a.course, a.module) if (a.cmd == "approve" or not approved) else []
         if probs:
             print(course_gate.stop_message(a.module, probs, "started" if a.cmd == "render" else "approved"))
@@ -4761,10 +5005,11 @@ def main(argv=None):
             print(BASIS_NOTE)
     return {"render": lambda: render(a.course, a.module), "check": lambda: cmd_check(a.course, a.module), "read": lambda: cmd_read(a.course, a.module, a.docx, a.pdf),
             "propose": lambda: cmd_propose(a.course, a.module, a.changes, a.proposed_by),
-            "apply": lambda: cmd_apply(a.course, a.module, a.confirmed, a.confirmed_by),
-            "discard": lambda: cmd_discard(a.course, a.module),
+            "apply": lambda: cmd_apply(a.course, a.module, a.confirmed, a.confirmed_by, a.despite),
+            "discard": lambda: cmd_discard(a.course, a.module), "clear": lambda: cmd_clear(a.course, a.module),
             "approve": lambda: cmd_approve(a.course, a.module, a.by, a.despite_findings), "status": lambda: cmd_status(a.course, a.module),
-            "readiness": lambda: cmd_readiness(a.course, a.module, a.record)}[a.cmd]()
+            "readiness": lambda: cmd_readiness(a.course, a.module, a.record),
+            "preflight": lambda: __import__("preflight").main(a.course, a.module, a.slides, not a.no_fit)}[a.cmd]()
 
 
 if __name__ == "__main__":

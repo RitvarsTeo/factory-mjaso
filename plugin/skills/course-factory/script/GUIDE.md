@@ -1,7 +1,7 @@
 # Writer card - one module's content script (Stage 3)
 
 You write one module's script: every word the class sees and hears, every task the trainees answer. Code builds the
-deck and the task pages from it; the operator approves it before anything is built. This card is all you read besides
+deck and the task pages from it; the build checks it before it builds. This card is all you read besides
 the course's own material. The choices - layouts, visuals, task kinds, how a topic is taught - are yours.
 
 ## What good looks like
@@ -33,11 +33,20 @@ python scripts/module_skeleton.py make <course> --module N   writes working_clau
 python kb/scripts/kb_tool.py search <kb> "<words>" --course <course>   the knowledge base, several phrasings
 ```
 
+Search in the order `kb/GUIDE.md` sets: **the online Knowledge Base first** (the "Knowledge Base" connector:
+`search_knowledge` in English, open each hit with `read_document_node`, save what you read with `kb_tool.py online
+save`), then the course's own knowledge base (`kb_tool.py search`, which reads the saved passages first and stops when
+one answers), the course libraries, the web. Not connected or offline: say so in one line and go on with steps 2-4.
+
 Also read the module's rows in `working_claude/pedagogy_review.json` (the level each Sub-ILO is taught and checked at, the
 task decided for it, the experts' notes) and, in a rebuild, `architecture.json` → `from_old_course` and the old slides it
 names: keep the old order and what each old slide explained, lift the delivery around it. Where a course library exists,
 `course-visuals/scripts/subject_library.py find "<subject>" --course "<course>"` gives cited facts and photos; a row
 marked CONFLICT is not settled - name it in the notes, never pick a value. Never open a whole `document.md`.
+
+Module 1 is written, built and looked at (the visual review) before the other modules are written; every later writer
+reads `working_claude/RUN_LESSONS.md` and `SEEN_IN_EARLIER_MODULES.md` first. Ten modules written side by side before any look repeat the
+same faults in every one.
 
 ## The skeleton
 
@@ -50,6 +59,22 @@ its words are. Write the words in place. You may change a screen's shape, its me
 the safe move, any other is fine when the content asks for it), add a slide for a real idea the wording hides (take its
 minutes from a slide of the same Sub-ILO), or split one. Never add an active slide that asks what the slide before it
 just said. Keep the ids, the `sub_ilo` tags, the order of blocks and the minutes' sum.
+
+**The signed TLA leads.** Where the expert signed the outcome review at Stage 2, each Sub-ILO's teaching-learning
+activity is theirs (`pedagogy_review.json` → `proposed.tla` and `how`), and the skeleton places it by where it is done
+(`knowledge/instructor-led.json` → `formats.placement`): a tablet TLA (confusable-sort, vocabulary, key-feature,
+critique ...) is its self-check question in a mechanic that practises it; a slide TLA (case-dilemma, worked-example,
+contrast-pair ...) is a case of that format at the end of its block, and the retrieval rounds one quick-fire drill before
+the recap; a classroom TLA (walkthrough, hazard-map, challenge-response ...) is an activity screen in the theory time
+(`"time": "theory"`); an equipment TLA (demonstration, desktop-sim, planted-defect ...) is an activity in the practical
+hours, or a demonstration at the front (`"delivery": "demonstration"`) where the module has none; an observer role or a
+trainee-led debrief rides on a team activity (`"features"`). The screen's `"to_write"` quotes the expert's brief: write
+it to that brief. The signed classroom activities take at most a third of the module's theory time
+(`theory-rules.json` `skeleton.signed_activity_share_max`); a module whose minutes cannot hold every one folds them (one
+a TLA for the module, then fewer in class) - a drill that is left over joins the practical hours where the module has
+them - and says for each one left out why in `"tla_why"` at the top of the script. Keep the signed format or mechanic;
+if you change one, say why in `"tla_why"` (`{"4.1.2": "..."}`) - without a reason it is a must-fix (`i_tla_unbuilt`,
+gate 4), with one a note the owner reads.
 
 ## The script
 
@@ -79,7 +104,8 @@ the task slide that opens it.
   slide's line or point, a reveal, a question's answer or feedback). A quote the knowledge base holds word for word,
   with the line's numbers and at least half its words, proves the line - the fact-checker never has to judge it. A quote
   no passage holds proves nothing: the line goes to the fact-checker.
-- `"src"` on a slide: the passages its facts come from, as the search printed them (file and page). The module's
+- `"src"` on a slide: the passages its facts come from, as the search printed them (file and page; an online one as
+  `KB: <document> (<edition>) p.<page> node <node id>`). The module's
   `"sources"` lists every document with its edition and sections. An operator-stated fact goes in `operator_facts`.
   A value made up for a teaching case (a reading on a sample record, a planted error) goes in `"case_data"`:
   `[{"value": "131 %", "where": "s16", "what": "the course's sample protection test record"}]` - never a rule or a limit.
@@ -133,6 +159,25 @@ tone - and no one layout is on more than a third of the module's teaching slides
 | `task` | a task: its code, what to do, how long, the photo of the place or the tablet | a task slide or room activity | side, share, tone | 1-5 | 60 |
 | `recap` | what to take away, numbered across the slide | `"recap": true` | tone | 3-6 | 70 |
 
+**A slide opens whole - one click, not one a line.** A slide's words (a list, a table, steps, compare tiles, a number, a
+task) all show at once: one stop. The deck adds a stop only where something is revealed or a drawing teaches in order:
+
+- a question and its answer: the `"ask"` shows with the words, then one Next shows the `"reveal"` (a `case`'s choices, then
+  its answer);
+- a drawing that lights its parts in order: a `pins` photo (one pin and its line per Next), or a figure whose steps name
+  lines (`"line"`) beside an `"ask"` - at most 4 lines walk one stop each;
+- a slide never needs more than about 5 Nexts.
+
+Do not write a slide so that each point waits for its own Next. A genuine build-up (a sequence the room must see grow,
+one item at a time) is the rare case: set `"build": true` on the slide in the build sheet, and keep it to 5 lines or fewer.
+
+**A drawing that says it all is shown alone.** When a slide's 2D figure says each line in full - the line's term on one
+of its parts and the line's point in that part's own words - the lines are not printed under it as well: the slide shows
+the drawing alone, large, and the lines are the instructor's, in the notes, word for word (`compile/scripts/figure_said.py`
+says when a line counts as said). Write such a slide so the figure carries the whole point (the term on the part, its
+meaning in the short words under it, at most 3 a name); keep the line in `text` as it is - it is still the approved line.
+A figure that names the parts and leaves their points to the lines keeps every line on screen.
+
 The fields a layout reads:
 
 - **Points.** Where `text` is the full sentence, put the screen words in `"points"` (2-6 short points); the screen shows
@@ -162,7 +207,8 @@ Every slide but the recap has a picture slot: `"picture": {"kind": "photo|figure
 
 - **A camera first.** The order for every slot: a real photo from the web (any licence, credited in the full-screen
   view) - the course's own, the knowledge base, the old course and the libraries first; then a generated picture (a
-  person checks it); then a 2D / 3D figure; only then a photo to take at Novikontas. One photo shows one thing; several
+  person checks it); then a 2D figure (3D only where the lesson is a shape, an inside or a layout in space, never
+  because a photo is missing); only then a photo to take at Novikontas. One photo shows one thing; several
   of a sort go in `"items"`. A photo still to take is `photo_to_take` and goes on the photos-to-take list - never a stop.
 - **A drawing for what a camera cannot show:** a flow, an inside, a state, a cause, an order, numbers. Code builds it
   from words and data you write in its starter - never x/y or sizes:
@@ -179,6 +225,15 @@ Every slide but the recap has a picture slot: `"picture": {"kind": "photo|figure
   alarm sounds when a value crosses its limit, what stops when a part fails. A figure whose steps only light names is a
   list: make it a path or scene with go / fail / flow / esd, or drop it. Steps walk the figure in reading order with the
   slide's lines (step k names line k); motion only where a change is learned.
+- **Write on the photos that exist.** `python ../course-visuals/scripts/photo_shelf.py show <course> --module N` lists
+  the photographs already found and looked at, by point. A slide whose picture has `"shelf"` keeps that photo and its
+  `"shows"`: write the words on what is in it. A point with none is a drawing, a table, a number or a case - ask for a
+  photo beyond the shelf only for a thing you know is photographed.
+- **The right photo, said in one line.** Write `"shows"` as the exact thing where the work happens ("butterfly valve
+  with a pneumatic actuator, engine room"; "site meeting at a hull in dry dock"), not its family ("valve"), and search with those words. Before a photo goes on a slide, say in
+  one line what it really shows; if that line does not match the slide's title, it is the wrong photo - a ball valve for
+  a butterfly valve, shore gear for ship gear, a museum panel for a working one. A blurry or upscaled screenshot is worse
+  than a clean drawing of the same thing; a row of icons is never a stand-in for a machine or a meter.
 - **Things are pictures, never named boxes.** Labels sit on the part; real proportions (a valve small, a tank big).
   Words on a figure are short - a name 3 words at most, a tag 4; the rest goes in the notes.
 - **You never choose colours.** No hex in a spec: amber is "now", green good, red a hazard (one red); the engines take
@@ -189,31 +244,66 @@ Every slide but the recap has a picture slot: `"picture": {"kind": "photo|figure
 
 ### Activities
 
-The activities' minutes add up to the programme's practical time for the module, no more and no fewer; more hands-on work goes in the theory time as a demonstration or a worked example (a slide marked active).
+The practical activities' minutes add up to the programme's practical time for the module, no more and no fewer; more hands-on work goes in the theory time as a demonstration or a worked example (a slide marked active), or a classroom activity marked `"time": "theory"` (a signed classroom TLA) - its minutes are theory minutes.
 
-An `activity` screen is a practical in class: `"format"` (from the plan - a case dilemma, scenario-run with `"events"`,
+An `activity` screen is a practical in class: `"format"` (the signed TLA, else from the plan - a case dilemma, scenario-run with `"events"`,
 demonstration, planted-defect, closed-loop, challenge-response, ...), `"roles"`, `"safety"`, `"observe"`, `"minutes"`, and
 `"debrief": {"questions": ["...", "..."], "minutes": 10}` - 2-4 questions inside the activity's minutes. Vary the formats
 across the module; a team outcome is trained in a team format, a hands-on one at the equipment. A simulator activity
 adds `"simulator"` (the code in `coverage/knowledge/simulators.json`), `"scenario"`, `"start"`, `"goal"`,
 `"run_minutes"`, `"steps"`, `"report"` fields and `"criteria"` (the full block: `compile/scripts/sim_tasks.py`).
+**Printed cards and sheets.** What an activity hands out on paper (case cards, role cards, sheets with planted errors) is
+written, never left to the instructor: `working_claude/cards/MNN.json`, `{"a01": [{"title", "kind": "card" | "sheet", "text",
+"rows", "picture", "blank", "copies": "pair"}]}` (every field: `scripts/activity_cards.py`). It stands beside the script, so a
+card reopens no approval and no build. `activity_cards.py check <course> --module N` names the activities without one and prints
+their set-up and case data; `approve` records who read them. A card holds the values the trainee works on, never which one is
+planted or wrong. Paper that exists already (the ship's own plan, a page of the Code): `{"none": "<which one>"}`.
+**Real equipment.** A module that teaches an instrument or a piece of equipment (a multimeter, an insulation tester, an
+oscilloscope, a gas detector ...) has at least one activity where the trainee uses the real one and records what it shows.
+The activity names `"instrument"` (the real tool), `"equipment"` (the rig, a string or a list), `"setup"` (what the
+instructor prepares: faults to plant, the start state) and `"record"`: the readings the trainee writes on the tablet, each
+`{"id", "ask", "kind": "number" | "choice" | "multi" | "time" | "text", "unit", "min" / "max" or "limit"}`. A number carries
+its unit and its limit or expected range from the course's sources ("limit": ">= 1 MOhm"); a reading outside it is flagged on
+the tablet and its verdict and reason are asked. A verdict is a `"choice"` (Accept / Reject). `"steps"` may carry what the
+instructor watches (`{"do", "watch"}`); `"criteria"` with `"critical": true` decide pass or fail, observed by the instructor
+on the tablet. Add `"mistakes"` (the common ones) and, where it applies, `"supervision"`. The tablet builds the trainee's
+bench sheet from this and the instructor's printable sheet beside `MNN_PLAN.html`; a field the script lacks is an empty
+line on the instructor's sheet. The trainee's readings are their own, never graded against a key. A tablet self-check
+never stands in for the hands-on time: the activities' minutes stay the programme's practical time. An activity with no
+`"record"` still gets a plain sheet from its `"report"`, but a module that teaches an instrument and has none with `"record"`
+is flagged (`a_no_real_equipment`).
+
 A critical item (`"critical": true`) may carry `"short"`, its 2-5 word name on the task slide ("Own lock fitted"); without
-it the slide shows the item's first words - the slide holds about 70 words, the task page the full criteria.
+it the slide shows the item's first words - the slide holds about 70 words, the task page the full criteria. The class reads
+that name before it starts: it says what is judged, never the right result ("Decision with reasons", not "No-go with reasons").
+
+The sheet's photographs are the build sheet's: `"photo"` under the activity's screen (the equipment or the place, on the
+briefing) and `"step_photos": {"3": "assets/img/<file>"}` for a step a picture explains better than words. The same `"photo"`
+serves a simulator task. The slide's picture is tall and the page's wide: `"bench_photo": "assets/img/<file>"` gives the page its own,
+and `"fit": "contain"` shows the slide's picture whole on both. The place is the activity's own `"where"`; without it the
+sheet says "In the classroom" for an exercise done with papers only. Write each step as one thing to do, in one sentence: the tablet opens one step at a time. All steps
+stay in sight, so where trainees must decide first ("Say which valve you will operate first"), no later step names the answer.
+A limit belongs to a measured reading only; a count of things found has none (it would give the answer away). A step that says
+"on the picture" names where that picture is: the printed card, or the step's own photograph.
 
 ### Questions
 
-`"mechanic"` is how the trainee answers; `knowledge/media-and-tasks.json` → `mechanics` gives each one's `"answer"`
-format. By family:
+`"mechanic"` is how the trainee answers; `knowledge/media-and-tasks.json` → `mechanics` gives each one's family, its
+engine (what the hands do) and its `"answer"` format. A module is played in the play frame: how each kind is written is
+in `course-task-ux/references/play.md` - read it, do not copy it here.
 
-| Family | Mechanics |
-|---|---|
-| choose | single_choice, multi_select, cloze, true_false |
-| decide | choose_and_justify, scenario, compare, predict |
-| arrange | order, match, categorise, timeline |
-| locate | hotspot, label_diagram, spot_the_hazard, where_it_sits, inspect_round, take_apart, deck_round, dress_for_job, lay_out |
-| operate | read_instrument, set_value, panel_operate, calculate, line_up, test_atmosphere |
-| investigate | find_the_fault, spot_the_error, critique, explore, investigate |
-| build | build_the_plan, fill_matrix |
+- **The activity picks the kind.** The Sub-ILO's signed activity (`instructor-led.json` "placement") says which
+  mechanics build it, and the skeleton has already chosen one in `to_write`. Keep it. Where you change one, take another
+  of the same engine's neighbours, never a plain choice because it is quicker to write.
+- **Write the job, not a quiz.** `"situation"`: where the trainee stands, two sentences at most. `"question"`: the job,
+  one sentence that starts with a verb. `"feedback"`: the consequence and the reason, never "Wrong" and never a repeat
+  of the answer. A wrong way is a real mistake somebody has made.
+- **The limits** (`python course-task-ux/scripts/task_variety.py <script>`): never the same engine twice in a row in a
+  set; no engine over a third of a module's questions; the plain engine `ask` (one or several answers, cloze, compare,
+  critique) at most a quarter.
+- **Nothing is dragged**, in any kind. A final keeps the quiet page, and none of the new kinds.
+- **Course-made kinds** (tank_test, radar_traffic, clear_inbox, dock_plan, open_phase) come only in the course
+  `knowledge/course-kinds.json` names, one a module at most; write the one the skeleton offered.
 
 - `single_choice`, `multi_select` (`"correct": "A, C"`) and `read_instrument` use `options` + `correct`; the rest use
   `"answer"`. Mechanics on a picture name it in `visual_kind` and `visual` - on a real photograph wherever the thing is
@@ -224,6 +314,16 @@ format. By family:
 - Every wrong choice says why it is wrong (`"wrong"`), never which answer is right; `"brief"` is the line a wrong
   placement gets. Three or four options, each a real mistake; the right one no longer than the others; never "all / none
   of the above". One ask per question; NOT in capitals; a calculation states unit and rounding (`"unit"`, `"rounding"`).
+- **How to write options nobody can guess.** Write the wrong options first, each from a mistake a real trainee makes
+  (the module's debrief wrong ideas, the knowledge base's common faults), then write the right one in the same style.
+  All options the same length and detail; never only one technical, safe or complete one. A wrong option is what a tired
+  or half-trained engineer would pick - never a joke and never plainly unsafe. Not this: "A: Isolate, prove dead with a
+  tested detector, lock and tag" against "B: Just switch it off". This: four steps of the same length, three of them each
+  missing one real step. Reading only the options, a trainee who did not attend should not find the answer.
+- **How to ask after a slide.** Ask the trainee to use what was taught on a new case - another machine, another number,
+  another symptom - never the slide's own example or numbers again. The stem gives the situation, not the answer: no
+  word in it that only the right option repeats, no table on the screen that already holds the answer. A compare table
+  never has one column all good and the others all bad.
 - A self-check: Part A quick questions on what was just taught (at least one on an earlier block), then Part B, one
   harder task the trainee works out alone. From Module 2 on, every set re-asks an earlier module: `"from_module": 1`.
 - A team task where a Sub-ILO is Apply or higher: a task slide with
@@ -238,10 +338,16 @@ format. By family:
 ```
 python scripts/content_script.py check  <course> --module N     the findings, nothing written; exit 1 while a gate fails
 python scripts/content_script.py render <course> --module N     once, for the operator: to_review/MNN_SCRIPT_REVIEW.html + .docx
+python scripts/content_script.py preflight <course> --module N  every script rule, the words per slide and the fit check at four sizes: one green/red list
 ```
+
+`preflight` lays every slide out with stand-in pictures, so a slide too full for its layout is found now, while the words
+are still yours: shorten it or name another layout. the build refuses words that do not fit.
+
+Before any hand-over, run `preflight` and hand over only on all green (claims the fact-checker has not judged yet are noted, never red).
 
 You do not need the factory's rules: `check` reads them for you and prints what it finds. A `must fix` line is fixed;
 a `note` is a measurement (words on screen, variety, pictures, active time, Bloom reach) - act on it when it makes the
 lesson better, leave it when the content says otherwise. Then the `fact-checker` and `task-readiness` agents read the script; what they
 find comes back as corrections. Nothing changes after approval except through `content_script.py propose` / `apply`
-(`OPERATOR.md`), and approval is the operator's own act.
+(`OPERATOR.md`); a person approves it with the finished course.

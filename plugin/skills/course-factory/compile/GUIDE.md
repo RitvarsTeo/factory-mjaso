@@ -1,9 +1,12 @@
-# Building the deck from the approved script (2.25.0)
+# How a module is built - reference
 
-## Quickstart - one module, start to PASS (2.50.0). Read this; the rest of the file is reference.
+A builder reads `BUILDER_CARD.md` and nothing here. This file is looked up one section at a time: by the card, by a message
+of the build, or by whoever changes the build.
+
+## 0 · The order, step by step
 
 ```
-0  (2.73.0) PHASE A needs no agent: compile/scripts/phase_a.py <course> --modules 1-21 does steps 1 and 4 for every module
+0  PHASE A needs no agent: compile/scripts/phase_a.py <course> --modules 1-21 does steps 1 and 4 for every module
       in one local queue (and --auto: each photo slot whose course-catalogue pick is good takes it). A module it leaves at
       PHASE A CLEAN (exit 4) has only its pictures left: PHASE B reads working_claude\visuals\M01_VISUAL_NEEDS.md (each
       slot's kind, shape, px size, words, candidates) and course-visuals\n2d\SPEC.md - nothing else - fills them, and runs
@@ -11,7 +14,7 @@
 1  python compile/scripts/compile_module.py <course> --module 1 --init-build
       the build sheet (working_claude\script\M01.build.json), a STARTER n2d spec for every drawn slide, plant included
       (working_claude\figures\M01\sNN.n2d.json: the form code chose, a step per line, "_todo" naming what to write), the
-      3D starter (sNN.kit3d.json, SPEC.md; declining it - "declined_3d" - edits its 2D starter) and (2.73.0) a PLACEHOLDER
+      3D starter (sNN.kit3d.json, SPEC.md; declining it - "declined_3d" - edits its 2D starter) and a PLACEHOLDER
       of its shape in every photo slot and question picture - never a blank; a sheet from before 2.73.0: --fill-slots. A
       placeholder never ships. Never a new .kit.json: the older figure kit only renders courses built with it.
 2  read course-visuals\n2d\SPEC.md - the forms, the scenes, the things and the steps (demos.html shows each). Never n2d.js.
@@ -19,13 +22,13 @@
       a band above and below it for its label boxes.
 3  fill the build sheet (each slide's picture, layout, the photos) and EDIT the starter specs - never write one from nothing
       Several photographs on one slide: "tiles": ["assets/img/a.jpg", {"photo": ..., "caption": ...}] (each opens full
-      screen); cuts of one document: add "tiles_as": "strips" - never a hand-written fragment (2.67.0).
+      screen); cuts of one document: add "tiles_as": "strips" - never a hand-written fragment.
 4  python compile/scripts/build_module.py <course> --module 1            again after every change, until PASS
       ONE command runs everything: every figure on its real slide at once (auto-fixes what has one right answer), the
       compile and its drawing check, the words (instructor + trainee), navigation, the audits at 1280x800, 1024x768 and 1280x720,
       the course pages and the classroom's importer. It prints only what fails - file, slide or question, what to do -
       and one PASS line. Do not run those checks one by one: each separate run is a turn of the model.
-      (2.65.0, L64) It starts with the PRE-CHECK (compile/scripts/precheck.py - a second, from the files alone): a picture
+      It starts with the PRE-CHECK (compile/scripts/precheck.py - a second, from the files alone): a picture
       the sheet names that is not there, an unknown template or variant, a photograph under 800 px (unless its
       _photo_meta.json record says why in "low_resolution_ok") - "FAIL M01 - nothing built: the pre-check found ..." and nothing is built until it is
       fixed. Run it alone any time: python compile/scripts/precheck.py <course> --module 1. Under the first PASS: "TIME
@@ -36,22 +39,22 @@
       and the fit walk run at 1280x800, 1024x768, 1280x720 and 1920x1080 (and any --viewport) at once, each size's findings
       said even when another size failed, and PASS / MODULE CLEAN need every size (`--quick`: 1280x800 only).
       `--slides s05,s08` (seconds, nothing built) is the iteration path. A build without `--draft` of a script that is not
-      approved (or changed since its approval) stops in the first second: "script is draft - approve first".
+      approved (or changed since its approval) is checked in the first second, and built when it passes - "waiting for approval".
       `--draft` (script not approved): the approval and what follows from it (words check, course pages, "draft - not
       packaged") are expected, never counted toward "SAME FINDING 3 BUILDS"; the deck and the task pages are walked, so
       `walk_review.py prepare` works on a draft ("DRAFT CLEAN"); a draft is never packaged, uploaded or PASS. `build_module.py`
       and `walk_review.py` both take the course root or its `course\` folder.
-      (2.57.0) A rebuild judges again only the slides and task pages changed in anything they load since their last
+      A rebuild judges again only the slides and task pages changed in anything they load since their last
       clean check (the drawing check and the audits; the figures already did) - a failing one is judged every time,
       --full judges everything. Hidden browsers come from ONE pool for the whole computer (a quarter of the cores, 2-8,
       CF_BROWSER_SLOTS): two builds, or a build and the test suite, queue instead of overloading the PC.
-      (2.61.0) A slow build is measured, not guessed: set CF_TIMING=<file.jsonl> and every hidden-browser run writes its
+      A slow build is measured, not guessed: set CF_TIMING=<file.jsonl> and every hidden-browser run writes its
       real seconds and its page clock there; `python course-factory/scripts/cf_timing.py <file.jsonl>` adds them up.
-      (2.63.3) A build that runs past 9 minutes answers "STILL BUILDING" (exit 3) and goes on by itself: run the SAME
+      A build that runs past 9 minutes answers "STILL BUILDING" (exit 3) and goes on by itself: run the SAME
       command with --wait for its answer - never a second build meanwhile. A module's FIRST build waits its turn behind
-      another module's first build on the same computer (2.71.0: a queue - at most 45 min, CF_COLD_WAIT; it was 5 min, and
+      another module's first build on the same computer (a queue - at most 45 min, CF_COLD_WAIT; it was 5 min, and
       three seeded first builds then ran their figure stages together for 30 min).
-      (2.71.0) The answer says each problem ONCE with its fix and its file - a figure is one line per kind of problem
+      The answer says each problem ONCE with its fix and its file - a figure is one line per kind of problem
       ("FIGURE s03 - <spec> (scale 0.70 in a 480x238 px panel): small text x11", an example, the fix, the studio
       command); the audits per slide and kind with a count; the same compile line once with "(xN)". Every line is in the
       full log; --full-output prints them all. --long-pole (the whole-course workflow gives it to the course's biggest
@@ -73,7 +76,7 @@
       fix to a drawing that already passes can break it again (IGF M02 s02: PASS, then four failed builds).
    A FIGURE problem (from the build or the review): fix it in the studio, not in build after build -
       course-visuals\kit\scripts\studio.py <spec> --step all judges one figure at every step in seconds, on its real
-      slide or task page (2.52.1). The build lists each finding's spec part ("[part TK1]") and those parts' numbers
+      slide or task page. The build lists each finding's spec part ("[part TK1]") and those parts' numbers
       together: change them together, try in the studio until clean, then ONE build_module.py run. While only figures
       fail, build_module.py stops after them (a figures-only round, ~1 min) and runs the rest once they are clean.
 ```
@@ -82,46 +85,44 @@
   `figure_fit.py` has already tried the fixes
   with one right answer: a drawing lost in empty space is cropped to what it shows; a drawing whose column got narrower
   (a layout changed) is re-fitted to it. Kept only when every audit is clean (figures\M01\_fit\ - the spec is never
-  rewritten). When it gets close but not clean, (2.72.3) the build writes the attempt over the spec itself when it adds
+  rewritten). When it gets close but not clean, the build writes the attempt over the spec itself when it adds
   no meaning BLOCK (the spec as it was: `_fit\sNN.sNN.before.kit.json`) - fix only what it lists; an attempt it could not
   apply is saved as `_fit\sNN.sNN.candidate.kit.json` with the reason. To look at one figure at every step: `course-visuals\kit\scripts\studio.py <spec>
-  --step all`. (2.63.3) A studio probe whose page and every file it loads are unchanged is answered from
+  --step all`. A studio probe whose page and every file it loads are unchanged is answered from
   `working_claude\_build\studio_probes` (the same report; `CF_PROBE_CACHE=off` measures every time).
-- **A rebuild of a course that was fixed by hand (2.63.3)** starts from the hand-fixed drawings: `--init-build --seed-from
+- **A rebuild of a course that was fixed by hand** starts from the hand-fixed drawings: `--init-build --seed-from
   <predecessor course>` (or `"seed_from"` in `working_claude\course.build.json`) gives every slide and question whose words
   are unchanged the predecessor's drawing (the kit spec its DECK shows, else its source spec or .html / .svg drawing) or
   photo with its places, marked `"_seeded"`; only the rest get starters. (IGF M01-M03 from the hand-fixed original: 8, 20
-  and 17 screens seeded.) (2.71.0) The whole-course workflow passes its `seed_from` argument to every `--init-build`. A
+  and 17 screens seeded.) The whole-course workflow passes its `seed_from` argument to every `--init-build`. A
   seeded slide keeps the predecessor's WHOLE entry (its layout keys - figure_first, split, boxes, inset ... - were fixed by
   hand with the drawing); a picture the predecessor keeps in its module folder (`assets/fig`, `assets/img`) comes with its
   record from `_figure_meta.json` / `_photo_meta.json` (never one without a record); a hand-made drawing brings the module
-  files it is drawn by (the sheet's `styles` / `scripts` / `inline`). **Measured (2.71.0, IGF M01-M03 seeded from the
-  hand-fixed original): seeding is for quality, NOT speed.** The original's drawings were fixed against an older kit; today's
-  checks reject most of them (words at 12.2 px under the 12.5 floor, hand-made scenes' contrast) - M02 started at 56 findings
-  at 1280 x 800 and 132 at 1024 x 768, the builders needed 82 build runs (14 unseeded) and the wave took 121 min (114
-  unseeded). Seed a course whose predecessor was built with the current factory, or accept the fixing time.
-- **The whole-course workflow (2.71.0)** builds the modules biggest first (`scripts/build_order.py`: screens, drawn
+  files it is drawn by (the sheet's `styles` / `scripts` / `inline`). Seed only from
+  a course the current factory built: older drawings fail today's checks.
+- **The whole-course workflow** builds the modules biggest first (`scripts/build_order.py`: screens, drawn
   figures, 3D scenes from the approved scripts, seeded ones counted less) in a rolling pool of `wave` at a time; its builder
   reads `compile/BUILDER_CARD.md`, not this guide. A module with a 3D-kit scene gets the 3D step after its build:
   `course-visuals/kit3d/scripts/scene3d_check.py <course> --module N` (spec check, smoke3d, perf3d, a picture of every
-  step in `working_claude\review\MNN_3d\`), then a reviewer who did not build the scene judges the pictures. 2.72.5: the
+  step in `working_claude\review\MNN_3d\`), then a reviewer who did not build the scene judges the pictures. **Who sets what:**
+  the module builder places the 3D parts only; the `scene-composer` agent (Opus, `plugin/agents/scene-composer.md`) sets the
+  camera (`view` az / el, a step's `frame`), what each step lights and which labels show, looking at the rendered picture of
+  every step before it reports, and the build's 3D framing check (the model whole inside its panel and at least 45 % of it, at
+  all four sizes; `--slides` runs it too) must pass. 2.72.5: the
   3D step, the figure step and QA judge the built module at the same time, and ONE fix round takes every BROKEN finding
   of the three (two builds, at most six studio runs a figure); then only what was BROKEN is judged again.
-- **Figure fits (2.71.0)**: the COLUMN re-fit tries one width at a time and stops at the first clean fit (the same fit the
+- **Figure fits**: the COLUMN re-fit tries one width at a time and stops at the first clean fit (the same fit the
   parallel search kept, fewer probes) and measures a figure at most 16 times (CF_FIT_MEASURES; every real fit on record was
   found within 11, the searches that found nothing ran up to 53). An EMPTY drawing on a
   task page is cropped by itself, as a slide's is, and kept only when the page is then clean.
-- **A task question a real photo of the module can carry (2.63.3)** is answered on it: the compile names the photo and the
+- **A task question a real photo of the module can carry** is answered on it: the compile names the photo and the
   build-sheet line in "To fix", or the sheet says why not, `"photo_declined": "<why>"` (2.63.2 run: 1 task photo; the
   hand-fixed original 6).
-- **The figure shows what the slide says (2.63.3).** A kit readout (a part with a `"unit"`) must agree, at the end of a
+- **The figure shows what the slide says.** A kit readout (a part with a `"unit"`) must agree, at the end of a
   step, with the number its step's line states for that quantity: "fuel gas below 1 % of the LFL" with the LFL readout
   at 2 is a problem (IGF M07 s04; "below" / "up to" / "above" / an alarm level are read as such). A photo whose own record
   says it is "not a X" may not sit on a screen whose words, alt or caption name X (IGF M05 s03: an oxygen sensor for
   methane detection). On purpose: the build sheet says why - `"numbers_differ": "<why>"`, `"photo_ok": "<why>"`.
-- **Effort.** The mechanical loop - build, read the failure, change a number in a spec or a key in the build sheet, build
-  again - needs no deep thinking: it can run at medium effort. Keep high effort for the design decisions: which picture
-  teaches the slide, what a figure shows, 3D or not, what the operator must be asked.
 - **A parallel build** (one agent per module): add `--no-course-pages` - one process writes COURSE.html (§5).
 - **A revision** (operator corrections): words through `content_script.py propose` -> `apply`; layout and figure changes
   in the build sheet and specs; then step 4 once.
@@ -133,15 +134,15 @@ from it with the factory's own frame, style files and deck engine. Nobody edits 
 Why: `docs/PROPOSAL_SCRIPT_COMPILER.md`.
 
 ```
-python compile/scripts/compile_module.py <course> --module 1 --init-build   once: a starter build sheet (2.49.1: landing
+python compile/scripts/compile_module.py <course> --module 1 --init-build   once: a starter build sheet (landing
                                                                             rule, pass mark from the course's other sheets; a foot;
                                                                             an entry per tap / label question)
 python compile/scripts/compile_module.py <course> --module 1                build (again after every change)
 ```
 
-`build_module.py` (the Quickstart) checks that the words are the approved ones (`check_script_match.py`) as part of its one run.
+`build_module.py` checks that the words are the approved ones (`check_script_match.py`) as part of its one run.
 
-**The module's design files (2.49.2).** Both `--init-build` and every compile first check the module's design files
+**The module's design files.** Both `--init-build` and every compile first check the module's design files
 (style files, engines, `kit.js` ...) against the factory's with `design_system.py`'s own check, and **say what they did**,
 on the first line: *all N are the factory's own - nothing changed*; or *Design files were missing in ... - installed the
 factory's N*; or *N were not the factory's current ones - updated from the factory: kit.js (older version) ...* (files
@@ -199,7 +200,19 @@ names it per slide - `"layout"` and its settings `"side"` (left | right), `"shar
 unapproved name or setting is refused (`t_layout_unknown`, `t_layout_setting` on the script). A slide with no layout is
 built in the one its fields, words and picture make it. `tokens.css` holds every brand value; `deck.css` draws the
 layouts. Words past a layout's budget get `.dense` and a compile note; the engine steps the type down to 22 px at most.
-Approved words are never cut or paged: the writer shortens them or puts the screen words in `"points"`.
+Approved words are never cut or paged: the writer shortens them or puts the screen words in `"points"`. A scanned
+drawing or photograph that must show whole (locked words, nothing to crop) takes the build sheet's `"fit": "contain"`: drawn
+whole and centred on the ground by photo-full, figure-stage, steps and task (photo-full's words stand in a strip under it); the
+fit and compose checks accept it.
+
+**A drawing that says every line is shown alone.** A figure-stage or steps slide whose 2D figure (`.n2d.json`) already
+says each of its lines - the term on one part, every word, number and sign of the line in that part and the things
+directly inside it (`scripts/figure_said.py`) - is built as the drawing alone: no lines, no words column, the section
+marked `data-lines="figure"`, the lines added to the instructor's notes word for word. The script is not changed and
+`check_script_match.py` finds the lines in the notes. A question and its answer stay. A figure that says only some lines
+keeps all of them (half or more said: a compile note). A case, a table the writer chose, a recap, a photograph and a 3D
+scene are never changed. The build sheet's `"keep_lines": true` keeps the lines on screen. `python
+scripts/figure_said.py <course>` lists, read-only, the slides it touches.
 
 **A photograph's shape.** The photo's pixel shape picks among the photo layouts when the writer named none (1.3 or wider:
 photo-full or band; narrower: beside the words). `"zoom"` and `"spots"` are in the photograph's own pixels, so they hold in
@@ -253,7 +266,7 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   like `gb_deck.js`) and, when the course made parts of its own, `assets\kit_parts.js` after them. Each spec step lights
   its slide line (`"line": 2` -> `[data-i="2"]` `.cur`, earlier steps `.lit`); entering the slide starts the figure at
   step 0. Check the specs first: `course-visuals\kit\scripts\check_kit.py module <module> --figures <figures\M02>`.
-- **Fix an older course's kit figure in the studio, not in the compile (2.48.0).** `course-visuals\kit\scripts\studio.py
+- **Fix an older course's kit figure in the studio, not in the compile.** `course-visuals\kit\scripts\studio.py
   working_claude\figures\M03\s07.kit.json` draws the spec on its real slide (the script's words, the build sheet's
   layout, the module's styles) at 1280 × 800 and 1024 × 768, runs every drawing audit at the end of every step, and saves
   a screenshot - in seconds. Change the spec until it is clean, then compile once. The kit does the drawing work by
@@ -285,11 +298,11 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   Matching is by name only: when a matched photo contradicts how the thing is drawn (deck tanks under a drawing of a tank
   in its hold), say so in the build sheet - `"no_photo": ["fuel tank"]` with a `"_no_photo"` reason - and the thing goes
   on the list instead. Look at every thumbnail the build placed before showing the deck.
-  **Not a thing (2.49.1).** The words a chart draws - an axis, a line, a zone ("Air line") - are no real thing: a figure
+  **Not a thing.** The words a chart draws - an axis, a line, a zone ("Air line") - are no real thing: a figure
   made only of the kit's chart parts (`scale`, `bands`, `curve_chart`, `flammability`, `range_bar`, bare `text`) is
   skipped. For any other name that is no thing, `"not_things": ["air line"]` (with a `"_not_things"` reason) takes it
   off the list altogether - `"no_photo"` keeps it listed.
-- **A planned photo that does not exist (2.49.0).** The build names every photo slide with no picture file. Find the
+- **A planned photo that does not exist.** The build names every photo slide with no picture file. Find the
   real one first (project, factory library, the web in any licence, credited in the full-screen view - `course-visuals`).
   If none exists, an AI picture may be made, equipment too - `nano-banana:realistic-visuals`: describe it, show the
   prompt and the price, make it within the course's approved picture budget (one yes per course), record it
@@ -298,7 +311,7 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   and never a question to the operator. The course's own small pictures are reused, enlarged by the build (Real-ESRGAN).
 - **A 2D figure - written as words and data (n2d, 2.146.0).** Code picks what every drawing slide - a schematic,
   cutaway, chart, comparison, animation or interactive diagram, a ship's plant included - gets
-  (`course-visuals\n2d\scripts\figure_plan.py`, run by `--init-build`). The result is a path, zones, steps, options, amounts, layers, timeline, cycle, tree, matrix, gantt, chart, screen (2.147.0), map or a named scene, or
+  (`course-visuals\n2d\scripts\figure_plan.py`, run by `--init-build`). The result is a path, zones, steps, options, amounts, layers, timeline, cycle, tree, matrix, gantt, chart, screen, map or a named scene, or
   else a real photo, the task screen or no figure, and the build sheet's
   `"_brief"` says which and why. For a figure it writes the starter `working_claude\figures\MNN\sNN.n2d.json`, with one
   step a line and `"_todo"` naming what to fill in: the things (pictures from the library), their short names, and what
@@ -310,7 +323,7 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   An old `.kit2d.json` figure is converted once (`course-visuals\n2d\scripts\kit2d_to_n2d.py`). Equipment and plant
   start from n2d too: a line of parts is a path, a loop (a cooling circuit) a cycle, the pump line and fuel gas scenes,
   a curve a chart; `--init-build` writes no `.kit.json` starter.
-- **A `model_3d` slide (2.49.0, L46) - drawn with the 3D kit.** Do not write three.js. Write the scene as a short
+- **A `model_3d` slide - drawn with the 3D kit.** Do not write three.js. Write the scene as a short
   JSON spec, `working_claude\figures\MNN\sNN.kit3d.json` (parts, labels, steps: `course-visuals\kit3d\SPEC.md` is the
   format, `PARTS.md` lists every part; the finished IGF scenes are ported in `course-visuals\kit3d\examples\`), and
   name it as the slide's `"figure": "sNN.kit3d.json"` - `--init-build` writes a starter for it. Optional on the
@@ -325,7 +338,7 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   even that cannot draw the slide, the scene is the module's own three.js file in the build sheet's scripts, like M03's
   `m03_station3d.js`, built to `knowledge/media-and-tasks.json` → `three_d.performance` (one shared renderer, built with
   its slide, first frame within 1 s and 30 fps with the CPU slowed 4x); the next paragraphs are its rules.
-  **A hand-written scene builds on the slide BEFORE it (2.49.2).** The first frame under 1 s is only reachable when the scene is
+  **A hand-written scene builds on the slide BEFORE it.** The first frame under 1 s is only reachable when the scene is
   already built - geometry, materials, first render - while the trainees are still looking at the slide before: hook
   the slide before's entry in `window.GB_HOOKS` to build it (hidden), and the 3D slide's own hook only reveals the
   canvas and draws; honour `window.__noPrepare` and report `window.__scene3d` as `measure/GUIDE.md` §2b says - the
@@ -341,7 +354,7 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   puts the view back. The parts that can be tapped are the ones the labels name; raycast only on the tap, never per
   frame; buttons and taps share one mode. Reference: IGF M03 `m03_station3d.js` (the highlight, the tap logic on
   `pointerup`). A scene that only turns is not finished. A `[data-stage]` in a wide column takes the column's own
-  height (2.49.2) - no module override needed.
+  height - no module override needed.
   **Full screen and labels that select (2.63.2, Aleksis: "the 3D scenes sit small"; "I want to be able to click on
   the labels as well") - the kit's scenes have both; a hand-written scene wires them itself.** The deck engine (`gb_deck.js`) gives every 3D slide's box - `[data-3d-box]`, else the
   `.fig` holding the `[data-stage]` - a 44 px Full screen button in its freest corner; canvas, labels, buttons and
@@ -354,7 +367,7 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   lets go) and keeps the deck's keys off it. `smoke3d.py` presses the button (the box fills the window and keeps
   drawing, it covers no word) and taps a label (its part selected, then let go) - FAIL otherwise.
   **The scene's control hint** ("Drag to turn - tap a part to look closer") goes in an empty `<div data-hint></div>` in
-  the figure, filled by the scene's script; the compile marks every `[data-hint]` `data-script-ignore` (2.60.0), so
+  the figure, filled by the scene's script; the compile marks every `[data-hint]` `data-script-ignore`, so
   `check_script_match` counts it instead of failing on words the script never approved (IGF M05, M13, M15). The figure
   uses the factory's classes (`fill fig`, `[data-stage]`); a class of the module's own (`m02-3d-col`, `cards4`,
   `m04-3d`) needs a rule in the module's stylesheet or a query in its script - a class nothing styles or finds is a
@@ -374,10 +387,10 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
   `data-3d`, `data-scene` or a `<canvas>`) is a must-fix in the build and a note on the script's review page:
   "asks for a 3D scene; it has a 2D figure". To keep the 2D figure, write the operator's reason in the slide's entry,
   `"declined_3d": "<their reason>"`; it is not flagged again. The deck's `data-visual` and the plan then say the 2D
-  kind it was built with (2.52.0), and a cue line that still asks to rotate, zoom, cut open, drag or "tap each part"
+  kind it was built with, and a cue line that still asks to rotate, zoom, cut open, drag or "tap each part"
   of a picture that cannot is a must-fix, with a drafted line in `working_claude\script\MNN.cue_fixes.json` and the
   `content_script.py propose` command that shows it to the operator; or keep it with `"cue_kept": "<their reason>"`.
-- **Only what a page shows ships (2.52.0).** After each build a picture of `assets\img\` that no built page names goes,
+- **Only what a page shows ships.** After each build a picture of `assets\img\` that no built page names goes,
   with its record, to `assets\img\_unused\` (skipped by the classroom); name it in the build sheet again and it comes
   back. `used_in` in `_photo_meta.json` is written by the build. A tap / spot / label / read-the-instrument question whose
   subject a real photo of the module shows is listed after the build with the build-sheet line - a note.
@@ -391,14 +404,14 @@ own line: `document.querySelector('#s04 [data-i="2"]')`. A figure script registe
 | Key | What it does |
 |---|---|
 | `"legend": [2, 6]` | on a stage slide only lines 2-6 form the numbered row; the lines before go above the drawing, the rest below. Words that already start with their own number get no second badge |
-| `"box_alt": [4]` | which boxes are grey - the other of two options side by side. Without it every box is blue: amber is only ever the line a stepping figure is on (2.49.6) |
+| `"box_alt": [4]` | which boxes are grey - the other of two options side by side. Without it every box is blue: amber is only ever the line a stepping figure is on |
 | `"groups": [{"lines": [2, 7], "class": "box z1"}]` | lines 2-7 in one box, the first as its bold heading (a zone with its list) |
 | `"hooks": {"3": {"class": "m02-steptext", "data-step": "2"}}` | a figure script's handle on a line - a class word and `data-*`, never a look |
-| `"inset": {..., "under": "figure"}` | the real photo goes under the drawing when the words fill their column. It takes ~220 px of the drawing's panel: when that leaves the drawing under ~60 % (a 640 x 390 spec keeps 47 %), the build says so (2.49.1) - put the inset under the words, use `"over"`, or draw the figure wider and less tall |
+| `"inset": {..., "under": "figure"}` | the real photo goes under the drawing when the words fill their column. It takes ~220 px of the drawing's panel: when that leaves the drawing under ~60 % (a 640 x 390 spec keeps 47 %), the build says so - put the inset under the words, use `"over"`, or draw the figure wider and less tall |
 | `"inset": {..., "over": {"x": 140, "y": 8, "w": 176}}` | the photo lies on a blank part of a kit drawing, in the drawing's units - the drawing keeps the whole column and its full size (a photo under a drawing squeezed it to half size, its labels to 7 px). It still opens full screen. The drawing check judges it at every step (2.60.0, `inset`): the photo, its caption and its credit may not lie on the drawing's words, on a control (the step buttons, the chrome) or past the drawing - a short `"credit"` and no caption, on a blank corner, is the way |
 | `"aside": "m02_s08_minis.html"` | small drawings that belong with the words |
 | `"figure_first": true` | the drawing on the left, the words on the right |
-| `"class": "m02-s3d"` | a hook for the module's drawing styles on the slide - only with a rule for it in the module's stylesheet (or a query in its script): a class nothing styles is an `audit_ui.py` defect (2.60.0) |
+| `"class": "m02-s3d"` | a hook for the module's drawing styles on the slide - only with a rule for it in the module's stylesheet (or a query in its script): a class nothing styles is an `audit_ui.py` defect |
 
 A room activity with a drawing of its own (trace a path) is laid out like a teaching slide and keeps the classroom's
 Task marks. A task slide links to its set's page (`tasks\sc2_*.html`, `assessment\check.html`) - built by §2d.
@@ -414,7 +427,7 @@ what the trainees do, what they need, the time - to `working_claude\script\MNN.e
 approve like any change (`content_script.py propose`); until then it is a build problem. The instructor form is named
 in the slide's cue as the copy to run it from; none of its words reach a screen.
 
-## 2d · The task pages (2.34.0)
+## 2d · The task pages
 
 Every task slide that opens questions gets its page from the same script: `tasks\sc1_<title>.html`,
 `assessment\check.html`, `assessment\final.html` (`final_a.html`, `final_b.html` for a final with variants, 2.49.2). A
@@ -425,9 +438,9 @@ grading by `data-key`, the result ring, PASSED / NOT PASSED and the classroom me
 are the factory's one shared engine, `gb_answer.js` + `gb_answer.css` (course-task-ux/assets, installed by
 `design_system.py` like `gb_deck.js`) - promoted from the IGF pilot's Module 1. `--only tasks` builds only these.
 
-- **Built: all nineteen ways of answering** an approved script can hold (2.38.0) - single_choice, multi_select,
+- **Built: all nineteen ways of answering** an approved script can hold - single_choice, multi_select,
   read_instrument, hotspot, spot_the_hazard, match, categorise, label_diagram, order, and cloze, choose_and_justify,
-  scenario, set_value, find_the_fault, spot_the_error, build_the_plan, timeline, compare, panel_operate, fill_matrix (2.109.0: a table the trainee fills cell by cell). No trainee
+  scenario, set_value, find_the_fault, spot_the_error, build_the_plan, timeline, compare, panel_operate, fill_matrix (a table the trainee fills cell by cell). No trainee
   task page is made by hand any more; the one engine grades them all, tap and drag only (L38, L42).
 - **On a picture** (hotspot, spot_the_hazard, label_diagram, read_instrument) the build sheet names the drawing, keyed
   by the question's id: `"q01": {"figure": "assets/fig/m01_ga.svg"}`. Each answer's place is found by itself - the
@@ -436,7 +449,7 @@ are the factory's one shared engine, `gb_answer.js` + `gb_answer.css` (course-ta
   does not name gets a box: `"areas": {"Funnel": [left, top, width, height]}` in % of the drawing, or the id of its
   element: `"areas": {"Accommodation": "hs-acc"}` - never guessed. The drawing's own labels (`#labels`,
   `[data-task-hide]`) are hidden.
-- **A real photograph, or a figure-kit drawing, instead of an .svg (2.43.0).** The same `"figure"` may be
+- **A real photograph, or a figure-kit drawing, instead of an .svg.** The same `"figure"` may be
   `"assets/img/pump_room.jpg"` (a photo in the module's `assets/img` with its record in `_photo_meta.json` - use as many
   real photographs as possible: tap the place, spot the hazard, read the instrument, label the drawing), a map
   (`.n2d.json`, form map) for 'tap where it sits', or - an older course's only - `"m04_chart.kit.json"` (the deck's own
@@ -455,7 +468,7 @@ are the factory's one shared engine, `gb_answer.js` + `gb_answer.css` (course-ta
   rest and then hidden (the spec's `"ghost"`, 2.50.4), so the words left stand where the deck has them - taking them out
   re-laid the rest and put a label beside the wrong space (M01 benchmark run 4). The same `"figure"` also puts a picture beside a single /
   multi choice, above match, categorise, order, cloze, scenario ..., and `"figures": {"Plan A": "assets/img/a.jpg"}` over
-  a `compare` column. With a picture beside four choices - or beside the cards of a sort, an order or a match (2.49.1) -
+  a `compare` column. With a picture beside four choices - or beside the cards of a sort, an order or a match -
   the compiler lays them side by side on a landscape tablet, so no choice and no drop zone is ever under the Check bar.
   A task photograph's `alt` is the build sheet's `"alt"`, else the question's `visual`, else the photo record's description
   (name / about / shows): write `"alt"` when the description would give the answer away.
@@ -469,7 +482,7 @@ are the factory's one shared engine, `gb_answer.js` + `gb_answer.css` (course-ta
   positions are not known is reported, never guessed.
 - **Two-part questions** - a scenario's steps, the incident's order and then its stop point - have a Check for each
   part; the question is right when every part is.
-- **A team task** (2.39.0) - a task slide with `"team": {"size", "roles", "scope"}` in the script - is marked on the
+- **A team task** - a task slide with `"team": {"size", "roles", "scope"}` in the script - is marked on the
   slide (`data-mode="team"`, `data-team-size`, `data-roles`) and on its page (`task-mode`, `task-roles`, `task-scope`
   metas), per `classroom-system.json` `team_task`. The engine shows the team's name and the trainee's role at the
   top when the classroom sends `gb-team`, and runs as an individual task when none comes. Scope `team`: the first
@@ -478,11 +491,11 @@ are the factory's one shared engine, `gb_answer.js` + `gb_answer.css` (course-ta
   never locks anyone out of the task.
 - **Label the drawing:** the compiler adds a band above and below the drawing for the empty label boxes, so no box
   covers what is drawn, with a leader line to each place. Every box is as wide as the longest label needs, in two lines,
-  with room for the tick (2.46.0), and placed by itself (`label_layout.py`, 2.48.0): each as close to its place as the
+  with room for the tick, and placed by itself (`label_layout.py`, 2.48.0): each as close to its place as the
   others allow, in the same order, never off the edge, onto another or under the ⤢ button. Leave `"box"` out - IGF M01,
   M02 and M03 no longer need theirs; `"labels": {"Fuel tank": {"at": "sp-tank"}}` only names the place. A `"box"` given
   there still wins, and one too narrow for its words is reported. **Boxes that do not fit two rows as wide as the
-  drawing** (2.50.6): a drawing shown narrower than the screen - a 2:1 drawing under its bands is as tall as it may be and
+  drawing**: a drawing shown narrower than the screen - a 2:1 drawing under its bands is as tall as it may be and
   only ~560 of the row's 1240 px wide - gets rows that reach past it on both sides, as far as the drawing keeps its size
   (`task_pages.label_side`); five two-line labels then fit three below and two above (M01 benchmark run 5's m01 placed
   all five by hand). Only what not even the screen's width holds is reported.
@@ -490,12 +503,12 @@ are the factory's one shared engine, `gb_answer.js` + `gb_answer.css` (course-ta
   slide's entry to leave it out); a check opens with its pass mark - the approved script's `"pass_mark"` (2.46.0,
   corrected like any other word: `content_script.py propose` with `{"script_field": "pass_mark", "new": 80}`), else
   `"pass_mark": 70` at the top of the build sheet; both, and different, is reported.
-- **The instructor's answer key** (2.46.0): `assessment\check_answer_key.html` is compiled with the task pages from the
+- **The instructor's answer key**: `assessment\check_answer_key.html` is compiled with the task pages from the
   same approved script - every question of every set in order, how it is answered, the right answer in the script's
   words (the letters the tablet shows, the order, the gap's words, the dial's accepted values), the feedback, and how
   the pages mark with the pass mark. Instructor-only by its name; `compile_course.py` lists it on START_HERE_EXTENDED.
   No key is typed by hand any more - IGF M01-M03's were retired because they held answers corrected since.
-- **The instructor's plan** (2.47.0): `instructor\M01_PLAN.html` is compiled with the deck and the task pages
+- **The instructor's plan**: `instructor\M01_PLAN.html` is compiled with the deck and the task pages
   (`--only plan` builds it alone) - allocated against built minutes on its face (a mismatch is shown and reported), the
   Main ILO and Sub-ILOs with where each is taught and checked, every screen with its minute and the script's notes, every
   task set with its pass mark and questions, the room activities with their link hints, the equipment and the sources.
@@ -504,7 +517,7 @@ are the factory's one shared engine, `gb_answer.js` + `gb_answer.css` (course-ta
   programme's words and is reported (exit 1). The ACP and the two tablet plans (`additional_materials.py`) the same.
   Never typed: correct the script and compile again. A plan changed by hand (or made before the compiler) is kept until
   `--force`.
-- **Layouts the engine picks by itself** (2.46.0): a drawing to tap that is not wide (width / height < 1.8) takes the
+- **Layouts the engine picks by itself**: a drawing to tap that is not wide (width / height < 1.8) takes the
   screen's height with the explanation beside it; a list of 6 or more to order, build, match or rebuild has its
   numbered places beside the cards; a task slide in the deck shows the gesture its set mostly asks for (choose, tap,
   drag, order, dial, find, gap) instead of one tablet icon.
@@ -521,11 +534,11 @@ finding is a problem to fix before the module is shown (exit 1), named by page, 
 that is meant is marked in the drawing (`data-may-cross`, `data-no-contain`, `data-may-overlap`), so the reason is
 written down. No Chrome or Edge: the build says it did not check. `--no-drawing-check` only while working on a drawing.
 `drawing_check.py <page.html> ...` checks any page by hand - a hand-built one too.
-- **A drawing that moves is judged on every frame (2.50.6).** A running engine's pistons, a cylinder's piston, a vent's
+- **A drawing that moves is judged on every frame.** A running engine's pistons, a cylinder's piston, a vent's
   puffs, a flow: the check holds every endless animation still at 9 moments of one clock and reports what goes wrong on
   any of them ("on 1 of 9 frames of its motion"), so an unchanged spec gets the same verdict at every build (M01 benchmark
   run 5: s03 flipped between PASS and FAIL). The kit lays its labels out clear of what a moving part sweeps, the `engine`
-  keeps RUNNING clear of its pistons' whole stroke, and a `vent`'s puffs rise only into free air (2.50.7). A finding on
+  keeps RUNNING clear of its pistons' whole stroke, and a `vent`'s puffs rise only into free air. A finding on
   a moving part is the spec's to fix; for puffs the build says how ("fix (vent)": lower the outlet - run 5's s03 passed
   with its vent at y 230 instead of 196, 8 units under the other ship's keel).
 - The screen's own words (Check, Next, Your score ...) are English for now; another course language is reported.
@@ -557,7 +570,7 @@ someone thought to measure; only looking finds the rest. So **looking is a requi
   shape or line under 3:1; the kit's own parts are exempt; `data-low-contrast` marks a part meant to be quiet), and a
   credit, caption or full-screen record that shows a file-system path or a drive letter is a **build problem**.
 
-## 2g · Phase A and Phase B - the picture decided as a KIND first, its CONTENT later (2.73.0)
+## 2g · Phase A and Phase B - the picture decided as a KIND first, its CONTENT later
 
 Chem advanced (2026-10-27, 21 modules on 2.70.0): 18 builders at once hit the 20-subagent cap, the CPU sat at 100 % and
 three browser slots serialised the work; a build with no agent refused to start ("the build sheet still has the starter's
@@ -589,7 +602,7 @@ blanks - fill s07: its picture"). Choosing a picture is the one judgement in a b
   with its record; a question's boxes onto the real things; the 3D parts placed), then builds until PASS. In the workflow a module Phase A
   finished gets no builder at all (`build_course.js`, 2.73.0).
 
-## 2h · The upgraded slide bodies (2.89.0, L67)
+## 2h · The upgraded slide bodies
 
 Every compiled deck loads `deck.css` and `gb_deck.js`; the compiler writes these bodies by itself, and Next walks
 their stops. The approved words never change - only what is round them.
@@ -603,12 +616,12 @@ their stops. The approved words never change - only what is round them.
 | a full photograph | a point lights on the photo with its line | `"spots": {"2": [x, y]}` |
 | a split photograph | the photo zooms to the part the line names, a ring round it | `"zoom": {"2": [x, y, 2.2]}` (scale 1-4) |
 
-| a full or split photograph, a carousel (2.109.0) | every photo stacked in the frame; Next walks the lines and the line's photo fades in (opacity only, L65); each opens full screen with its own record (L51, L56), credits in `_photo_meta.json`, never on the slide | `"photos": {"1": "assets/img/a.jpg", "2": "assets/img/b.jpg"}` |
-| a predict- / explain-then-reveal slide (2.109.0) | the intro line is a lead, not step 1; the items are numbered, or lettered A, B, C when the task is to find the order | `"letters": true` / `false` (default: lettered when the question, title or lead says order / sequence / arrange / rank / sort), `"lead": false` (every line an item) |
-| a worked example, or a slide with an `"ask"` and `"reveal"` (predict / explain-then-reveal, `points`), beside a kit figure (2.115.0) | each Next lights line k and plays the figure step whose `"line"` is k (and the steps before it); tapping a lit line replays its step. A step marked `"reveal": true`, or whose `"line"` is past the visible lines, plays on the answer's stop, so the answer shows ON the drawing. Each line is lit once; the question is one stop and the answer one stop, then Next leaves the slide. The answer opens under the question in the text column, never over a kit figure (a photograph keeps "the answer over the picture") | the figure spec's `"line"` / `"reveal"` |
-| a room activity with no `"opens"` (2.109.0) | no code on the slide (never the screen id); a text of three lines or more is a lead statement and bullets | - |
+| a full or split photograph, a carousel | every photo stacked in the frame; Next walks the lines and the line's photo fades in (opacity only, L65); each opens full screen with its own record (L51, L56), credits in `_photo_meta.json`, never on the slide | `"photos": {"1": "assets/img/a.jpg", "2": "assets/img/b.jpg"}` |
+| a predict- / explain-then-reveal slide | the intro line is a lead, not step 1; the items are numbered, or lettered A, B, C when the task is to find the order | `"letters": true` / `false` (default: lettered when the question, title or lead says order / sequence / arrange / rank / sort), `"lead": false` (every line an item) |
+| a worked example, or a slide with an `"ask"` and `"reveal"` (predict / explain-then-reveal, `points`), beside a kit figure | each Next lights line k and plays the figure step whose `"line"` is k (and the steps before it); tapping a lit line replays its step. A step marked `"reveal": true`, or whose `"line"` is past the visible lines, plays on the answer's stop, so the answer shows ON the drawing. Each line is lit once; the question is one stop and the answer one stop, then Next leaves the slide. The answer opens under the question in the text column, never over a kit figure (a photograph keeps "the answer over the picture") | the figure spec's `"line"` / `"reveal"` |
+| a room activity with no `"opens"` | no code on the slide (never the screen id); a text of three lines or more is a lead statement and bullets | - |
 
-**Three checks keep a drawing honest (2.115.0).** Each is a must-fix that names the slide:
+**Three checks keep a drawing honest.** Each is a must-fix that names the slide:
 1. *Dead figure* - `its drawing never moves` (compile: no step of the figure changes any part from where it starts, e.g. a bar
    left at value 0 on every step) and, in the browser walk (`fit_gate.py`), `the drawing on sNN does not change on any Next`.
    A figure with no steps (a still picture) is exempt.
@@ -637,7 +650,7 @@ not a photograph is reported.
 The factory never pages a slide's words with number tabs: more words than the layout holds is the writer's to shorten
 (screen words in `"points"`, the full words in the notes).
 
-## 2i · Every figure has a reason, custom figures, and the walk review (2.116.0)
+## 2i · Every figure has a reason, custom figures, and the walk review
 
 **Why (operator Aleksis Vējs, 2026-11-09, after the Project Management review: "draw the drawings 2d kit and 3d with a reason,
 dont just put it in just because").** Every 3D model (`sNN.kit3d.json`), custom figure and an older course's kit figure
@@ -669,7 +682,7 @@ A slide may have **no picture** at all when its words read on their own - there 
 - **fits and does not overflow** (fit gate, audits), **smooth motion** (`audit_motion.js`, L65), **full-screen zoom** (it sits in the
   slide's `.fill.fig` box, so the viewer opens it like any picture).
 A good custom figure is offered to the kit afterwards (`course-visuals/kit2d/SPEC.md`, "Custom figures").
-`figure_plan.py` routes a planned drawing that no n2d form or scene fits to `custom` (2.147.1): its `"_brief"` names the file,
+`figure_plan.py` routes a planned drawing that no n2d form or scene fits to `custom`: its `"_brief"` names the file,
 the likely reason and the steps, and the slide stays unbuilt until the figure is drawn. Its steps light the slide's lines
 in order, never back (it may start on a later line).
 
@@ -718,12 +731,14 @@ final after it is built); **in a build by hand the lead session does:**
    what they show now - the ones the fix changed. The walk keeps each slide's fingerprint, the one the audits' cache uses: its
    markup (build timestamps and comments ignored), the module's stylesheet and scripts, the shell, the files it names - a changed
    `gb_*.js`, kit part or photo makes its slides stale, a slide nothing touched keeps its verdict, and a slide that failed and was
-   not changed keeps its fail and is not shown again. **Two rounds at most** - a third `sign` is refused, and a round is counted for
-   the module, so renaming a slide does not start it over. What still fails after the second is the operator's:
+   not changed keeps its fail and is not shown again. A change of the shared stylesheets or engines that changes nothing on
+   screen costs no review: the verdicts are carried over, and recorded, when the walked stops look as they did when signed.
+   **Two rounds at most a slide** - a round is counted for each slide and task-page screen on its own, and judging one a third
+   time while it still fails is refused. What still fails after the second is the operator's:
    `walk_review.py verify <course> --module N` lists each one with its slide and stop, and the operator either accepts it -
    `walk_review.py accept <course> --module N --by "<operator>" --why "<why it may ship>" [--slides s04]`, recorded in the signed
    file and shown by `verify`, in the draft's notes and at upload from then on - or has it fixed and opens one more pair of rounds
-   (`walk_review.py reopen <course> --module N --by "<operator>"`). After the second round a changed slide needs `reopen` first:
+   (`walk_review.py reopen <course> --module N --by "<operator>"`). A failing slide changed after its second round needs `reopen` first:
    `accept` is refused for a slide that is not the one reviewed. **`accept` and `reopen` are the operator's own**, typed by the
    operator - no agent runs them, and the file records how each was run (typed in a terminal, or not). An accepted slide that
    changes again is stale again. `--no-walk` leaves the walk pictures alone: the factory's own tests, and a check build that runs
@@ -745,7 +760,7 @@ drawings' colours only.
 - Built only from an **approved** script; `--draft` gives a preview, marked as such, never handed over.
 - A deck changed by hand — or built by hand before the compiler — is **not overwritten**; the change
   goes into the script or the build sheet, then `--force`.
-- **A drawing fixed by hand in the deck is never undone by a rebuild (2.63.2).** When a slide's inline kit spec (an
+- **A drawing fixed by hand in the deck is never undone by a rebuild.** When a slide's inline kit spec (an
   older course's kit figure)
   (`<script type="application/json" id="kit-sNN">`) differs from what this compile would write for it (the source spec
   after `figure_fit`) AND its section carries `data-sme` or an `<!-- SME: -->` comment, the compile stops (exit 2), names
@@ -760,7 +775,7 @@ drawings' colours only.
   put the photograph on a task question, or lay it "over" a blank part of a kit drawing.
 - The same script and build sheet always give the same file.
 
-## 5 · The course's own pages (2.37.0)
+## 5 · The course's own pages
 
 `compile_course.py` writes what classroom-system.json says the factory writes and no script did before - all of it
 from what is already approved and built, nothing new:
@@ -805,6 +820,8 @@ course\
       MNN_<code>_<title>_PREBRIEF.pdf / .docx      the pre-brief card, read aloud before the run
       MNN_<code>_<title>_DEBRIEF.pdf / .docx       the debrief card, the observation card under it
       MNN_<code>_<title>_ASSESSMENT.pdf / .docx    the assessment form of a recorded run, one per candidate
+      MNN_<code>_<title>_CARDS.pdf / .docx         the cards and sheets an activity hands out (`scripts/activity_cards.py`,
+                                                   from working_claude\cards\MNN.json), whether instructor_led.json is there or not
     practical-kit\EMPLOYER_SHEET_<course>.pdf / .docx   one page for the company (`instructor-led/GUIDE.md`)
     day-sheets\Day_N_<title>.html / .pdf / .docx       what is done on day N, in order, no clock times; the tasks and
     day-sheets\Course_on_one_page.*                    their requirements; and the course on one page

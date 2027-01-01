@@ -306,7 +306,44 @@ def _clock(m):
     return "%02d:%02d" % (s // 60, s % 60)
 
 
-def trainee_page(script, sp, code, version, approved, w=None):
+# ------------------------------------------------------------------ the played frame (build sheet "task_frame": "play")
+# the same page and the same engine, shown one thing at a time beside the job, the clock and the safety lines
+JOB_WORDS = {"next": "Next", "safe": "Safety", "gave": "What you handed in", "all_marked": "Every step is marked.",
+             "wait_one": "Answer this to go on", "wait_flag": "Choose a verdict and write why", "wait_sign": "Mark every line to hand in"}
+
+
+def page_photo(b):
+    """(the photograph on a practical's page, shown whole) from its build sheet entry: "bench_photo" where the page needs
+    another than the slide's (the slide is tall, the page wide), else the slide's "photo"; whole: the slide's "fit": "contain" """
+    own = str(b.get("bench_photo") or "").strip()
+    return own or str(b.get("photo") or ""), not own and b.get("fit") == "contain"
+
+
+def job_photo(mdir, rel, alt, where, probs, whole=False):
+    """the real photograph of the equipment, with its record; '' and a problem when it is not in the module"""
+    import compile_module as cm
+    if not rel or not mdir:
+        return ""
+    if not os.path.isfile(os.path.join(mdir, rel)):
+        if probs is not None:
+            probs.append("%s: its \"photo\" %s is not in the module folder" % (where, rel))
+        return ""
+    meta = cm.photo_meta(mdir, rel)
+    credit = cm.credit_line(meta)
+    return '<figure class="bench-photo%s"><img src="../%s" alt="%s"%s>%s</figure>' % (
+        " whole" if whole else "", a(rel.replace("\\", "/")), a(alt), (' data-about="%s"' % a(meta.get("description") or "")) + ((' data-credit="%s"' % a(credit)) if credit else ""),
+        ('<figcaption>%s</figcaption>' % e(" · ".join(x for x in credit.split(" · ") if x != "none" and "://" not in x))) if credit else "")
+
+
+def job_roles(roles):
+    """who does what, one entry a person: "one reads the sheet, one checks it" is two"""
+    if len(roles) == 1 and not roles[0][0]:
+        parts = [x.strip() for x in re.split(r",\s+(?:and\s+)?(?=(?:one|the other|another)\b)", roles[0][1]) if x.strip()]
+        return [("", x[:1].upper() + x[1:]) for x in parts]
+    return [(n, d[:1].upper() + d[1:]) for n, d in roles]
+
+
+def trainee_page(script, sp, code, version, approved, w=None, job=False, mdir=None, probs=None):
     w = w or WORDS["en"]
     m = cs.mid(script.get("module"))
     lang = cs_lang(script)
@@ -317,8 +354,8 @@ def trainee_page(script, sp, code, version, approved, w=None):
          '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">',
          "<title>%s — %s</title>" % (e(code), e(sp["title"])),
          '<link rel="stylesheet" href="../assets/tokens.css">', '<link rel="stylesheet" href="../assets/gb_task.css">', "</head>",
-         '<body class="sim" data-code="%s" data-title="%s" data-sim="%s" data-run="%d">' % (
-             a(code), a(sp["title"]), a(sp["sim"]), int(round(sp["run_minutes"] * 60))),
+         '<body class="sim" data-code="%s" data-title="%s" data-sim="%s" data-run="%d"%s>' % (
+             a(code), a(sp["title"]), a(sp["sim"]), int(round(sp["run_minutes"] * 60)), ' data-frame="job"' if job else ""),
          '<a class="gbt-topback" href="#"><span aria-hidden="true">&#9664;</span> %s</a>' % e(w["back"]),
          '<header class="sim-top"><p class="sim-id"><b>%s</b> %s</p>' % (e(code), e(sp["sim_name"])),
          '  <ol class="sim-path" aria-label="Parts">']
@@ -327,7 +364,9 @@ def trainee_page(script, sp, code, version, approved, w=None):
     o += ["  </ol>", "</header>", '<main class="sim-wrap">', ""]
     # 1 - the briefing: read, nothing to answer
     o += ['<section class="sim-scr on" id="simBrief">', '  <p class="sim-kick">%s · %s</p>' % (e(w["kicker"]), e(w["brief"])),
-          '  <h1>%s</h1>' % e(sp["title"]), '  <dl class="sim-facts">']
+          '  <h1>%s</h1>' % e(sp["title"])]
+    photo = job_photo(mdir, sp.get("photo"), sp["sim_name"], sp["id"], probs, sp.get("photo_whole")) if job else ""
+    o += (["  " + photo] if photo else []) + ['  <dl class="sim-facts">']
     for k, v in (("sim", sp["sim_name"]), ("scenario", sp["scenario"]), ("start", sp["start"]), ("goal", sp["goal"]),
                  ("time", w["time_v"].format(m="%g" % sp["run_minutes"]) if sp["run_minutes"] else "")):
         if v:
@@ -338,7 +377,7 @@ def trainee_page(script, sp, code, version, approved, w=None):
              ['    <li><span class="g" aria-hidden="true">&#9888;</span> %s</li>' % e(x) for x in sp["limits"]] + ["  </ol>"]
     if sp["roles"]:
         o += ['  <h2>%s</h2>' % e(w["roles"]), '  <table class="sim-roles">'] + \
-             ['    <tr><th>%s</th><td>%s</td></tr>' % (e(n), e(d)) for n, d in sp["roles"]] + ["  </table>"]
+             ['    <tr><th>%s</th><td>%s</td></tr>' % (e(n), e(d)) for n, d in (job_roles(sp["roles"]) if job else sp["roles"])] + ["  </table>"]
     o += ['  <p class="sim-note">%s</p>' % e(w["nothing"]), "</section>", ""]
     # 2 - the checklist with the clock
     o += ['<section class="sim-scr" id="simRun">', '  <p class="sim-kick">%s · %s</p>' % (e(w["kicker"]), e(w["run"])),
@@ -389,8 +428,10 @@ def trainee_page(script, sp, code, version, approved, w=None):
           '<button type="button" class="sim-go" id="simGo">%s</button></div>' % (e(w["prev"]), e(w["go_run"]))]
     words = {k: w[k] for k in ("go_run", "go_report", "hand_in", "clock_start", "clock_pause", "clock_go_on", "state_open",
                                "state_done", "state_not", "steps_left", "fields_left", "done_line", "no_time")}
+    words.update(JOB_WORDS if job else {})
     o += ["<script>window.GB_SIM_TEXT=%s;</script>" % json.dumps(words, ensure_ascii=False).replace("</", "<\\/"),
-          '<script src="../assets/gb_task.js"></script>', "</body>", "</html>", ""]
+          '<script src="../assets/gb_task.js"></script>'] + \
+        (['<script src="../assets/gb_deck.js"></script>'] if any("<img" in x for x in o) else []) + ["</body>", "</html>", ""]
     return "\n".join(o)
 
 
@@ -507,7 +548,7 @@ def load(p):
         return None
 
 
-def module_pages(script, mdir, course, version, approved, probs):
+def module_pages(script, mdir, course, version, approved, probs, build=None):
     """{path: page} for every simulator activity of the module - its trainee page and its grading sheet; problems appended"""
     import compile_module as cm
     out = {}
@@ -522,7 +563,10 @@ def module_pages(script, mdir, course, version, approved, probs):
         probs += p
         code = code_of(script, s)
         href = cm.task_href(code, sp["title"], mdir, script)
-        out[os.path.normpath(os.path.join(mdir, "presentation", href))] = trainee_page(script, sp, activity_code(s), version, approved)
+        import play_pages
+        sp["photo"], sp["photo_whole"] = page_photo(((build or {}).get("screens") or {}).get(s.get("id")) or {})
+        out[os.path.normpath(os.path.join(mdir, "presentation", href))] = trainee_page(
+            script, sp, activity_code(s), version, approved, job=play_pages.on(build), mdir=mdir, probs=probs)
         out[os.path.join(mdir, "instructor", "%s_%s_grading.html" % (m, code))] = grading_sheet(script, sp, code, version, approved)
     for x in ENGINE:
         canon, mine = os.path.join(cm.SKILLS, "course-task-ux", "assets", x), os.path.join(mdir, "assets", x)

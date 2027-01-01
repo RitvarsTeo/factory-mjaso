@@ -312,16 +312,16 @@ def main():
         check("every raised Sub-ILO with new words is on the list, open, and no Main ILO is",
               props and all(p["state"] == "open" for p in props) and not any(p["id"] in mains for p in props), props)
         first = props[0]
-        code, out = run("accept-all", "--course", cp, "--ai", "night run", "--for", "Anna Berzina")
+        code, out = run("accept-all", "--course", cp)
         arch_subs = {s["id"]: s for m in pr._load(pr.files(cp)["arch"])["modules"] for s in m.get("sub_ilos") or [] if isinstance(s, dict)}
         listed = io.open(pr.workspace.claude_path(cp, pr.AI_LIST), encoding="utf-8").read()
-        check("accept-all puts the new words into the architecture, signed as the AI's on the expert's behalf, and lists them",
+        check("accept-all puts the new words into the architecture, signed by nobody - waiting for approval - and lists them",
               code == 0 and all(p["state"] == "accepted-by-ai" for p in pr.proposals(cp))
-              and arch_subs[first["id"]]["text"] == first["proposed"] and arch_subs[first["id"]]["ratified"]["by"] == "AI (night run) for Anna Berzina"
-              and first["proposed"] in listed and "AI (night run)" in listed, out)
+              and arch_subs[first["id"]]["text"] == first["proposed"] and arch_subs[first["id"]]["ratified"]["by"] == "waiting for approval"
+              and first["proposed"] in listed and "waiting for approval" in listed, out)
         rv = pr._load(pr.files(cp)["review"])
         v = rv["modules"][str(first["n"])]["rows"][first["id"]]["proposed"]["verdict"]
-        check("... each verdict names the AI and the expert it stood in for", v["on_behalf_of"] == "Anna Berzina" and v["state"] == "accepted-by-ai", v)
+        check("... each verdict says it waits, in nobody's name", v["by"] == "waiting for approval" and "on_behalf_of" not in v and v["state"] == "accepted-by-ai", v)
         code, out = run("reject", "--course", cp, "--module", str(first["n"]), "--topic", first["id"], "--by", "Anna Berzina", "--said", "keep it")
         s = {s["id"]: s for m in pr._load(pr.files(cp)["arch"])["modules"] for s in m.get("sub_ilos") or [] if isinstance(s, dict)}[first["id"]]
         check("the expert's later reject puts the programme's words back and leaves the AI list", code == 0 and s["status"] == "original"

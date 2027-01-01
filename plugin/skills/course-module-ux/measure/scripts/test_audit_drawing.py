@@ -41,6 +41,18 @@ def check(name, ok, detail=""):
     print(("  ok    " if ok else "  FAIL  ") + name + (("  -> " + str(detail)[:600]) if detail and not ok else ""))
 
 
+_FRAME = {}
+
+
+def window(exe, w, h):
+    """the --window-size that gives a page of w x h: the browser is asked what its frame takes, once - it changes between
+    versions of Chrome"""
+    if exe not in _FRAME:
+        import run_audits
+        _FRAME[exe] = run_audits.frame_offset(exe)
+    return "--window-size=%d,%d" % (w + _FRAME[exe][0], h + _FRAME[exe][1])
+
+
 def browser():
     for name in ("chrome", "google-chrome", "chromium", "chromium-browser", "msedge"):
         p = shutil.which(name)
@@ -55,9 +67,9 @@ def browser():
     return None
 
 
-def page_out(exe, html, prof, hash_=""):
+def page_out(exe, html, prof, hash_="", ms=4000):
     p = browser_slots.run([exe, "--headless=new", "--disable-gpu", "--user-data-dir=" + prof, "--allow-file-access-from-files",
-                        "--window-size=1280,2600", "--virtual-time-budget=4000", "--dump-dom", html.as_uri() + hash_],
+                        "--window-size=1280,2600", "--virtual-time-budget=%d" % ms, "--dump-dom", html.as_uri() + hash_],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     m = re.search(r'<pre id="out">(.*?)</pre>', p.stdout, re.S)
     return json.loads(unescape(m.group(1))) if m and m.group(1).strip() else None
@@ -236,6 +248,13 @@ def main():
                 diffs.append((name + hash_, a, b))
         check("the outline kept while its geometry is unchanged (2.61.0) finds exactly what sampling it every time found - "
               "%d findings on 8 pages" % n, not diffs and n >= 20, diffs)
+
+        un = page_out(exe, FIX / "deck_figure_undrawn.html", prof, ms=15000) or {}
+        nd = [x["where"] for x in un.get("findings", []) if x["check"] == "not drawn"]
+        check("a figure whose slide comes up without a browser frame is drawn by the resize event, and judged",
+              un.get("svg") and un.get("drawings") == 3 and not any("late" in w for w in nd), un)
+        check("a table's items still to come wait inside it: none is cut off", not [x for x in un.get("findings", []) if "table" in x["where"]], un)
+        check("a figure that is still not drawn is a finding, never a clean slide - one that is only late is waited for", nd == ["slide 3 (never)"], un)
 
         small = [f for f in (page_out(exe, FIX / "deck_drawing_labels.html", prof) or {}).get("findings", [])
                  if f.get("check") == "small text"]

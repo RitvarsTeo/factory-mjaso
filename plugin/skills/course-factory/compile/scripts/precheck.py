@@ -23,6 +23,10 @@ MUST (the build stops before its figures; build_module.py runs this first):
   * a drawing in the older figure kit (sNN.kit.json) - every new drawing is n2d (course-visuals/n2d/SPEC.md); an older
     course's figure kept as it is says why on its build-sheet entry, or once at the sheet's top: "legacy_kit": "<why>"
     (a note then) - a rebuild too
+  * what the compile would refuse that the files alone decide, in the compile's own words (compile_rules): a layout
+    without what it needs, a figure with no teaching reason, a refused 2D or 3D figure, a figure line the sources do not
+    prove, a photograph with no description or alt text, a task answer with no place on its picture, "where it sits" on
+    something that is no map (a sheet Phase A is filling: notes - it is built as it is)
 NOTE (said, never stops it):
   * a photograph this module places that a LATER module places too - the later module changes it
   * a teaching slide with more than 60 words and no picture - fine when its words read on their own (L61)
@@ -39,6 +43,7 @@ pictures under 800 px across 22 modules).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -55,6 +60,61 @@ from image_size import PHOTO_FLOOR, PHOTO_MIN_LONG, found_size, pixel_size  # no
 
 PHOTO_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 FORCED_RUN = 3
+# the compile's findings that nothing but the files decides - anything else it says stays the compile's alone
+SLIDE_RULES = re.compile(r'"layout": [\w-]+ needs |its (?:kit|kit3d|custom) figure .*\(L55, 2\.116\.0\)'
+                         r"|its 2D figure (?:is refused|is still the starter|is not valid JSON)|its 2D figure and its words do not agree"
+                         r"|its 3D kit scene (?:is not valid JSON|has no parts|is still the starter)"
+                         r'|has no "description" in its _photo_meta\.json|has no picture file in the build sheet')
+TASK_RULES = re.compile(r"has no alt text|has no place on the photograph|is not on the drawing|is not a part of the kit figure"
+                        r"|its 2D figure (?:is refused|is still the starter|is not valid JSON)"
+                        r"|'tap where it sits' is answered on a map figure|is not a map figure|is not a spot of its map"
+                        r"|its map .*(?:is refused|is not valid JSON|is not there)")
+
+
+# the picture's panel at 1280 x 800, in px, and the smallest label the drawing check takes there
+SIDE_PANEL, TASK_PANEL, WIDE_PANEL, LABEL_MIN = (682.0, 416.0), (950.0, 310.0), (1180.0, 560.0), 18
+VIEWBOX = re.compile(r'<svg\b[^>]*\bviewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)', re.I)
+FONT_PX = re.compile(r'font-size\s*[:=]\s*"?\s*([\d.]+)(?:px)?\s*["; }]', re.I)
+
+
+def svg_fit(body, kind, layout):
+    """what is wrong with a hand-drawn SVG in its panel, worked out from its own numbers: labels too small to read there, or a
+    shape that leaves over half of the panel blank - "" when neither, or when its numbers do not say"""
+    import deck_render
+    m = VIEWBOX.search(body or "")
+    if not m or not float(m.group(1)) or not float(m.group(2)):
+        return ""
+    w, h = float(m.group(1)), float(m.group(2))
+    pw, ph = TASK_PANEL if kind == "activity" else SIDE_PANEL if layout in deck_render.SIDE_LAYOUTS else WIDE_PANEL
+    k = min(pw / w, ph / h)
+    out = []
+    small = min([float(x) for x in FONT_PX.findall(body)] or [0]) * k
+    if small and small < LABEL_MIN - 1 and not re.search(r"\bscale\(", body):
+        out.append("its smallest label comes out at about %.0f px, needs %d" % (small, LABEL_MIN))
+    if w * k * h * k < 0.5 * pw * ph:
+        out.append("it fills %d %% of its panel, needs 50" % (100 * w * k * h * k / (pw * ph)))
+    return " and ".join(out) + " - draw it about %.1f times as wide as high, with labels of %d or more in its own units" % (
+        pw / ph, -(-LABEL_MIN * w // pw)) if out else ""
+
+
+def long_safety(script):
+    """the activities whose safety line is too long before its first stop: the slide shows that clause whole, never cut"""
+    import content_script as cs
+    import deck_render as dr
+    count = lambda s: len(dr.first_clause(str(s.get("safety") or ""), 999).split())
+    return ["%s (%s, %d words)" % (cs.place(script, s["id"]), s["id"], count(s)) for s in script.get("screens", [])
+            if s.get("kind") == "activity" and count(s) > dr.SAFETY_WORDS]
+
+
+def unseen_pictures(script, build):
+    """the played questions whose build sheet names a picture the page never shows - said before anyone draws it"""
+    import content_script as cs
+    import play_pages
+    if not play_pages.on(build):
+        return []
+    sheets = build.get("screens") or {}
+    return ["%s (%s): %s" % (cs.place(script, q["id"]), q["id"], play_pages.unshown(q, sheets.get(q["id"])))
+            for q in script.get("screens", []) if q.get("kind") in cs.TASKS and play_pages.unshown(q, sheets.get(q["id"]))]
 
 
 def parked(mdir, rel):
@@ -144,6 +204,10 @@ def check(course, module, rebuild=False):
                 must.append("%s: its %s %s %s" % (where, key, rel, err))
                 continue
             has_pic = has_pic or key in ("figure", "custom_figure")
+            if key == "figure" and rel.lower().endswith(".svg") and s["kind"] in ("slide", "activity"):
+                bad = svg_fit(body, s["kind"], cm.writer_layout(s, b).get("layout"))
+                if bad:
+                    must.append("%s: its drawing %s: %s (or draw it with n2d, which fits itself)" % (where, rel, bad))
             if rel.lower().endswith(PHOTO_EXT):
                 photos.setdefault(rel, []).append(sid)
             poster = bool(re.search(r"\bdata-(?:3d|model3d|model)\b", body or ""))   # a 3D scene's still: not judged
@@ -236,7 +300,64 @@ def check(course, module, rebuild=False):
     subj_must, subj_notes = subject_checks(course, mdir, m, photos, take_ids, build)
     twin_must, twin_notes = course_twins(course, module)
     kit_must, kit_notes = old_kit(script, build, figdir)
-    return must + subj_must + twin_must + kit_must, notes + subj_notes + twin_notes + kit_notes
+    refused = compile_rules(course, module, script, build, mdir, figdir)
+    refused = script_credits(mdir, build) + refused
+    import deck_render
+    long = long_safety(script)
+    if long:
+        notes.append("%d safety line(s) run past %d words before the first full stop, comma or colon - the slide shows them whole: "
+                     "put what must not happen first and end it there: %s" % (len(long), deck_render.SAFETY_WORDS, "; ".join(long)))
+    unseen = unseen_pictures(script, build)
+    if unseen:
+        notes.append("%d question(s) name a picture the played page never shows - do not draw it: give a photograph (\"photo\") "
+                     "or take it out of the build sheet: %s" % (len(unseen), "; ".join(unseen)))
+    if build.get("phase_a"):
+        notes, refused = notes + refused, []
+    return must + subj_must + twin_must + kit_must + refused, notes + subj_notes + twin_notes + kit_notes
+
+
+def compile_rules(course, module, script, build, mdir, figdir):
+    """the compile's findings that the files alone decide: its own functions run on the same slides and task pages (nothing
+    written, no 3D still drawn), and of what they say only SLIDE_RULES / TASK_RULES and the figures' proof are kept"""
+    import compile_module as cm
+    import content_script as cs
+    import kit3d_still
+    out = []
+    if not os.path.isdir(mdir):
+        return out
+    # a picture the compile first takes back out of assets/img/_unused/: without that step its findings would not be the
+    # compile's, so this module's slides and pages are left to the compile
+    if not any(parked(mdir, "assets/img/" + n) and not os.path.isfile(os.path.join(mdir, "assets", "img", n))
+               for n in cm.named_again(mdir, build, figdir)):
+        sheets = build.get("screens") or {}
+        screens = cm.practical_before_recap([s for s in script.get("screens", []) if s.get("kind") in cs.INSTRUCTOR])
+        said = set(cm._SAID)
+        with contextlib.redirect_stdout(io.StringIO()):          # the compile's notes are its own to print
+            for n, s in enumerate(screens, 1):
+                probs = []
+                try:
+                    section = cm.slide_html(script, s, n, len(screens), sheets.get(s["id"]) or {}, mdir, figdir, "", probs,
+                                            build=build, follows=screens[n - 2]["id"] if n > 1 else None)
+                    where = "%s (%s)" % (cs.place(script, s["id"]), s["id"])
+                    cm.n2d_built(section, s, probs, where)
+                    out += ["%s: its \"%s\" is not on the slide - the layout %s does not show it; a slide that asks takes the layout "
+                            "case, or none" % (where, f, cm.writer_layout(s, sheets.get(s["id"]) or {}).get("layout") or "chosen for it")
+                            for f in ("claim", "ask", "reveal") if s.get(f) and 'data-script-field="%s' % f not in section]
+                except Exception:                                # noqa: BLE001 - the compile says what is wrong
+                    pass
+                out += [x for x in probs if SLIDE_RULES.search(x)]
+        cm._SAID.clear()
+        cm._SAID.update(said)
+        cm.CUE_FIXES.clear()
+        try:
+            out += [x for x in kit3d_still.dry_run(script, build, mdir, figdir)[1] if TASK_RULES.search(x)]
+        except Exception:                                        # noqa: BLE001 - the compile says what is wrong
+            pass
+    try:
+        out += cm.figure_proof_problems(course, module, script)
+    except Exception:                                            # noqa: BLE001
+        pass
+    return list(dict.fromkeys(out))
 
 
 def subject_checks(course, mdir, m, photos, take_ids, build):
@@ -276,7 +397,7 @@ def subject_checks(course, mdir, m, photos, take_ids, build):
 
 # ------------------------------------------------------------------ every new drawing is n2d, never the older figure kit
 N2D_FORMS = ("path", "zones", "steps", "options", "amounts", "layers", "timeline", "cycle", "tree", "matrix", "gantt", "chart",
-             "screen", "map")
+             "screen", "map", "bars")
 PLANT_PART = re.compile(r"pipe|pump|valve|tank|engine|cooler|exchanger|filter|gauge|compressor|boiler|fan|vessel", re.I)
 
 
@@ -338,12 +459,14 @@ PLACEHOLDER = re.compile(r"(?:^|/)_placeholder_[^/]+\.png$")
 
 def sheet_photos(build):
     """(screen id, picture, reuse_why given) of every photograph a build sheet places - a slide's or a question's picture,
-    its inset, its tiles"""
+    its inset, its tiles, a played task's photograph and its steps' own"""
     for sid, b in sorted((build.get("screens") or {}).items()):
         if not isinstance(b, dict):
             continue
         ins = b.get("inset") if isinstance(b.get("inset"), dict) else {}
-        rels = [b.get(k) for k in ("figure", "figure_b", "aside")] + [ins.get("photo")]
+        rels = [b.get(k) for k in ("figure", "figure_b", "aside", "photo", "bench_photo")] + [ins.get("photo")]
+        own = b.get("step_photos") or []
+        rels += list(own.values()) if isinstance(own, dict) else own if isinstance(own, list) else [own]
         rels += [(t.get("photo") or t.get("figure")) if isinstance(t, dict) else t for t in b.get("tiles") or b.get("items") or []]
         why = bool(str(b.get("reuse_why") or "").strip())
         for rel in dict.fromkeys(str(r or "").replace("\\", "/") for r in rels):
@@ -369,6 +492,20 @@ def photo_keys(mdir, rel):
     except OSError:
         pass
     return keys
+
+
+def script_credits(mdir, build):
+    """[must] - a placed photograph whose record holds a page's script where its author or credit should be"""
+    import compile_module as cm
+    from photo_search import clean_credit
+    out = []
+    for sid, rel, _ in sheet_photos(build):
+        meta = cm.photo_meta(mdir, rel)
+        bad = [k for k in ("author", "owner", "credit") if meta.get(k) and clean_credit(meta[k]) != " ".join(str(meta[k]).split())]
+        if bad:
+            out.append("%s: the record of %s has a page's script in its %s (_photo_meta.json) - write the name only, e.g. \"%s\""
+                       % (sid, rel, ", ".join(bad), clean_credit(meta[bad[0]])[:120]))
+    return list(dict.fromkeys(out))
 
 
 def course_twins(course, module):

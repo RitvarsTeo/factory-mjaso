@@ -160,6 +160,15 @@ def main() -> int:
         check("... one a page shows, a real photo and one left in a _ folder (the classroom skips it) are not",
               "shown_ai.webp - an AI" not in out5 and "real.jpg - an AI" not in out5 and "old_ai.webp" not in out5, out5[-600:])
 
+        import base64
+        packed = '<div data-play="%s"></div>' % base64.b64encode(
+            b'{"photo":{"src":"../assets/img/tank_ai.webp"},"fig":{"src":"../assets/img/lost.webp"}}').decode("ascii")
+        io.open(os.path.join(tt, "tasks", "T2.html"), "a", encoding="utf-8").write(packed)
+        _, out6 = run([os.path.join(HERE, "gates.py"), "--repo", ai, "--course-id", "t-course"])
+        check("a picture a played task names in its packed data is shown, and one that is not there is missing",
+              "tank_ai.webp - an AI" not in out6 and "a played task's picture): ../assets/img/lost.webp" in out6
+              and "played task's picture): ../assets/img/tank_ai.webp" not in out6, out6[-900:])
+
         # the platform shell may reach the backend; a course may not
         shell = os.path.join(bad, "app", "src", "instructor", "assets",
                              "instructor_terminal", "live")

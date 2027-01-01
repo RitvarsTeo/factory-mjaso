@@ -84,7 +84,7 @@ def field(text, name):
 
 
 # ------------------------------------------------------------------ start / check
-def cmd_start(course, title, kb=True):
+def cmd_start(course, title, kb=True, mode=None, by=""):
     if not os.path.isdir(course):
         print("Stopped - that folder does not exist:\n    %s" % course)
         return 2
@@ -100,6 +100,10 @@ def cmd_start(course, title, kb=True):
         made.append(name)
     print(("Started %s in\n    %s" % (" and ".join(made), os.path.dirname(workspace.claude_path(course, "COURSE_STATE.md")))) if made else
           "Both files were already there and were left exactly as they are:\n    %s" % course)
+    import course_mode
+    if mode or not course_mode.record(course):               # chosen once, at the start: automatic when nobody chose
+        course_mode.keep(course, mode=mode or "automatic", **course_mode.signed(by or "nobody chose - the default"))
+    print("Mode: %s (course_mode.py <course> --set manual|automatic --by \"<name>\" changes it)" % course_mode.mode(course))
     return build_kb(course) if kb else 0
 
 
@@ -255,6 +259,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("start"); a.add_argument("course"); a.add_argument("--title", required=True)
     a.add_argument("--no-kb", action="store_true", help="start the memory only; the knowledge base is built later")
+    a.add_argument("--mode", choices=("manual", "automatic"), help="how the course is approved (course_mode.py)")
+    a.add_argument("--by", default="", help="who chose the mode")
     b = sub.add_parser("check"); b.add_argument("course")
     c = sub.add_parser("draft-pattern"); c.add_argument("course")
     d = sub.add_parser("approve-pattern"); d.add_argument("course"); d.add_argument("--by", required=True)
@@ -264,7 +270,7 @@ def main(argv=None):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import workspace
         n.course = workspace.work_folder(n.course)    # course\ beside the operator's material (L40)
-    return {"start": lambda: cmd_start(n.course, n.title, not n.no_kb),"check": lambda: cmd_check(n.course),
+    return {"start": lambda: cmd_start(n.course, n.title, not n.no_kb, n.mode, n.by),"check": lambda: cmd_check(n.course),
             "draft-pattern": lambda: cmd_draft(n.course), "approve-pattern": lambda: cmd_approve(n.course, n.by),
             "patterns": lambda: cmd_patterns(n.course_type, n.also)}[n.cmd]()
 

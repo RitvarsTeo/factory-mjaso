@@ -41,7 +41,9 @@ python compile/scripts/build_module.py <course> --module N --slides s05,s10     
 - Fill the build sheet (each slide's picture, layout, photos); a starter figure spec is edited only for what the build
   prints. A machine, vessel or device is a drawn part, never a labelled box (the build fails a box standing for
   equipment). 3D only where the figure's why is spatial: its `sNN.kit3d.json` (`course-visuals/kit3d/SPEC.md`) - place
-  the parts as on board, delete `"_todo"`.
+  the parts as on board, delete `"_todo"`. **You only place the parts** (and their label words): the camera (`view`, `frame`,
+  `fill`), what each step lights and which labels show are set by the `scene-composer` agent, which looks at the picture;
+  leave the starter's `view` and steps as they are, and never write a `zoom`, `target` or distance.
 - **BUILD FIRST, then fix only what the build prints:** never delete or rewrite a starter, never open the studio on a
   figure the build did not name. A starter marked `"_pattern"` is a tested, physically correct figure: change only its
   words and its steps' lines. A figure you do change: place parts by what they stand on or join (`"on"`, `"in"`, `"at"`,
@@ -60,9 +62,14 @@ python compile/scripts/build_module.py <course> --module N --slides s05,s10     
 - **Pins:** before building a pins slide, look at `python compile/scripts/pin_proof.py <course> --module N --slides sNN`
   (a PNG of the photo with each pin where the deck puts it and each screen's crop); fix `"spots"` until every pin sits on
   its part.
-- Run build_module.py in the foreground with the shell's longest timeout (600000 ms). `STILL BUILDING` (exit 3): run the
-  same command with `--wait` until it answers. Never a second build meanwhile, never an edit while it runs, never end your
-  turn while it runs.
+- Run build_module.py as a harness-tracked background command (`run_in_background`), or in a subagent, so its exit wakes
+  you; in a one-shot shell call, in the foreground with the longest timeout (600000 ms). `STILL BUILDING` (exit 3): run the
+  same command with `--wait` the same way until it answers. Never a second build meanwhile, never an edit while it runs.
+  Never end your turn "waiting" on a job nothing tracks (a command you started with `&`, a console left running).
+- Builds only through the gate (`compile/scripts/build_gate.py <course> --module N`: quick checks, then the queue), and never while factory tests run in the same
+  factory tree: a scratch file there makes the tree dirty and stops every build.
+- After the pin moves ("Stopped - the factory ... pinned"): read `working_claude/FACTORY_PIN.json`, then run the same command
+  again; do not stop, and do not use `--factory-change`.
 
 ## What a builder must also know
 - 2D figures are words and data in the n2d starters code chose (`course-visuals/n2d/SPEC.md`), never positions - a
@@ -73,7 +80,12 @@ python compile/scripts/build_module.py <course> --module N --slides s05,s10     
 - The visual review is never the builder's: the `visual-reviewer` agent reads the sheet (`walk_review.py sheet`) and signs
   it (`walk_review.py sign-visual`) right after your first clean build, before the next module is built. Never run
   `walk_review.py` - a builder's own signature is refused. Its fails come back to you: fix exactly them. If
-  `working_claude/SEEN_IN_EARLIER_MODULES.md` exists, read it first: the faults found in earlier modules are not made again.
+  `working_claude/RUN_LESSONS.md` or `SEEN_IN_EARLIER_MODULES.md` beside it exists, read it first: the faults found in earlier modules are not made again.
+- **Look before you hand over.** A clean build is not a good slide. Open the walk picture of every slide you filled
+  (`working_claude/_build/walk/MNN/sNN_k*.png`, the last stop) and say in one line what it shows. Fix it yourself when
+  that line is not the slide's subject (a wrong or stand-in photo), when a photo is blurry or upscaled (a clean n2d drawing
+  instead), when a picture never loaded (an empty grey block), when half the slide is blank, or when a callout or pin
+  sits beside its part instead of on it. These are the faults the visual review finds most; catching them here saves a round.
 
 ## Reading its answer - one line per problem, with its fix and file
 The answer lists only what fails (the full log's path is its last line - open it only when a line is not enough).

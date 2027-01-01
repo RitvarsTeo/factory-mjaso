@@ -40,6 +40,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import ilo_map  # noqa: E402
 import workspace  # noqa: E402
 
 OUT_REL = "_course_shell/overview.json"
@@ -49,9 +50,12 @@ KIND = "course-overview"
 VERSION = 1
 # materials group -> the folder it sits in. The folder names must not be tasks, handout, documents, assets or assessment:
 # the importer copies a path with one of them in it to the trainees (TRAINEE_PATH below, package-core.mjs line 177)
-FOLDERS = {"programme": "programme", "project": "project-work", "plan": "course-plan", "day-sheets": "day-sheets"}
+FOLDERS = {"programme": "programme", "project": "project-work", "plan": "course-plan", "day-sheets": "day-sheets",
+           "practical-books": "practical-books"}
 TRAINEE_PATH = re.compile(r"(^|/)(tasks|handout|documents|assets|assessment)/", re.I)
-SOURCE_DOC = re.compile(r"source_files[/\\]([^/\\\[\]\n;,]+?\.(?:docx?|pdf|md))", re.I)
+# a file may sit in a sub-folder of source_files (source_files/regulations/<file>.pdf); a folder name has no space, so
+# "source_files/a.md and source_files/b.md" is still two files
+SOURCE_DOC = re.compile(r"source_files[/\\]((?:[\w.-]+[/\\])*[^/\\\[\]\n;,]+?\.(?:docx?|pdf|md))", re.I)
 HOURS = ("theory", "practical", "total")
 
 
@@ -94,7 +98,7 @@ def short(title, limit=90):
 
 
 def programme_documents(course, arch, prog):
-    """[path] of the programme files that exist: every source_files\\<name>.docx|doc|pdf|md that architecture.json
+    """[path] of the programme files that exist: every source_files\\[<sub-folder>\\]<name>.docx|doc|pdf|md that architecture.json
     course.programme_file or programme.json source names (free text - revision 2 and revision 3 may both be in it)"""
     text = " ".join(str(x) for x in ((arch.get("course") or {}).get("programme_file"), prog.get("source")) if x)
     folders = []
@@ -104,8 +108,11 @@ def programme_documents(course, arch, prog):
             folders.append(d)
     found = []
     for m in SOURCE_DOC.finditer(text):
+        parts = re.split(r"[/\\]", m.group(1).strip())
+        if ".." in parts:
+            continue
         for d in folders:
-            p = os.path.join(d, m.group(1).strip())
+            p = os.path.join(d, *parts)
             if os.path.isfile(p) and p not in found:
                 found.append(p)
                 break
@@ -114,8 +121,9 @@ def programme_documents(course, arch, prog):
 
 
 # ------------------------------------------------------------------ the overview
-def outline_of(prog):
-    """[row] one per programme topic, in order - topic n is module n (M%02d); None when the programme has no topics"""
+def outline_of(prog, arch=None):
+    """[row] one per programme topic, in order - topic n is module n (M%02d); None when the programme has no topics.
+    The titles are English unless the course is taught in Latvian"""
     topics = prog.get("topics") or {}
     if not isinstance(topics, dict) or not topics:
         return None
@@ -127,19 +135,21 @@ def outline_of(prog):
         t = topics[n] if isinstance(topics[n], dict) else {}
         theory, practical = num(t.get("theory")), num(t.get("practical"))
         k = int(n) if str(n).isdigit() else len(rows) + 1
-        rows.append({"n": k, "module": "M%02d" % k, "title": str(t.get("title") or "").strip(),
+        sub_en = not ilo_map.latvian(arch)
+        rows.append({"n": k, "module": "M%02d" % k, "title": ilo_map.module_title(prog, arch, k),
                      "theory": theory, "practical": practical, "total": num(theory + practical),
                      "assessment": bool(t.get("assessment")),
                      "ilos": sorted(by_topic.get(str(n), []), key=lambda x: (int(x) if x.isdigit() else 10 ** 6, x)),
-                     "topics": [{"ref": str(s.get("ref") or ""), "title": str(s.get("title") or "").strip()}
+                     "topics": [{"ref": str(s.get("ref") or ""), "title": str((sub_en and s.get("title_en")) or s.get("title") or "").strip()}
                                 for s in t.get("subtopics") or [] if isinstance(s, dict)]})
     return rows
 
 
-def ilos_of(prog, outline):
+def ilos_of(prog, outline, arch=None):
     rows = []
+    en = {} if ilo_map.latvian(arch) else ilo_map.english(prog, arch)["main"]   # an English course shows the English wording (L19), the programme's own where there is none
     for i, text in sorted((prog.get("main_ilos") or {}).items(), key=lambda kv: (int(kv[0]) if str(kv[0]).isdigit() else 10 ** 6, str(kv[0]))):
-        rows.append({"id": str(i), "text": str(text or "").strip(), "modules": [r["module"] for r in outline if str(i) in r["ilos"]]})
+        rows.append({"id": str(i), "text": str(en.get(str(i)) or text or "").strip(), "modules": [r["module"] for r in outline if str(i) in r["ilos"]]})
     return rows
 
 
@@ -182,6 +192,10 @@ def material_rows(course):
             m = re.search(r"<title>([^<]+)", open(page, encoding="utf-8", errors="replace").read(4000)) if os.path.isfile(page) else None
             out.append(("day-sheets", short(html.unescape(m.group(1))) if m else nice(os.path.splitext(f)[0]),
                         os.path.join(root, "day-sheets", f)))
+    for who in ("instructor", "trainee"):        # the practical tasks of the course, both books (compile/scripts/bench_print.py)
+        pdf = os.path.join(root, "practical-books", "practical_tasks_%s.pdf" % who)
+        if os.path.isfile(pdf):
+            out.append(("practical-books", "Practical tasks - %s book" % who, pdf))
     return out
 
 
@@ -199,7 +213,7 @@ def build(course, title, record=None, quiet=False):
         return [], ["there is no modules folder yet - nothing to write the overview into"]
     arch = load(workspace.claude_path(course, "architecture.json"), {}) or {}
     prog = load(workspace.claude_path(course, "programme.json"), {}) or {}
-    outline = outline_of(prog)
+    outline = outline_of(prog, arch)
     if outline is None:
         return [], ["No course overview was written: %s. Add the programme's topics (Stage 1 intake) and compile again - "
                     "the package check stops the course until it has one" % reason_none(course, prog)]
@@ -255,7 +269,7 @@ def build(course, title, record=None, quiet=False):
     doc = {"kind": KIND, "version": VERSION, "built": datetime.date.today().isoformat(),
            "course": {"title": title, "language": str((arch.get("course") or {}).get("course_language") or prog.get("language") or "English")},
            "programme": {"source": str(prog.get("source") or ""), "academic_hour_min": num(prog.get("academic_hour_min")) or 45},
-           "hours": hours, "outline": outline, "ilos": ilos_of(prog, outline), "materials": mats}
+           "hours": hours, "outline": outline, "ilos": ilos_of(prog, outline, arch), "materials": mats}
     out = os.path.join(shell, "overview.json")
     before = load(out, None)
     if isinstance(before, dict) and {k: v for k, v in before.items() if k != "built"} == {k: v for k, v in doc.items() if k != "built"}:

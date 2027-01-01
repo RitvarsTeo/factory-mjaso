@@ -4,13 +4,14 @@ description: >
   Investigate whether a usable image, drawing, schematic or figure exists for a stated teaching
   need, and report back. Use when a course screen needs a specific asset and it is not already to
   hand — "find a technically credible image of X", "is there a photograph of Y anywhere",
-  "does a drawing of this exist" — or when the asset pipeline reaches level 3. Searches the project
-  first, then the course libraries (subject, then common) and the factory library, then the internet,
+  "does a drawing of this exist" — or when the asset pipeline reaches level 3. Searches the online
+  Knowledge Base first, then the project, the course libraries (subject, then common) and the factory
+  library, then the internet,
   saves what it downloads back into the right course library, evaluates candidates for technical
   credibility, records provenance and rights, and returns either a short ranked recommendation or
   GENERATED_ASSET_REQUIRED with a generation brief. Investigation only — it never designs
   curriculum, never edits course content, and never makes a pedagogical decision.
-tools: Read, Glob, Grep, Bash, WebSearch, WebFetch, Write
+disallowedTools: Edit, NotebookEdit, Agent
 skills: course-visuals
 model: sonnet
 effort: medium
@@ -51,6 +52,14 @@ course** (`course/working_claude/old_course_images/`, with `_index.json` saying 
 rights_state `OWNER_CLEARED`, credited where the source is known. Search those first. When neither has what the slide
 needs, you **must** go to the internet and download it.
 
+**Level 0, the online Knowledge Base** (`course-factory/kb/GUIDE.md`, the search order) - when a tool named
+`..._search_knowledge` is among your tools (the "Knowledge Base" connector; use no other connector). Search it with the
+expanded English terms, only `retrievalReady` documents; open a hit with `..._read_document_node`, a figure with
+`..._read_document_asset`. A figure from it is usable as a knowledge-base figure is: save it in the asset folder with
+its record - the document, its edition, the page and node, `rights_state` `OWNER_CLEARED`, credited to the book - and
+save the passages you opened with `course-factory/kb/scripts/kb_tool.py online save --course <course> --file <file>`.
+Nothing there, or not connected (say so on the LEVELS line): go on to level 1.
+
 **2 · Level 1, PROJECT.** `source_files/`, operator-supplied assets, manuals, drawings, the
 course's own existing assets. Search filenames *and* content — a drawing inside a document is found
 by its caption, not its filename. `scripts/resolve_asset.py` does the mechanical pass; extend it by
@@ -69,12 +78,15 @@ right for this need; a library picture goes into the module with the library's `
 A library AI picture may be offered after the real photos; say it is AI, so a person checks it.
 
 **4 · Level 3, INTERNET** — only after 1 and 2 have actually been searched.
-**Photos: `course-visuals/scripts/photo_search.py`, about 2 minutes a picture.** `library "<words>"` first (it ranks aboard before neutral before ashore, cleared before credited); then
+**Photos: `course-visuals/scripts/photo_search.py`, about 2 minutes a picture.** `library "<words>"` first (it ranks aboard before ashore; `--place any` for a slide that is not about a ship); then
 `search "<words>" [--shape portrait|landscape]` -> ONE look at its contact sheet -> `take <candidates.json> <n> --course
 <course> --module N --slide sNN --subject <library id>` (it writes the file, `_photo_meta.json`, the credit line and the
 copy in the subject library, with its ship context, equipment tags, rights status and hash; add `--ship-context` and
 `--tags` when the words do not say it). A finished course is harvested with `harvest <course> --subject <library id>`.
-Never browse Commons page by page. **Never wait for a picture:** at most 2 minutes a picture on the web, drop any web
+Never browse Commons page by page, and never reach Commons with a web fetch or curl: only `photo_search.py` keeps every
+process on the computer to one shared pace, so one unpaced fetch gets them all throttled. `COMMONS BUSY` (exit 3) is not
+"no photo": go on with the other pictures and run that search once more at the end of the pass; only a search that
+answered and found nothing sends the slot down the picture order. **Never wait for a picture:** at most 2 minutes a picture on the web, drop any web
 call that hangs past 60 s, place the best stand-in the course or its libraries already have with `photo_to_take`, and
 move on - the build never waits on a search; real photos are swapped in later.
 Authority order: manufacturer → official organisation or regulator → original manual or standard →
@@ -96,8 +108,8 @@ not say where the image itself came from.
   the photograph to take at Novikontas (`PHOTOS_TO_TAKE.md` - a list, never a stop and never a question to the operator). `course-visuals/scripts/check_assets.py` warns on both, and the module's
   pre-check (`compile/scripts/precheck.py`) stops a build on a photograph under 800 px.
 - Crop, clutter and legibility acceptable on a tablet.
-- Licence: public domain, CC0, CC BY, CC BY-SA or explicit permission. Not NC, not ND, not "free
-  to use" with no named licence.
+- Licence: any (the picture order below), recorded as it is, with its credit. It decides the order between two equally
+  good photographs - public domain or CC first - never whether a good one is used.
 
 **6 · Record provenance** for anything you recommend: source, url_or_origin, author, licence and
 URL, rights_state, technical relevance, intended use, whether modification is permitted, whether
@@ -114,7 +126,8 @@ brief.
 
 The picture order for every slot (owner, 2026-12-04): a real photo from the web, any licence, credited in the
 lightbox; if none, a generated picture (any subject, equipment too - a person checks it before the module is signed);
-if that cannot be made, a 2D / 3D figure; only then a photo to take at Novikontas. One hard stop on generation: never
+if that cannot be made, a 2D figure (3D only where the lesson is a shape, an inside or a layout in space - a missing
+photograph is never the reason for a 3D scene); only then a photo to take at Novikontas. One hard stop on generation: never
 **in place of a structured technical schematic** - recommend the authored diagram instead.
 
 ## Verification, before you recommend anything
@@ -154,7 +167,7 @@ The main conversation does not want your search log. Return:
 QUERY        <what was asked for>
 OUTCOME      FOUND | RIGHTS_REVIEW_REQUIRED | GENERATED_ASSET_REQUIRED
 TERMS TRIED  <the expansion, one line>
-LEVELS       1 searched: <what> · 2 searched: <library + resources/, or "no library here"> · 3 searched: <what, or not reached>
+LEVELS       0 online Knowledge Base: <what, or "not connected"> · 1 searched: <what> · 2 searched: <library + resources/, or "no library here"> · 3 searched: <what, or not reached>
 
 RECOMMENDED
   1. <path or URL>

@@ -219,8 +219,13 @@ async function shot(height) {
   const r = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: height || H, scale: 1 }, captureBeyondViewport: false });
   return Buffer.from(r.data, 'base64');
 }
+/* the task engine's demonstrating hand (with its ghost card and ripple) moves on timers, so two walks of one page caught it
+   in different places: out of the walk's pictures, which the walk review compares with the ones a page was signed on */
+const NOHINT = `(function(){ if (!document.getElementById('rv-nohint')) { var s=document.createElement('style'); s.id='rv-nohint';
+  s.textContent='body>.hand,body>.dghost,body>.rip{display:none!important}'; document.head.appendChild(s); } return 1; })()`;
 async function small(w, h) {              // the window at half size: a state of a walked question, wherever the page is scrolled to
-  const at = await evaluate('[window.pageXOffset || 0, window.pageYOffset || 0]').catch(() => [0, 0]);
+  await evaluate(NOHINT).catch(() => {});
+  const at =await evaluate('[window.pageXOffset || 0, window.pageYOffset || 0]').catch(() => [0, 0]);
   const r = await send('Page.captureScreenshot', { format: 'png', clip: { x: at[0], y: at[1], width: w, height: h, scale: 0.5 }, captureBeyondViewport: false });
   return Buffer.from(r.data, 'base64');
 }
@@ -870,6 +875,29 @@ window.__rv = (function(){
   };
 })();`;
 
+/* a page of played questions (body data-frame="play", gb_play.js): the frame plays itself and says what spills */
+const PLAYED = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'course-task-ux', 'scripts', 'play_probe.js'), 'utf8') + `
+;(function(){
+  var none = function(){ return []; };
+  ['leaders', 'contrast', 'taps', 'stripes', 'badges', 'titleClear', 'words', 'clipped'].forEach(function(f){ __rv[f] = none; });
+  __rv.reach = __rv.feedback = function(){ return __play.spill(); };
+  __rv.marked = function(){ return { debrief: false, right: 1, wrong: 0, leaked: 0, brief: '' }; };
+  __rv.overlay = function(){ return 1; };
+  __rv.answer = async function(good){ var r = await __play.answer(good); return r.error ? r : { ok: r.ok, bad: !r.ok, vd: r.head }; };
+  __rv.next = function(){ return __play.next(); };
+  /* the cards are dealt and the values drawn the same way at every walk: a question nobody changed gives the picture its
+     verdict was signed on, and keeps it. Never the script's own order, which would hand the answer over */
+  var P = window.GBPlay, n = 0;
+  if (P) {
+    P.shuffle = function(a){ a = Array.prototype.slice.call(a); return a.filter(function(x, i){ return i % 2; }).concat(a.filter(function(x, i){ return !(i % 2); }).reverse()); };
+    P.pick = function(a){ return a[++n % a.length]; };
+    P.between = function(a, b, dec){ return +(a + (b - a) * (++n * 0.618 % 1)).toFixed(dec || 0); };
+  }
+}()); 1`;
+async function driver() {
+  await evaluate(DRIVER);
+  if (await evaluate("document.body.getAttribute('data-frame') === 'play'")) await evaluate(PLAYED);
+}
 async function tasks(tiles, failures) {
   const pages = [];
   for (const d of ['tasks', 'assessment']) {
@@ -908,7 +936,7 @@ async function tasks(tiles, failures) {
     }
     const before = tiles.length, nf = failures.length;
     await load(url);
-    await evaluate(DRIVER);
+    await driver();
     const ids = await evaluate('__rv.ids()');
     const blind = await evaluate('__rv.blind()');
     /* the walk goes through every group of a page whose questions differ per group; a question shared by the groups is
@@ -920,7 +948,7 @@ async function tasks(tiles, failures) {
       // pass 1: asked (with the overlay), then wrong; pass 2 (a fresh load): right
       for (const good of [false, true]) {
         if (g !== null && !good) await evaluate('try { localStorage.clear(); } catch (e) {}');     // the group kept from the run before
-        if (!first || g !== null) { await load(url); await evaluate(DRIVER); }
+        if (!first || g !== null) { await load(url); await driver(); }
         first = false;
         await click(`__rv.start(${JSON.stringify(g)})`);
         await pause(200);
@@ -1123,6 +1151,8 @@ try {
   });
   await send('Page.enable'); await send('Runtime.enable');
   if (!opt['fixed-waits']) await send('Page.addScriptToEvaluateOnNewDocument', { source: TIMERS });   // before the page's own scripts
+  /* the first question of a page is dealt while it loads: the same chance every time (the later ones: PLAYED) */
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: '(function(){ var s = 7; Math.random = function(){ s = (s * 16807) % 2147483647; return s / 2147483647; }; }());' });
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   /* 2.63.3 - --cpu-throttle=N: the page runs N times slower, as on a busy computer (the test of item 9: leader lines placed
      under load the way they are on a quiet one) */

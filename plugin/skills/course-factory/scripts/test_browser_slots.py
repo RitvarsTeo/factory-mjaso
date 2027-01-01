@@ -60,7 +60,30 @@ def most_at_once(spans):
     return top
 
 
+def queue_time_part():
+    """a tool that stood in the queue gets that time back; one that is only slow does not"""
+    import subprocess
+    import tempfile
+    d = tempfile.mkdtemp(prefix="queue_")
+    log = os.path.join(d, "w")
+    open(log, "w").write("10 20\n12 18\n19 25\n")
+    check("waits that overlap count once", browser_slots.waited(log) == 15 and browser_slots.waited(os.path.join(d, "none")) == 0, browser_slots.waited(log))
+    # the tool says at once that it stood 60 s in the queue, so a busy computer's slow start changes nothing
+    code = "import os,sys,time;t=time.time();open(os.environ['CF_WAIT_LOG'],'a').write('%f %f\\n'%(t-60,t)) if sys.argv[1]=='q' else 0;time.sleep(14);print('done')"
+    def go(kind, waits):
+        try:
+            return browser_slots.run_tree([sys.executable, "-c", code, kind], timeout=10, capture_output=True, text=True, waits=waits,
+                                          env=dict(os.environ, CF_WAIT_LOG=os.path.join(d, "x"))).stdout.strip()
+        except subprocess.TimeoutExpired:
+            return "ended"
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(3) as ex:
+        got = list(ex.map(lambda x: go(*x), [("q", True), ("slow", True), ("q", False)]))
+    check("a tool past its limit by its time in the queue goes on, one that is only slow is ended", got == ["done", "ended", "ended"], got)
+
+
 def main():
+    queue_time_part()
     pool = tempfile.mkdtemp(prefix="cf_slots_test_")
     env = dict(os.environ, CF_BROWSER_SLOTS="3", CF_BROWSER_SLOT_DIR=pool)
     os.environ["CF_BROWSER_SLOT_DIR"] = pool
@@ -133,6 +156,48 @@ def main():
                 got = 0
             check("Node waited for the slot Python held, and got it once freed", got >= freed - 0.05, (got, freed, e[-300:]))
             check("Node freed it again", browser_slots.held() == [])
+        # 6 - the queue: first come, first served; a short job stands further forward; Node stands in the same line
+        def wants(name, short, order, hold):
+            with browser_slots.slot(short=short):
+                order.append(name)
+                time.sleep(hold)
+        import threading
+        order, ts = [], []
+        with browser_slots.slot():
+            for name, short in (("long 1", False), ("long 2", False), ("long 3", False), ("short", True)):
+                ts.append(threading.Thread(target=wants, args=(name, short, order, 0.05)))
+                ts[-1].start()
+                time.sleep(0.5)                          # each one stands in the line before the next comes
+            line = [f for _, _, f in browser_slots.tickets(pool)]
+            check("who finds no free slot leaves a ticket", len(line) == 4, line)
+            check("... and a newcomer does not go before them", not browser_slots._my_turn(pool, 1))
+            if node:
+                q = subprocess.Popen([node, "--input-type=module", "-e", js], env=dict(env, CF_BROWSER_SLOTS="1"),
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                t0 = time.time()
+                while len(browser_slots.tickets(pool)) < 5 and time.time() - t0 < 30:
+                    time.sleep(0.05)
+                check("Node leaves its ticket at the end of the same line", len(browser_slots.tickets(pool)) == 5
+                      and str(q.pid) in browser_slots.tickets(pool)[-1][2], browser_slots.tickets(pool))
+        for t in ts:
+            t.join(60)
+        check("the short job goes first, the others in the order they came", order == ["short", "long 1", "long 2", "long 3"], order)
+        if node:
+            o, e = q.communicate(timeout=60)
+            check("... and Node gets its turn", '"got"' in o, (o, e[-300:]))
+        check("no ticket and no slot is left", browser_slots.tickets(pool) == [] and browser_slots.held() == [], os.listdir(pool))
+        old = os.path.join(pool, "wait_%013d_1_%d_0.q" % ((time.time() - 9000) * 1000, os.getpid()))
+        io_write(old, "")
+        os.utime(old, (time.time() - browser_slots.TICKET_OLD - 5,) * 2)
+        t0 = time.time()
+        with browser_slots.slot():
+            pass
+        check("a ticket nobody touches any more holds up nobody and is removed", time.time() - t0 < 2 and not os.path.exists(old))
+        with browser_slots.slot():                       # slot_0 is held; one who counts one slot waits, one who counts two does not
+            io_write(os.path.join(pool, "wait_%013d_1_%d_1.q" % (time.time() * 1000, os.getpid())), "")
+            check("one who counts fewer slots than are held never holds up one who counts more",
+                  browser_slots._my_turn(pool, 2) and not browser_slots._my_turn(pool, 1))
+            os.remove(os.path.join(pool, browser_slots.tickets(pool)[0][2]))
         # 2.63.3 - one module's first build at a time: another waits its turn, at most wait_max s, then goes anyway
         import threading
         got = {}

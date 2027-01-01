@@ -76,6 +76,40 @@ def main():
         io.open(os.path.join(c, "working_claude", "figures", "M02", "s09.kit3d.json"), "w", encoding="utf-8").write(json.dumps(bad))
         code, out = run(c, "--module", "2", "--no-perf")
         check("a spec check_kit3d.py refuses is a problem of its scene", code == 1 and "spec:" in out, out[-600:])
+        # --specs: spec files alone, placement read at each step (Gas Basic: a dot in the air, a cylinder hanging beside the towers)
+        loose = os.path.join(tmp, "loose.kit3d.json")
+        json.dump({"label": "test", "units": "m", "parts": [
+            {"id": "deck", "type": "box", "size": [8, 0.2, 6], "at": [0, -0.1, 0]},
+            {"id": "pump", "type": "box", "size": [1, 1, 1], "at": [0, 0.5, 0]},
+            {"id": "drum", "type": "cylinder", "r": 0.3, "len": 1.2, "axis": "x", "at": [2.5, 2.2, 0]}],
+            "labels": [{"part": "pump", "text": "Pump"}, {"part": "pump", "text": "Meter", "at": [0, 2.6, 0]},
+                       {"part": "drum", "text": "Drum"}]}, io.open(loose, "w", encoding="utf-8"))
+        code, out = run("--specs", loose, tank, "--json", "--out", os.path.join(tmp, "png"))
+        try:
+            r = json.loads(out[out.index("{"):])
+        except ValueError:
+            r = {}
+        rows = {s.get("slide"): s for s in r.get("scenes") or []}
+        lp = " | ".join((rows.get("loose") or {}).get("problems") or [])
+        check("--specs: a label whose dot is in the air and a part that stands on nothing are problems; the label on its part is not",
+              code == 1 and "'Meter'" in lp and "drum (cylinder) stands on nothing" in lp and "'Pump'" not in lp, out[-900:])
+        check("--specs: the example tank scene passes placement", rows.get("m02_tank") is not None
+              and not [p for p in rows["m02_tank"].get("problems") or [] if p.startswith("placement")], (rows.get("m02_tank") or {}).get("problems"))
+        # the budget a tablet can carry: over the limit is a problem, over the budget a note, the drop order is said
+        sys.path.insert(0, HERE)
+        try:
+            import scene3d_check as sc
+            bp, bn = sc.budget_findings([{"budget": {"calls": 100, "tris": 1000, "mb": 3}}, {"budget": {"calls": 50, "tris": 130000}}])
+            only, note = sc.budget_findings([{"budget": {"calls": 50, "mb": 20}}])
+            said = sc.report({"module": "M01", "out": "x", "ok": True, "scenes": []})
+        except (ImportError, AttributeError) as err:
+            bp = bn = only = note = []
+            said = str(err)
+        check("a scene past the limit of draw calls is a problem, in words, with what to do",
+              len(bp) == 1 and "draw calls" in bp[0] and "limit 80" in bp[0] and "many" in bp[0], bp)
+        check("a scene past the budget (not the limit) is only a note", not only and len(note) == 2 and all(n.startswith("over the budget") for n in note), (only, note))
+        check("triangles over the budget in a scene whose calls are over the limit: the note is kept apart from the problem", any("triangles" in n for n in bn), bn)
+        check("the report says what a slow device gives up, in order", "pixel ratio 2 -> 1.5" in said and "lite light" in said, said)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%s" % ("ALL PASS" if not FAILS else "%d FAILED" % len(FAILS)))

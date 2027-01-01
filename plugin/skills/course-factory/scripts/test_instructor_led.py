@@ -35,9 +35,12 @@ import subprocess
 import sys
 import tempfile
 
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import activity_formats as af  # noqa: E402
 import content_script as cs  # noqa: E402
 import instructor_led as il  # noqa: E402
 
@@ -512,6 +515,32 @@ def main():
         check("instructor_led.py check passes the fresh module with nothing filled by hand", code == 0 and "Nothing open" in out, out[-1500:])
         code, out = run("draft", f)
         check("a second draft adds and fills nothing", "0 entries added, 0 fields filled" in out, out)
+
+        print("\n-- the TLA the expert signed at Stage 2 leads; the register is never back-filled from the script")
+        g = course(os.path.join(tmp, "signed"))
+        rev = {"modules": {"1": {"rows": {
+            "1.a": {"proposed": {"level": 5, "tla": "case-dilemma", "how": "Gas at 12 % LEL: enter or not."}},
+            "1.b": {"proposed": {"level": 3, "tla": "desktop-sim", "how": "Zero and bump-test on the simulator."}}}}}}
+        cs.save(os.path.join(g, "working_claude", "pedagogy_review.json"), rev)
+        il.draft(g)
+        reg = il.load(g)["register"]
+        check("no signed review: the register's TLA is still what the script used (today's behaviour)",
+              reg["1.a"]["tla"] == [af.label("predict-reveal")] and "tla_signed" not in reg["1.a"], reg["1.a"])
+        os.remove(il.path(g))
+        rev["ready"] = {"by": "Anna Liepa", "on": "2026-11-04"}
+        cs.save(os.path.join(g, "working_claude", "pedagogy_review.json"), rev)
+        rows = {p["sid"]: p for p in il.plan(g, only=1, write=False)[0][1]}
+        check("plan: the signed TLA is the first pick, and its task type leads where the verb gave one",
+              rows["1.a"]["picks"][0] == "case-dilemma" and rows["1.b"]["picks"][0] == "desktop-sim"
+              and rows["1.b"]["task_type"] == "fixed_sequence" and rows["1.b"]["source"] == "signed TLA desktop-sim",
+              {k: (p["picks"], p["task_type"], p["source"]) for k, p in rows.items()})
+        _, _, warns = il.draft(g)
+        reg = il.load(g)["register"]
+        check("draft: the register's TLA is the signed one, never the script's; what the script built is kept beside it",
+              reg["1.a"]["tla"] == [af.label("case-dilemma")] and reg["1.a"]["tla_signed"] == af.label("case-dilemma")
+              and reg["1.a"]["tla_built"] and af.label("predict-reveal") in reg["1.a"]["tla_built"], reg["1.a"])
+        check("... and it reports signed against built for a Sub-ILO the script does not build",
+              any(w.startswith("M01 1.a: signed") and w.endswith("not built") for w in warns), warns)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))

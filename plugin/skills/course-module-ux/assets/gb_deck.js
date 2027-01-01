@@ -548,7 +548,7 @@ var GBZoom = (function (w, d) {
     var key = w.innerWidth + "x" + w.innerHeight;
     if (slide.getAttribute("data-fit-at") === key) { return; }
     slide.setAttribute("data-fit-at", key);
-    each(["--fs", "--fs-lead", "--fs-h"], function (v) { slide.style.removeProperty(v); });
+    each(["--fs", "--fs-lead", "--fs-h", "--rs"], function (v) { slide.style.removeProperty(v); });
     var box = slide.querySelector(".words") || slide;
     function px(v) { var p = d.createElement("span"); p.style.cssText = "position:absolute;visibility:hidden;font-size:var(" + v + ")";
       slide.appendChild(p); var n = parseFloat(w.getComputedStyle(p).fontSize); slide.removeChild(p); return n; }
@@ -559,6 +559,16 @@ var GBZoom = (function (w, d) {
       return false;
     }
     var fs = px("--fs"), lead = px("--fs-lead"), hd = px("--fs-h"), k = 1;
+    /* the recap sets its list larger than the body (--rs, em of the body size): the largest size that leaves the list above
+       the footer bar, never below the body size itself */
+    var list = slide.classList.contains("L-recap") && slide.querySelector(".steps");
+    if (list && over()) {
+      var rs = parseFloat(w.getComputedStyle(list).fontSize) / fs;
+      while (over() && rs > 1.001) {
+        rs = Math.max(1, rs - 0.05);
+        slide.style.setProperty("--rs", rs.toFixed(2) + "em");
+      }
+    }
     while (over() && fs * k > FLOOR + 0.5) {
       k -= 0.04;
       slide.style.setProperty("--fs", Math.max(FLOOR, fs * k).toFixed(1) + "px");
@@ -623,6 +633,20 @@ var GBZoom = (function (w, d) {
     return { x: ox + px * sc, y: oy + py * sc, ox: ox, oy: oy, dw: iw * sc, dh: ih * sc, W: W, H: Hh };
   }
 
+  /* the stops that are not lines: the question, and its answer when there is one (an element with a data-k and no data-i).
+     A slide with a question and no answer has one, not two - the last line then gets its own stop (Gas Basic M11 s05b) */
+  function extraStops(s) {
+    var seen = {}, n = 0;
+    each(qa('[data-k]:not([data-i])', s), function (x) {
+      var k = x.getAttribute('data-k');
+      if (!seen[k]) { seen[k] = 1; n++; }
+    });
+    return Math.max(1, n);
+  }
+
+  /* the line a slide opens on: 1, but none on a quick-fire drill - its line k has its answer at stop k, and a figure shows no step before it */
+  function first(s) { return s.getAttribute('data-drill') === 'quick-fire' ? 0 : 1; }
+
   /* what a slide's parts do at each stop */
   var PARTS = [
     /* pins: placed on the photograph's own pixels */
@@ -653,13 +677,13 @@ var GBZoom = (function (w, d) {
       };
       var want = function (k, n) {
         var f = fig(), d3 = !!(f && f.goStep && f.steps), st = f ? (d3 ? f.steps() : f.spec && f.spec.steps) || [] : [];
-        var seen = ask ? n - 2 : n, last = k >= n - 1, c = 0, i, top, named = false;
+        var seen = ask ? n - extraStops(s) : n, last = k >= n - 1, c = 0, i, top, named = false;
         if (!f) { return -1; }
         for (i = 0; i < st.length; i++) { if (st[i].line != null) { named = true; } }
         if (!named) { return -1; }
         for (i = 0; i < st.length && !last; i++) {
           top = st[i].line == null ? 0 : Math.max.apply(Math, [].concat(st[i].line).map(Number));
-          if (st[i].reveal || top > Math.min(k + 1, seen)) { break; }
+          if (st[i].reveal || top > Math.min(k + first(s), seen)) { break; }
           c = d3 ? i : i + 1;
         }
         return last ? (d3 ? st.length - 1 : st.length) : c;
@@ -682,12 +706,12 @@ var GBZoom = (function (w, d) {
       try { st = JSON.parse(js ? js.textContent : '[]') || []; } catch (e) { st = []; }
       for (i = 0; i < st.length; i++) { if (st[i] && st[i].line != null) { named = true; } }
       var want = function (k, n) {
-        var seen = ask ? n - 2 : n, c = 0, j, top;
+        var seen = ask ? n - extraStops(s) : n, c = 0, j, top;
         if (k >= n - 1) { return Infinity; }
         if (!named) { return k; }
         for (j = 0; j < st.length; j++) {
           top = st[j].line == null ? 0 : Math.max.apply(Math, [].concat(st[j].line).map(Number));
-          if (st[j].reveal || top > Math.min(k + 1, seen)) { break; }
+          if (st[j].reveal || top > Math.min(k + first(s), seen)) { break; }
           c = j + 1;
         }
         return c;
@@ -1026,7 +1050,7 @@ var GBDeck = (function (w, d) {
       b.setAttribute("aria-label", on ? T.fsOut : T.fsIn);
       b.setAttribute("title", on ? T.fsOut + " (Esc)" : T.fsIn);
       b.setAttribute("aria-pressed", on ? "true" : "false");
-      b.innerHTML = on ? ICON_OUT : ICON_IN;
+      b.innerHTML = (on ? ICON_OUT : ICON_IN) + '<span class="fsw">' + (on ? T.fsOut : T.fsIn) + "</span>";      /* the words show in a 3D scene's strip */
     }
     function kick(box) {
       w.requestAnimationFrame(function () {
@@ -1067,7 +1091,7 @@ var GBDeck = (function (w, d) {
 
     function fsPlace(box) {
       var btn = box.querySelector(".gb-fs3d-btn"), R = box.getBoundingClientRect(), best = null;
-      if (!btn || !R.width) { return; }
+      if (!btn || !R.width || btn.closest(".k3-ctl")) { return; }      /* in the strip of a 3D kit's scene it has its place */
       var words = [];
       each(box.querySelectorAll("button,a,[role=button],[data-3d-part],[data-hint],label,span,p,b,strong,div"), function (x) {
         if (x === btn || btn.contains(x) || x.contains(btn)) { return; }
@@ -1077,6 +1101,7 @@ var GBDeck = (function (w, d) {
         var r = x.getBoundingClientRect();
         if (r.width && r.height) { words.push(r); }
       });
+      each(d.querySelectorAll("#chrome button"), function (x) { var r = x.getBoundingClientRect(); if (r.width) { words.push(r); } });   /* the deck's own buttons lie over the picture */
 
       each([[8, 8, "top", "right"], [8, 8, "top", "left"], [8, 8, "bottom", "right"], [8, 8, "bottom", "left"],
             [8, (R.width - 44) / 2, "top", "left"], [8, (R.width - 44) / 2, "bottom", "left"],

@@ -38,6 +38,8 @@ import subprocess
 import sys
 import tempfile
 
+os.environ["CF_NO_FIT"] = "1"  # approvals here are about the words: no browser lays the slides out
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 # its own browser slots and no queue behind other builds (18 s alone; beside the whole suite its rebuilds waited 293 s)
@@ -51,6 +53,39 @@ import measure_slides as ms  # noqa: E402
 import test_content_script as tcs  # noqa: E402  - the example module that validates and passes every theory floor
 
 PASS, FAIL = [], []
+
+
+def rebuild_says(course, fix_py):
+    """two pre-checks at once each keep the compile's notes quiet: the answer must still be said, and module 03, which holds
+    the final assessment, is compiled as final"""
+    import time
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
+    import precheck
+    for n in (1, 2, 3):
+        os.makedirs(os.path.join(course, "modules", "module%02d" % n, "presentation"))
+        io.open(os.path.join(course, "modules", "module%02d" % n, "presentation", "index.html"), "w").write('<main data-block="FINAL"></main>' if n == 3 else "<main></main>")
+    os.makedirs(os.path.join(course, "working_claude", "script"))
+    for n in ("M01", "M02", "FINAL"):
+        io.open(os.path.join(course, "working_claude", "script", n + ".json"), "w").write("{}")
+    asked, old = [], (precheck.check, fix_py.run)
+
+    def quiet(c, m, rebuild=False):
+        with contextlib.redirect_stdout(io.StringIO()):
+            time.sleep(0.05 * (4 - len(asked) % 3))
+        return [], []
+
+    def ran(args):
+        if "compile_module.py" in args[0]:
+            asked.append(args[args.index("--module") + 1])
+        return 0, ""
+    precheck.check, fix_py.run, buf = quiet, ran, io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            fix_py.cmd_rebuild(course, None)
+    finally:
+        precheck.check, fix_py.run = old
+    check("every module's line is said", all("Module %d: rebuilt" % n in buf.getvalue() for n in (1, 2, 3)), buf.getvalue()[:300])
+    check("the folder of the final assessment is compiled as the final", sorted(asked) == ["1", "2", "final"], asked)
 
 
 def check(name, ok, detail=""):
@@ -98,7 +133,7 @@ def slide_html(n, x, strong_first=False):
     e = lambda t: html.escape(t, quote=False)
     lines = []
     for i, ln in enumerate((x.get("text") or "").split("\n")):
-        body = e(ln)
+        body = e(ln).replace(" | ", '<span class="sep"> | </span>')      # as the layouts write a "label | value" line
         if strong_first and i == 0:                        # a line with formatting inside it
             w = ln.split(" ")
             body = "<strong>%s</strong> %s" % (e(" ".join(w[:2])), e(" ".join(w[2:])))
@@ -436,9 +471,12 @@ def main():
             check("measure_slides finds a module's deck in presentation\\index.html",
                   ms.deck_of(os.path.dirname(d)) == os.path.abspath(os.path.join(d, "index.html")))
         regressions(os.path.join(tmp, "reg"))
+        quick(tmp)
 
-        print("\n-- a rebuild ends by putting the course into the training app's editor, unasked")
         import fix as fix_py
+        print("\n-- a rebuild of several modules says what it did, the final assessment with it")
+        rebuild_says(os.path.join(tmp, "says"), fix_py)
+        print("\n-- a rebuild ends by putting the course into the training app's editor, unasked")
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             fix_py.upload(c)
@@ -453,6 +491,8 @@ def main():
             del os.environ["NOVIKONTAS_AUTO_BUILD"]
         check("a course in the training app: course_portal.py upload runs and its answer is shown",
               "The training app's editor:" in buf.getvalue() and "the watch uploads it" in buf.getvalue(), buf.getvalue())
+        check("a rebuild's audits read the build's list of clean slides: only what changed is measured",
+              '"--cache", clean]' in io.open(os.path.join(HERE, "fix.py"), encoding="utf-8").read())
         check("... and cmd_rebuild ends with it", "    upload(course)\n" in io.open(os.path.join(HERE, "fix.py"), encoding="utf-8").read())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -476,6 +516,79 @@ def quiet(fn, *a):
     with contextlib.redirect_stdout(buf):
         rc = fn(*a)
     return rc, buf.getvalue()
+
+
+def quick(tmp):
+    """fix.py quick: the changed words of a module that passed, its approval and the ordinary build in one command - and a
+    refusal, before anything is written, when every screen would have to be measured again"""
+    print("\nquick")
+    import fix as fx
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "compile", "scripts"))
+    import build_module
+    import compile_module  # noqa: F401 - it sets up stdout as it loads, so before quiet() takes it
+    import factory_freeze
+    c = new_course(os.path.join(tmp, "quick"))
+    mdir, script = fx.module_dirs(c)[1], cs.paths(c, 1)["script"]
+    log = os.path.join(c, "working_claude", "_build")
+    os.makedirs(log, exist_ok=True)
+
+    def passed(**more):
+        cs.save(os.path.join(log, "M01_last.json"), dict({"whole_inputs": "k", "files": [], "factory": {"commit": "a" * 40},
+                                                          "slides": build_module.slide_keys(c, 1, mdir)}, **more))
+    sid = next(s["id"] for s in cs.load(script)["screens"] if s["kind"] == "slide" and s.get("title"))
+    words = write_changes(tmp, "quick.json", [{"module": 1, "field": sid + ".title", "new": "A better title"}])
+    built, state = [], ["a" * 40, False]
+    real = fx.subprocess.run, factory_freeze.factory_state
+    fx.subprocess.run = lambda cmd, **k: ("build_module.py" in cmd[1] and built.append(cmd)) or subprocess.CompletedProcess(cmd, 0, "", "")
+    factory_freeze.factory_state = lambda *a: tuple(state)
+    try:
+        before = raw(script)
+        code, out = quiet(fx.cmd_quick, c, 1, words, True, "Anna")
+        check("a module that never passed is refused, nothing written", code == 2 and "no build of it has passed" in out and raw(script) == before, out)
+        passed()
+        code, out = quiet(fx.cmd_quick, c, 1)
+        check("nothing changed: nothing built", code == 0 and "Nothing changed" in out and not built, out)
+        state[0] = "b" * 40
+        code, out = quiet(fx.cmd_quick, c, 1, words, True, "Anna")
+        check("the factory moved since the last build: refused with the reason, nothing written",
+              code == 2 and "the factory moved" in out and raw(script) == before and not built, out)
+        state[0] = "a" * 40
+        code, out = quiet(fx.cmd_quick, c, 1, words)
+        check("without --confirmed the old and new words are shown, nothing is written and no list is left waiting",
+              code == 0 and "A better title" in out and raw(script) == before and not os.path.isfile(cs.paths(c, 1)["pending"])
+              and not os.path.isfile(fx.batch_path(c)) and not built, out)
+        code, out = quiet(fx.cmd_quick, c, 1, words, True)
+        check("no name for the approval: built all the same, and said to be waiting", code == 0 and "waiting for approval" in out and len(built) == 1, out)
+        del built[:]
+        code, out = quiet(fx.cmd_quick, c, 1, None, False, "Anna")
+        s = cs.load(script)
+        check("the changed screen is named, its words approved, and the module built once by the ordinary build",
+              code == 0 and "(%s)" % sid in out and s["status"] == "approved" and s["approved_by"] == "Anna"
+              and cs.screen_of(s, sid)["title"] == "A better title" and len(built) == 1 and built[0][1].endswith("build_module.py")
+              and built[0][-3:] == ["--module", "1", "--no-course-pages"] and "written again" in out, (code, out, built))
+        # the ordinary way ends in the quick fix by itself
+        passed()
+        del built[:]
+        deck = raw(fx.deck_file(mdir))
+        more = write_changes(tmp, "quick2.json", [{"module": 1, "field": sid + ".title", "new": "A third title"}])
+        quiet(fx.cmd_propose, c, more)
+        code, out = quiet(fx.cmd_apply, c, True)
+        check("apply leaves the slides of a module that passed to its quick fix, and says so",
+              code == 0 and "quick fix" in out and raw(fx.deck_file(mdir)) == deck and not built, out)
+        code, out = quiet(fx.cmd_approve, c, "Anna")
+        check("the one approval ends with the quick fix, the course's pages once", code == 0 and len(built) == 1
+              and out.count("written again") == 1 and "Now the one check" not in out, (code, out, built))
+        code, out = quiet(fx.cmd_rebuild, c, "1")
+        check("a rebuild with only single screens changed takes the quick fix", code == 0 and len(built) == 2
+              and "Quick fix of module 1" in out and "One check for the rebuilt" not in out, (code, out, built))
+        passed()
+        s = cs.load(script)
+        s["screens"].append(dict(s["screens"][-1], id="s99"))
+        cs.save(script, s)
+        code, out = quiet(fx.cmd_quick, c, 1)
+        check("a screen added: refused, a whole build is asked for", code == 2 and "added, removed or moved" in out and len(built) == 2, out)
+    finally:
+        fx.subprocess.run, factory_freeze.factory_state = real
 
 
 def regressions(tmp):

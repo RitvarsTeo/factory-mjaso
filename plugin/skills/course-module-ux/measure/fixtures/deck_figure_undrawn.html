@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>audit_drawing fixture: a figure drawn late, a figure never drawn</title>
+<!-- test_audit_drawing.py opens this in headless Chrome. A hidden browser may give no frame, so the resize observer that
+     draws a 2D figure when its slide comes up never calls - here it is taken away. The figure of slide 2 is drawn by the
+     resize event the check sends and is judged; slide 3's figure has no readable spec: a finding, never clean. Slide 4 is a table whose
+     items come in one by one: those still to come wait inside it, so nothing is cut off. -->
+<script>window.ResizeObserver = function () { return { observe: function () {}, unobserve: function () {}, disconnect: function () {} }; };</script>
+<style>
+  body{margin:0;font-family:sans-serif;background:#fff}
+  .slide{display:none;width:1280px;height:800px}
+  .slide.active{display:block}
+  .stage{width:900px;height:600px}
+</style>
+</head>
+<body>
+<section class="slide active" id="first"><h2>Plain words</h2></section>
+<section class="slide" id="late"><div class="stage" data-n2d="#spec-late"></div></section>
+<section class="slide" id="never"><div class="stage" data-n2d="#spec-never"></div></section>
+<section class="slide" id="slow"><div class="stage" data-n2d="#spec-slow"></div></section>
+<section class="slide" id="table"><div class="stage" data-n2d="#spec-table"></div></section>
+<script type="application/json" id="spec-table">{"form":"matrix","say":"Rank each task","x":"Importance","y":"Can wait?","cols":["High","Low"],"rows":["No","Yes"],"items":[{"id":"a","name":"Book the site","at":["High","No"]},{"id":"b","name":"Order the signs","at":["Low","Yes"]}],"steps":[{"show":["a"]},{"show":["a","b"]}]}</script>
+<script type="application/json" id="spec-late">{"form":"path","say":"A permit goes from the office to the site","things":[{"id":"a","name":"Office","is":"person"},{"id":"b","name":"Site","is":"person"}],"links":[{"from":"a","to":"b"}],"steps":[{"show":["a","b"]}]}</script>
+<script type="application/json" id="spec-never">{ not a spec</script>
+<pre id="out"></pre>
+<script src="../../../course-visuals/n2d/n2d-things.js"></script>
+<script src="../../../course-visuals/n2d/n2d.js"></script>
+<script src="../scripts/audit_drawing.js"></script>
+<script>
+/* a figure whose engine gets to it a second and a half after its slide comes up */
+(function wait() {
+  if (!document.querySelector('#slow.active')) { setTimeout(wait, 50); return; }
+  setTimeout(function () { var s = document.createElement('div'); s.innerHTML = '<svg viewBox="0 0 900 600"><rect x="10" y="10" width="400" height="300"/></svg>'; document.querySelector('#slow .stage').appendChild(s.firstChild); }, 1500);
+}());
+setTimeout(function () { AuditDrawing.all().then(function (r) {
+  document.getElementById('out').textContent = JSON.stringify({ drawings: r.drawings, svg: !!document.querySelector('#late svg'),
+    late: document.querySelector('#late .stage').textContent.slice(0, 80), findings: r.findings });
+}); }, 200);
+</script>
+</body>
+</html>
